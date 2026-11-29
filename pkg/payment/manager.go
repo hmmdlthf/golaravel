@@ -79,12 +79,16 @@ type Options struct {
 	Environment string
 	// AllowLive permits live mode outside production.
 	AllowLive bool
+	// SkipGoLiveChecklist lets a gateway switch to live mode without passing
+	// ReadyForLive. Leave it off in apps; it is meant for tests and imports.
+	SkipGoLiveChecklist bool
 }
 
 // Manager runs payments through configured gateways.
 type Manager struct {
 	env       string
 	allowLive bool
+	skipCheck bool
 	store     Store // scoped: every access is checked against the call's tenant
 	raw       Store
 	tenancy   bool
@@ -114,6 +118,7 @@ func NewManager(opts Options) *Manager {
 		raw:       opts.Store,
 		env:       Pick(opts.Environment, os.Getenv("APP_ENV")),
 		allowLive: opts.AllowLive || envTrue("PAYMENT_ALLOW_LIVE"),
+		skipCheck: opts.SkipGoLiveChecklist,
 		tenancy:   opts.Tenancy,
 		baseFor:   opts.BaseURLFor,
 		registry:  opts.Registry,
@@ -312,6 +317,21 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 	}
 	if _, err := d.New(Config{GatewayID: g.ID, TenantID: g.TenantID, Mode: g.Mode, Settings: active, HTTPClient: m.client}); err != nil {
 		return err
+	}
+	g.State = nil
+	if old != nil {
+		g.State = old.State
+	}
+	if g.Mode == ModeLive && (old == nil || old.Mode != ModeLive) && !m.skipCheck {
+		cand := g.clone()
+		cand.ModeSettings = stored
+		cl, err := m.checklist(ctx, cand, d, stored[ModeLive])
+		if err != nil {
+			return err
+		}
+		if !cl.Ready {
+			return fmt.Errorf("%w: %s", ErrNotReadyForLive, strings.Join(cl.Missing(), "; "))
+		}
 	}
 	g.ModeSettings = stored
 	g.Settings = cloneMap(stored[g.Mode])
@@ -632,7 +652,7 @@ func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.R
 	if err != nil {
 		return nil, err
 	}
-	gw, _, _, err := m.gateway(ctx, gatewayID, false)
+	gw, cfg, _, err := m.gateway(ctx, gatewayID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -640,6 +660,7 @@ func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.R
 	if err != nil {
 		return nil, err
 	}
+	m.webhookVerified(ctx, cfg)
 	if upd == nil || upd.Ignore {
 		return nil, nil
 	}

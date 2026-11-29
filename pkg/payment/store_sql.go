@@ -152,12 +152,12 @@ func b2i(b bool) int {
 
 // modesKey marks a settings column holding a key set per mode; older rows
 // hold one flat set for their mode.
-const modesKey = "$modes"
+const modesKey, stateKey = "$modes", "$state"
 
 func (s *SQLStore) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 	settings, _ := json.Marshal(g.Settings)
-	if g.ModeSettings != nil {
-		settings, _ = json.Marshal(map[string]any{modesKey: g.ModeSettings})
+	if g.ModeSettings != nil || g.State != nil {
+		settings, _ = json.Marshal(map[string]any{modesKey: g.ModeSettings, stateKey: g.State})
 	}
 	_, err := s.db.ExecContext(ctx, s.d.Upsert(s.gateways, "id", "driver", "name", "enabled", "mode",
 		"auto_capture", "settings", "sort", "created_at", "updated_at", "tenant_id"),
@@ -195,6 +195,7 @@ func scanGateway(row interface{ Scan(...any) error }) (*GatewayConfig, error) {
 		_ = json.Unmarshal([]byte(settings.String), &raw)
 		if modes, ok := raw[modesKey]; ok {
 			_ = json.Unmarshal(modes, &g.ModeSettings)
+			_ = json.Unmarshal(raw[stateKey], &g.State)
 			g.Settings = cloneMap(g.ModeSettings[g.Mode])
 		} else {
 			_ = json.Unmarshal([]byte(settings.String), &g.Settings)

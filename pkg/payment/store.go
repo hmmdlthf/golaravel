@@ -46,14 +46,18 @@ type GatewayConfig struct {
 	// When saving, sets given here are updated, sets left out are kept, and
 	// Settings (when not nil) is the set for Mode.
 	ModeSettings map[Mode]map[string]string `json:"mode_settings,omitempty"`
-	Sort         int                        `json:"sort"`
-	CreatedAt    time.Time                  `json:"created_at"`
-	UpdatedAt    time.Time                  `json:"updated_at"`
+	// State is what the manager records about the gateway (verified
+	// webhooks, checklist overrides). SaveGateway keeps it as stored.
+	State     map[string]string `json:"state,omitempty"`
+	Sort      int               `json:"sort"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
 }
 
 func (g *GatewayConfig) clone() *GatewayConfig {
 	c := *g
 	c.Settings = cloneMap(g.Settings)
+	c.State = cloneMap(g.State)
 	if g.ModeSettings != nil {
 		c.ModeSettings = map[Mode]map[string]string{}
 		for mode, set := range g.ModeSettings {

@@ -21,12 +21,25 @@ func (g *fakeGateway) Checkout(context.Context, *payment.GatewayCheckout) (*paym
 	return &payment.Session{GatewayRef: "fake_" + g.cfg.Settings["api_key"], Action: payment.Action{Type: payment.ActionRedirect, URL: "https://fake.test"}}, nil
 }
 
-func (g *fakeGateway) ParseWebhook(context.Context, *http.Request, []byte) (*payment.Update, error) {
+// ParseWebhook accepts "ok" (a verified event that changes nothing) and
+// "paid:<gateway ref>".
+func (g *fakeGateway) ParseWebhook(_ context.Context, _ *http.Request, body []byte) (*payment.Update, error) {
+	b := string(body)
+	switch {
+	case b == "ok":
+		return &payment.Update{Ignore: true}, nil
+	case strings.HasPrefix(b, "paid:"):
+		return &payment.Update{GatewayRef: strings.TrimPrefix(b, "paid:"), Status: payment.StatusPaid}, nil
+	}
 	return nil, payment.ErrInvalidSignature
 }
 
+func (g *fakeGateway) Refund(context.Context, *payment.Payment, int64, string) (*payment.RefundResult, error) {
+	return &payment.RefundResult{RefundRef: "re_1"}, nil
+}
+
 func fakeDriver(built *[]payment.Config) *payment.Driver {
-	return &payment.Driver{Name: "fake", Label: "Fake",
+	return &payment.Driver{Name: "fake", Label: "Fake", Features: payment.Features{Refunds: true, PartialRefunds: true},
 		Fields: []payment.Field{
 			{Name: "api_key", Label: "API key", Type: payment.FieldSecret, Required: true},
 			{Name: "account", Label: "Account", Type: payment.FieldText, Required: true},
@@ -45,6 +58,9 @@ func keyManager(t *testing.T, store payment.Store, opts payment.Options) (*payme
 	opts.Encrypter = session.NewEncrypter("test-app-key")
 	if opts.Environment == "" {
 		opts.Environment = "production"
+	}
+	if opts.BaseURL == "" {
+		opts.SkipGoLiveChecklist = true // these tests are about keys; golive_test runs the checklist
 	}
 	m := payment.NewManager(opts)
 	m.RegisterDriver(fakeDriver(&built))
