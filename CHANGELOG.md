@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.23.0] - 2026-11-30
+
+### Added
+- **Payments per tenant.** With `payment.Options{Tenancy: true}`, a tenant (a store in a Shopify-like app, a reseller) has its own gateways, keys, mode and payments, beside the platform's own. See *Payments per tenant* in `docs/payment-gateways.md`.
+  - **Scope:** each call works in the scope its context names: `payment.ForPlatform`, `payment.ForTenant` or `privacy.WithTenantID`. `privacy.WithBypassTenancy` gives read-only access to every tenant. It fails closed with `privacy.ErrTenantMissing`.
+  - **Isolation:** another tenant's records answer `ErrNotFound`.
+  - **Webhooks and returns:** webhooks, return visits and the billing run take the tenant from the record.
+  - **Gateway ids:** tenant gateways get generated ids.
+  - **Domains:** `Options.BaseURLFor` gives each tenant its own return and webhook URLs.
+  - **Upgrading:** `Migrate` adds `tenant_id` to existing tables, and their rows become the platform's.
+- **Sandbox and live key sets.** `GatewayConfig.ModeSettings` keeps a test and a live key set per gateway, and switching `Mode` keeps both. `Driver.CheckKeys` (Stripe and Tabby, using `payment.PrefixKeys`) refuses a key saved in the other mode's set.
+- **Go-live checklist.** `Manager.ReadyForLive` checks:
+  - the live keys, complete and accepted by the provider;
+  - a verified webhook;
+  - a sandbox payment and refund (and a recurring charge, optional);
+  - HTTPS.
+
+  `OverrideCheck` records who skipped an item and why, and fires `EventCheckOverridden`.
+- **Sandbox help.** `Driver.Sandbox` gives each built-in driver's sandbox keys page, testing guide, test cards and how to receive webhooks locally.
+- **Test gateway scenarios** (`Metadata[payment.TestScenarioKey]`):
+  - a 3-D Secure challenge;
+  - delayed webhooks;
+  - refused refunds;
+  - a saved method that declines every charge.
+
+  Also new: an *Insufficient funds* button, charges ending in `.51` failing with insufficient funds, and `TestWebhookEvent` for duplicate deliveries.
+- **Driver conformance suite** `pkg/payment/paymenttest`:
+  - `Run` checks a driver against a fake provider: checkout, a settling webhook, forged, duplicate and late webhooks, refunds and tenant isolation. Every built-in driver passes it.
+  - `Sandbox` runs a driver against its real sandbox from `PAYMENT_SANDBOX_<DRIVER>_<FIELD>`.
+  - A nightly *Payment sandboxes* workflow runs it for every driver whose secrets are set.
+- **Test data.** `Manager.ClearTestData` deletes a scope's test-mode payments, saved methods and subscriptions. `MethodQuery.Mode` and `SubscriptionQuery.Mode` filter by mode. `Manager.InTestMode`, `Option.Test` and `Manager.Warnings` support test-mode badges and admin warnings.
+
+### Changed
+- **Switching a gateway to live mode now requires the go-live checklist** (`ErrNotReadyForLive`). Gateways already live are not affected. `Options.SkipGoLiveChecklist` turns this off.
+- **Live mode is refused outside production** when `Options.Environment` or `$APP_ENV` is set to anything but `production`, both when saving a gateway and when using one. Allow it with `Options.AllowLive` or `PAYMENT_ALLOW_LIVE=true`. Apps that set neither are not affected.
+- The test gateway's webhook signature now covers an optional event id. Bodies built with `TestWebhookBody` keep working.
+
+---
+
 ## [v1.22.2] - 2026-11-29
 
 ### Fixed

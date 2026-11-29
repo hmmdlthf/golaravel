@@ -20,7 +20,7 @@ Built-in drivers:
 | `onepay` | Sri Lanka | Payment link (redirect) | Confirmed against the status API | — | — | — | — |
 | `tabby` | UAE, KSA, Kuwait | Hosted checkout (redirect) | Shared header, then the payment is read back | Full and partial | Yes | — | — |
 | `tamara` | GCC | Hosted checkout (redirect) | `tamaraToken` HS256 JWT, then the order is read back | Full and partial | Yes, and the order is authorised automatically | — | — |
-| `test` | — | Local "Pay / Decline / Cancel" page | HMAC | Yes | Optional | ✅ Charges ending in .13 decline | ✅ |
+| `test` | — | Local "Pay / Decline / Insufficient funds / Cancel" page, plus [scenarios](#the-test-gateway) | HMAC | Yes | Optional | ✅ Charges ending in .13 decline, .51 fail with insufficient funds | ✅ |
 
 > **OnePay:** OnePay doesn't publish its API reference. The driver follows the v3 integration that OnePay gives merchants, and both endpoint paths are settings. Check them against a sandbox account before going live. Callbacks are never trusted on their own: the driver reads the transaction back from OnePay's status endpoint and refuses the callback if it can't.
 
@@ -79,10 +79,36 @@ err := mgr.SaveGateway(ctx, &payment.GatewayConfig{
 })
 ```
 
-- Settings are checked against the driver's schema: required fields, select options and the mode/key match.
+- Settings are checked against the driver's schema: required fields, select options and the mode/key match (see [Test and live keys](#test-and-live-keys)).
 - Secret fields are encrypted, and they're shown back as `payment.MaskedValue`. Saving the mask, or a blank secret field, keeps the stored value.
 - `mgr.TestGateway(ctx, id)` checks the credentials when the driver supports it.
 - `mgr.Options(ctx, "SAR")` lists the enabled gateways that accept a currency, for your checkout page's payment method picker.
+
+## Test and live keys
+
+Every gateway keeps **two key sets**, one for the provider's sandbox and one for live, in `ModeSettings`. `Mode` says which set it runs with, and `Settings` is that set. Switching `Mode` keeps both sets, so going back to the sandbox to debug is one save.
+
+```go
+// fill in the live keys while still testing in the sandbox
+mgr.SaveGateway(ctx, &payment.GatewayConfig{ID: "stripe", Driver: "stripe", Enabled: true, Mode: payment.ModeTest,
+    ModeSettings: map[payment.Mode]map[string]string{
+        payment.ModeLive: {"secret_key": "sk_live_…", "webhook_secret": "whsec_…"},
+    }})
+
+// later: switch (both sets are kept; this only passes once the go-live checklist does)
+mgr.SaveGateway(ctx, &payment.GatewayConfig{ID: "stripe", Driver: "stripe", Enabled: true, Mode: payment.ModeLive})
+```
+
+- Sets left out of a save are kept as stored. `Settings`, when given, is the set for `Mode`.
+- The set for the mode the gateway runs in must be complete. The other set may be partly filled in.
+- `Driver.CheckKeys` refuses a key saved in the wrong set. Stripe and Tabby check key prefixes (`sk_test_` / `sk_live_`) with `payment.PrefixKeys`.
+- Gateways saved before key sets existed keep working: their settings become the set of their mode.
+
+### Environment guard
+
+`Options.Environment` (default `$APP_ENV`) says where the app runs. Outside `production`, live mode is refused, both when saving a gateway and when using one, unless `Options.AllowLive` or `PAYMENT_ALLOW_LIVE=true`. So a production database copied to staging can't charge real cards. With no environment set there is no guard.
+
+`mgr.Warnings(ctx)` lists what an admin should know: an enabled gateway left in test mode in production (no real money is taken), or a live gateway where live mode isn't allowed. `mgr.InTestMode(ctx)` says whether any enabled gateway is in test mode, for a "Test mode" badge, and each checkout `Option` has `Test`.
 
 ## Taking a payment
 
@@ -198,6 +224,94 @@ Gateway notes:
 - **Stripe**: saved cards use a Checkout Session in setup mode, which creates a Stripe customer. Charges are off-session PaymentIntents, and a card that needs authentication fails the charge. Subscribe to `invoice.paid`, `invoice.payment_failed` and `customer.subscription.*` as well as the checkout events.
 - **PayPal**: each subscription creates its own product and plan for the price. Saving cards in PayPal's vault isn't supported yet.
 
+## Going live
+
+`mgr.ReadyForLive(ctx, id)` runs the go-live checklist. `SaveGateway` refuses to switch a gateway to live until every required item passes. The error wraps `payment.ErrNotReadyForLive` and lists what's missing.
+
+| Item | Done when |
+|---|---|
+| `live_keys` | the live set is complete and passes `CheckKeys` |
+| `live_connection` | *Test connection* with the live keys succeeds (not required for drivers that can't test) |
+| `webhook` | a signed webhook was received and verified |
+| `sandbox_payment` | a test-mode payment through this gateway went through |
+| `sandbox_refund` | a test-mode payment was refunded (drivers with refunds) |
+| `sandbox_recurring` | a sandbox subscription or saved-card charge went through (optional) |
+| `https` | the gateway's base URL is `https://` |
+
+Someone allowed to can skip an item: `mgr.OverrideCheck(ctx, id, payment.CheckHTTPS, "ops@example.com", "TLS ends at the load balancer")`. Who and why are kept on the gateway, and `payment.EventCheckOverridden` fires for your audit log. Live keys can't be skipped. `Options.SkipGoLiveChecklist` turns the check off, for tests and imports.
+
+## Testing
+
+### Each provider's sandbox
+
+`Driver.Sandbox` describes each provider's test environment:
+
+- where to get sandbox keys;
+- its testing guide;
+- short notes;
+- its published test cards (Stripe, PayHere);
+- how to get webhooks to a development machine, for example `stripe listen --forward-to localhost:<port>/payments/webhooks/<gateway id>`, or a tunnel for providers that only call public HTTPS addresses.
+
+Admin panels show it while a gateway is in test mode.
+
+### The test gateway
+
+The `test` driver needs no account. Besides its Pay, Decline, Insufficient funds and Cancel buttons, a checkout can ask for a scenario with `Metadata: map[string]string{payment.TestScenarioKey: …}`:
+
+| Scenario | What happens |
+|---|---|
+| `payment.TestScenario3DS` | Pay opens a 3-D Secure challenge: *Complete authentication* or *Fail authentication* |
+| `payment.TestScenarioDelayedWebhook` | the customer's return doesn't settle the payment; it stays pending until a webhook arrives |
+| `payment.TestScenarioRefundFails` | refunds are refused |
+| `payment.TestScenarioDeclineCharges` | (on a saved method's preapproval) every charge to the method is declined, so renewals fail |
+
+Charges to saved cards ending in `.13` are declined and ending in `.51` fail with insufficient funds. `payment.TestWebhookBody(secret, ref, outcome)` builds a signed notification, and `payment.TestWebhookEvent(…, eventID)` repeats one event id to simulate a duplicate delivery.
+
+### The driver conformance suite
+
+`pkg/payment/paymenttest` is the suite every driver passes, built-in or yours. `paymenttest.Run(t, provider)` checks a driver against a fake of its provider:
+
+- checkout;
+- a webhook that settles the payment;
+- a forged webhook, which changes nothing;
+- the same notification twice, which is applied once;
+- a late failure, which doesn't undo a payment;
+- refunds;
+- two tenants with their own keys, who can't reach each other's payments.
+
+`paymenttest.Sandbox(t, driver, currency)` runs a driver against the provider's **real** sandbox when its settings are in `PAYMENT_SANDBOX_<DRIVER>_<FIELD>` (for example `PAYMENT_SANDBOX_STRIPE_SECRET_KEY`), and skips otherwise. golaravel's nightly *Payment sandboxes* workflow runs it for every built-in driver whose secrets are set.
+
+### Test data
+
+Every payment, saved method and subscription records its mode, and every list can filter on `Mode`. Count real money with `Mode: payment.ModeLive`. `mgr.ClearTestData(ctx)` deletes the scope's test-mode payments (with their history), saved methods and subscriptions, and keeps live records, other tenants' records and the gateways.
+
+## Payments per tenant
+
+In a multi-tenant app, such as a Shopify-like platform, each tenant can have its own gateways, keys and mode beside the platform's own:
+
+```go
+mgr := payment.NewManager(payment.Options{
+    BaseURL: "https://platform.example.com",
+    Store:   store,
+    Tenancy: true,
+    // each store's customers stay on its domain
+    BaseURLFor: func(ctx context.Context, tenant string) string { return "https://" + tenant + ".shops.example.com" },
+})
+
+storeCtx := privacy.WithTenantID(ctx, "acme")          // a store's own gateways and payments
+mgr.SaveGateway(storeCtx, &payment.GatewayConfig{Driver: "stripe", Settings: acmeKeys}) // id generated
+
+platformCtx := payment.ForPlatform(ctx)               // the platform's own billing
+mgr.Checkout(platformCtx, "stripe", planInvoice)
+```
+
+- Every call works in the scope its context names: `payment.ForPlatform(ctx)` or `payment.ForTenant(ctx, id)`, else `privacy.WithTenantID`. `privacy.WithBypassTenancy` lets reads see every tenant (a super admin screen) but can't add gateways. With no scope the call fails with `privacy.ErrTenantMissing`.
+- A record outside the scope answers `ErrNotFound`, never "forbidden", so a tenant can't probe another's ids. That covers reading, refunding, capturing, charging a saved card and deleting a gateway.
+- A tenant's new gateways get generated, unguessable ids. Webhooks, the customer's return visit and the billing run take the tenant from the record, and verify with that tenant's own secret. A request from another tenant's domain doesn't see the record.
+- Key sets, test/live mode, the go-live checklist and `ClearTestData` all work per tenant.
+- `Migrate` adds `tenant_id` to tables from older versions, and their rows become the platform's. Without `Tenancy` nothing changes.
+- Custom stores must filter lists on the `TenantID` and `AllTenants` query fields. The manager also drops rows outside the scope.
+
 ## Writing a gateway plugin
 
 A driver is a `*payment.Driver` with a settings schema and a constructor. The gateway it builds needs only two methods. Optional interfaces add more:
@@ -244,7 +358,13 @@ func (g *gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 }
 ```
 
-Install it with `mgr.RegisterDriver(mypay.Driver())`. You can also call `payment.RegisterDriver` from the package's `init`, so that a blank import installs it.
+Also set:
+
+- `Sandbox`, so admins know how to test it;
+- `CheckKeys`, when keys show their mode;
+- `Config.TenantID`, which tells the gateway whose it is.
+
+Run `paymenttest.Run` against a fake of your provider. Install the driver with `mgr.RegisterDriver(mypay.Driver())`. You can also call `payment.RegisterDriver` from the package's `init`, so that a blank import installs it.
 
 `payment.Call` is a small JSON/form client with error decoding. Use `cfg.Client()` for outbound calls, so tests and proxies can stand in for the provider. Point the driver at an `httptest` server through a base-URL setting. The built-in drivers' tests in `pkg/payment/gateways` work this way.
 
