@@ -355,6 +355,9 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 func (m *Manager) checkSet(d *Driver, mode Mode, plain map[string]string, active bool) error {
 	if active {
 		if err := d.Validate(plain); err != nil {
+			if mode == ModeLive {
+				return fmt.Errorf("%w (live keys)", err)
+			}
 			return err
 		}
 	} else {
