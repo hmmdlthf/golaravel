@@ -103,7 +103,8 @@ func CanTransition(from, to Status) bool {
 // Payment is one attempt to collect money through a gateway.
 type Payment struct {
 	ID          string `json:"id"`
-	Reference   string `json:"reference"` // the application's order or invoice number
+	TenantID    string `json:"tenant_id,omitempty"` // owner; empty is the platform
+	Reference   string `json:"reference"`           // the application's order or invoice number
 	GatewayID   string `json:"gateway_id"`
 	Driver      string `json:"driver"`
 	Status      Status `json:"status"`

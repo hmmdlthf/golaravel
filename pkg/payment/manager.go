@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/golaravel/golaravel/pkg/events"
+	"github.com/golaravel/golaravel/pkg/privacy"
 )
 
 // Encrypter protects secret settings at rest. session.Encrypter fits.
@@ -62,13 +63,24 @@ type Options struct {
 	Events *events.Dispatcher
 	// Logger reports background problems (auto-capture failures and such).
 	Logger *slog.Logger
+	// Tenancy keeps gateways, payments, saved methods and subscriptions per
+	// tenant: each tenant configures its own gateways and sees only its own
+	// records. See ForPlatform and ForTenant.
+	Tenancy bool
+	// BaseURLFor gives a tenant's public URL (its custom domain or
+	// subdomain), used for the return and webhook URLs of its payments.
+	// Empty answers, and the platform (""), use BaseURL.
+	BaseURLFor func(ctx context.Context, tenantID string) string
 }
 
 // Manager runs payments through configured gateways.
 type Manager struct {
-	store    Store
+	store    Store // scoped: every access is checked against the call's tenant
+	raw      Store
+	tenancy  bool
 	registry *Registry
 	baseURL  string
+	baseFor  func(ctx context.Context, tenantID string) string
 	prefix   string
 	enc      Encrypter
 	client   *http.Client
@@ -89,7 +101,9 @@ type cachedGateway struct {
 // NewManager creates a manager.
 func NewManager(opts Options) *Manager {
 	m := &Manager{
-		store:    opts.Store,
+		raw:      opts.Store,
+		tenancy:  opts.Tenancy,
+		baseFor:  opts.BaseURLFor,
 		registry: opts.Registry,
 		baseURL:  strings.TrimRight(opts.BaseURL, "/"),
 		prefix:   "/" + strings.Trim(opts.Prefix, "/"),
@@ -100,9 +114,10 @@ func NewManager(opts Options) *Manager {
 		cache:    map[string]cachedGateway{},
 		locks:    map[string]*sync.Mutex{},
 	}
-	if m.store == nil {
-		m.store = NewMemoryStore()
+	if m.raw == nil {
+		m.raw = NewMemoryStore()
 	}
+	m.store = &scopedStore{m: m, raw: m.raw}
 	if m.registry == nil {
 		m.registry = DefaultRegistry()
 	}
@@ -121,7 +136,8 @@ func NewManager(opts Options) *Manager {
 	return m
 }
 
-// Store returns the store.
+// Store returns the store, scoped like the manager's own calls: with
+// Tenancy on, it only reaches the records of the context's tenant.
 func (m *Manager) Store() Store { return m.store }
 
 // Registry returns the driver registry.
@@ -154,6 +170,17 @@ var gatewayID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 // SaveGateway creates or updates a configured gateway. Secret settings left
 // blank (or sent back as MaskedValue) keep their stored value.
 func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
+	sc, err := m.scope(ctx)
+	if err != nil {
+		return err
+	}
+	if m.tenancy {
+		if err := m.gatewayOwner(ctx, sc, g); err != nil {
+			return err
+		}
+	} else if g.ID == "" {
+		g.ID = NewID("gw")
+	}
 	if !gatewayID.MatchString(g.ID) {
 		return fmt.Errorf("payment: gateway id %q must be lowercase letters, digits, - or _", g.ID)
 	}
@@ -211,7 +238,7 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 	if err := d.Validate(plain); err != nil {
 		return err
 	}
-	if _, err := d.New(Config{GatewayID: g.ID, Mode: g.Mode, Settings: plain, HTTPClient: m.client}); err != nil {
+	if _, err := d.New(Config{GatewayID: g.ID, TenantID: g.TenantID, Mode: g.Mode, Settings: plain, HTTPClient: m.client}); err != nil {
 		return err
 	}
 	stored := map[string]string{}
@@ -374,7 +401,7 @@ func (m *Manager) gateway(ctx context.Context, id string, mustBeEnabled bool) (G
 			return nil, nil, nil, err
 		}
 	}
-	gw, err := d.New(Config{GatewayID: id, Mode: cfg.Mode, Settings: settings, HTTPClient: m.client})
+	gw, err := d.New(Config{GatewayID: id, TenantID: cfg.TenantID, Mode: cfg.Mode, Settings: settings, HTTPClient: m.client})
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -401,9 +428,22 @@ func (m *Manager) Logs(ctx context.Context, id string) ([]*Log, error) {
 	return m.store.Logs(ctx, id)
 }
 
-// URL builds an absolute URL under the payment routes.
+// URL builds an absolute URL under the payment routes, on the platform's
+// BaseURL.
 func (m *Manager) URL(path string, query ...url.Values) string {
-	u := m.baseURL + m.prefix + "/" + strings.TrimLeft(path, "/")
+	return m.URLFor(context.Background(), "", path, query...)
+}
+
+// URLFor builds an absolute URL under the payment routes on a tenant's
+// own base URL (Options.BaseURLFor), so its customers stay on its domain.
+func (m *Manager) URLFor(ctx context.Context, tenantID, path string, query ...url.Values) string {
+	base := m.baseURL
+	if tenantID != "" && m.baseFor != nil {
+		if b := strings.TrimRight(m.baseFor(ctx, tenantID), "/"); b != "" {
+			base = b
+		}
+	}
+	u := base + m.prefix + "/" + strings.TrimLeft(path, "/")
 	if len(query) > 0 && len(query[0]) > 0 {
 		u += "?" + query[0].Encode()
 	}
@@ -411,7 +451,9 @@ func (m *Manager) URL(path string, query ...url.Values) string {
 }
 
 // PayURL is where to send the customer to (re)start a pending payment.
-func (m *Manager) PayURL(p *Payment) string { return m.URL(p.ID + "/pay") }
+func (m *Manager) PayURL(p *Payment) string {
+	return m.URLFor(context.Background(), p.TenantID, p.ID+"/pay")
+}
 
 // Checkout creates a payment and starts it at the gateway. Send the
 // customer to PayURL(payment) (or use payment.Action directly).
@@ -428,7 +470,7 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	}
 	now := time.Now()
 	p := &Payment{
-		ID: NewID("pay"), Reference: req.Reference, GatewayID: cfg.ID, Driver: d.Name,
+		ID: NewID("pay"), TenantID: cfg.TenantID, Reference: req.Reference, GatewayID: cfg.ID, Driver: d.Name,
 		Status: StatusPending, Amount: req.Amount, Currency: req.Currency,
 		Description: req.Description, CustomerName: req.Customer.Name(),
 		CustomerEmail: req.Customer.Email, CustomerPhone: req.Customer.Phone,
@@ -442,11 +484,13 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	_ = m.store.AddLog(ctx, &Log{ID: logID(), PaymentID: p.ID, Event: "created", To: StatusPending,
 		Message: fmt.Sprintf("Checkout for %s via %s", p.Money(), cfg.Name), CreatedAt: now})
 
-	ret := func(result string) string { return m.URL(p.ID+"/return", url.Values{"result": {result}}) }
+	ret := func(result string) string {
+		return m.URLFor(ctx, cfg.TenantID, p.ID+"/return", url.Values{"result": {result}})
+	}
 	sess, err := gw.Checkout(ctx, &GatewayCheckout{
 		CheckoutRequest: req, PaymentID: p.ID,
 		ReturnURL: ret("success"), CancelReturnURL: ret("cancel"), FailureReturnURL: ret("failure"),
-		NotifyURL: m.URL("webhooks/" + cfg.ID),
+		NotifyURL: m.URLFor(ctx, cfg.TenantID, "webhooks/"+cfg.ID),
 	})
 	if err != nil {
 		p.Status, p.FailureReason = StatusFailed, err.Error()
@@ -481,6 +525,11 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 
 // HandleWebhook verifies and applies a gateway notification.
 func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.Request, body []byte) (*Payment, error) {
+	// the gateway's tenant, not the request's: its secret verifies the call
+	ctx, err := m.scopeOfGateway(ctx, gatewayID)
+	if err != nil {
+		return nil, err
+	}
 	gw, _, _, err := m.gateway(ctx, gatewayID, false)
 	if err != nil {
 		return nil, err
@@ -513,6 +562,10 @@ func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.R
 // result in the URL is only a hint: when the driver can look the payment
 // up, the manager asks the gateway. It returns where to send the customer.
 func (m *Manager) HandleReturn(ctx context.Context, paymentID, result string, r *http.Request) (*Payment, string, error) {
+	ctx, err := m.scopeOfID(ctx, paymentID)
+	if err != nil {
+		return nil, "", err
+	}
 	p, err := m.store.Payment(ctx, paymentID)
 	if err != nil {
 		return nil, "", err
@@ -845,4 +898,34 @@ var logSeq atomic.Uint64
 // logID sorts by creation, so logs read back in order from any store.
 func logID() string {
 	return fmt.Sprintf("log_%016x%06x", time.Now().UnixNano(), logSeq.Add(1)&0xffffff)
+}
+
+// gatewayOwner sets a gateway's tenant from the call's scope. A tenant's new
+// gateways get a generated, unguessable id (it appears in webhook URLs and
+// must not collide with another tenant's); the platform may pick a slug.
+func (m *Manager) gatewayOwner(ctx context.Context, sc scope, g *GatewayConfig) error {
+	if g.ID != "" {
+		if old, err := m.raw.Gateway(ctx, g.ID); err == nil {
+			if !sc.owns(old.TenantID) {
+				if sc.tenant != "" {
+					g.ID = "" // another tenant's: this is a new gateway
+				} else {
+					return fmt.Errorf("payment: gateway id %q is taken", g.ID)
+				}
+			} else {
+				g.TenantID = old.TenantID // an update keeps its owner
+				return nil
+			}
+		} else if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	if sc.all {
+		return fmt.Errorf("payment: choose a tenant (or ForPlatform) to add a gateway: %w", privacy.ErrTenantMissing)
+	}
+	g.TenantID = sc.tenant
+	if g.ID == "" || sc.tenant != "" {
+		g.ID = NewID("gw")
+	}
+	return nil
 }

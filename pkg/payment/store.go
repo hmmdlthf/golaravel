@@ -26,11 +26,13 @@ var (
 // application can configure the same driver twice (say, Stripe US and
 // Stripe EU) under different ids.
 type GatewayConfig struct {
-	ID      string `json:"id"` // slug used in webhook URLs, "stripe"
-	Driver  string `json:"driver"`
-	Name    string `json:"name"` // shown to customers, "Card (Stripe)"
-	Enabled bool   `json:"enabled"`
-	Mode    Mode   `json:"mode"`
+	ID string `json:"id"` // slug used in webhook URLs, "stripe"
+	// TenantID owns the gateway; empty is the platform (see Options.Tenancy).
+	TenantID string `json:"tenant_id,omitempty"`
+	Driver   string `json:"driver"`
+	Name     string `json:"name"` // shown to customers, "Card (Stripe)"
+	Enabled  bool   `json:"enabled"`
+	Mode     Mode   `json:"mode"`
 	// AutoCapture captures authorized payments straight away.
 	AutoCapture bool `json:"auto_capture"`
 	// Settings hold the driver's fields. Secret fields are encrypted by the
@@ -56,10 +58,14 @@ type PaymentQuery struct {
 	Mode      Mode
 	// SubscriptionID lists a subscription's renewals.
 	SubscriptionID string
-	Sort           string // created_at (default), amount, status
-	Desc           bool
-	Page           int // from 1
-	PerPage        int
+	// TenantID and AllTenants scope the list. The manager sets them from
+	// the call's context; stores must filter on them.
+	TenantID   string
+	AllTenants bool
+	Sort       string // created_at (default), amount, status
+	Desc       bool
+	Page       int // from 1
+	PerPage    int
 }
 
 // Store persists gateways, payments and their history.
@@ -211,7 +217,8 @@ func (s *MemoryStore) Payments(_ context.Context, q PaymentQuery) ([]*Payment, i
 	var all []*Payment
 	search := strings.ToLower(strings.TrimSpace(q.Search))
 	for _, p := range s.payments {
-		if q.Status != "" && p.Status != q.Status ||
+		if !q.AllTenants && p.TenantID != q.TenantID ||
+			q.Status != "" && p.Status != q.Status ||
 			q.GatewayID != "" && p.GatewayID != q.GatewayID ||
 			q.Reference != "" && p.Reference != q.Reference ||
 			q.SubscriptionID != "" && p.SubscriptionID != q.SubscriptionID ||

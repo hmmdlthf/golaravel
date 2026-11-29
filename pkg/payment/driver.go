@@ -93,8 +93,10 @@ type Features struct {
 // Config is what a driver gets to build a Gateway.
 type Config struct {
 	GatewayID string
-	Mode      Mode
-	Settings  map[string]string
+	// TenantID owns the gateway; empty is the platform.
+	TenantID string
+	Mode     Mode
+	Settings map[string]string
 	// HTTPClient is the client drivers must use for outbound calls, so
 	// tests and proxies can stand in for the gateway.
 	HTTPClient *http.Client

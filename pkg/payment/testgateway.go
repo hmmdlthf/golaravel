@@ -242,9 +242,14 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 	ref := q.Get("ref")
 	id := strings.TrimPrefix(ref, "test_")
 	var gatewayID, title, subtitle, payLabel string
+	ctx, err := m.scopeOfID(r.Context(), id)
+	if err != nil {
+		http.Error(w, "Unknown test record", http.StatusNotFound)
+		return
+	}
 	switch Kind(id) {
 	case "payment":
-		p, err := m.store.Payment(r.Context(), id)
+		p, err := m.store.Payment(ctx, id)
 		if err != nil || p.GatewayRef != ref {
 			http.Error(w, "Unknown test payment", http.StatusNotFound)
 			return
@@ -253,14 +258,14 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 		subtitle = p.Reference + " · " + Pick(p.Description, "Test payment")
 		payLabel = "Pay " + p.Money()
 	case "method":
-		pm, err := m.store.Method(r.Context(), id)
+		pm, err := m.store.Method(ctx, id)
 		if err != nil {
 			http.Error(w, "Unknown test card", http.StatusNotFound)
 			return
 		}
 		gatewayID, title, subtitle, payLabel = pm.GatewayID, "Save a card", Pick(pm.Description, "For future payments"), "Save Visa •••• 4242"
 	case "subscription":
-		sub, err := m.store.Subscription(r.Context(), id)
+		sub, err := m.store.Subscription(ctx, id)
 		if err != nil {
 			http.Error(w, "Unknown test subscription", http.StatusNotFound)
 			return
@@ -272,7 +277,7 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unknown test record", http.StatusNotFound)
 		return
 	}
-	gw, _, _, err := m.gateway(r.Context(), gatewayID, false)
+	gw, _, _, err := m.gateway(ctx, gatewayID, false)
 	tg, ok := gw.(*testGateway)
 	if err != nil || !ok || !hmac.Equal([]byte(q.Get("sig")), []byte(tg.sign(ref, q.Get("ret")))) {
 		http.Error(w, "Invalid test payment link", http.StatusForbidden)

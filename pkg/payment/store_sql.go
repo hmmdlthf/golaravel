@@ -53,22 +53,24 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, driver %s NOT NULL, name %s NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
 			mode %s NOT NULL, auto_capture INTEGER NOT NULL DEFAULT 0, settings %s, sort INTEGER NOT NULL DEFAULT 0,
-			created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)`, s.gateways, k, k, k, k, text),
+			created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, tenant_id %s NOT NULL DEFAULT '')`, s.gateways, k, k, k, k, text, k),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, reference %s NOT NULL, gateway_id %s NOT NULL, driver %s NOT NULL,
 			status %s NOT NULL, amount BIGINT NOT NULL, currency %s NOT NULL, refunded BIGINT NOT NULL DEFAULT 0,
 			gateway_ref %s, customer_name %s, customer_email %s, mode %s NOT NULL,
 			version INTEGER NOT NULL DEFAULT 0, paid_at BIGINT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
-			extra %s, subscription_id %s)`, s.payments, k, k, k, k, k, k, k, k, k, k, text, k),
+			extra %s, subscription_id %s, tenant_id %s NOT NULL DEFAULT '')`, s.payments, k, k, k, k, k, k, k, k, k, k, text, k, k),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, gateway_id %s NOT NULL, status %s NOT NULL, customer_ref %s, customer_email %s,
-			gateway_ref %s, version INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, body %s NOT NULL)`,
-			s.methods, k, k, k, k, k, k, text),
+			gateway_ref %s, version INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, body %s NOT NULL,
+			tenant_id %s NOT NULL DEFAULT '')`,
+			s.methods, k, k, k, k, k, k, text, k),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, gateway_id %s NOT NULL, status %s NOT NULL, billing %s NOT NULL, reference %s NOT NULL,
 			customer_ref %s, customer_email %s, gateway_ref %s, next_billing_at BIGINT,
-			version INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, body %s NOT NULL)`,
-			s.subs, k, k, k, k, k, k, k, k, text),
+			version INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, body %s NOT NULL,
+			tenant_id %s NOT NULL DEFAULT '')`,
+			s.subs, k, k, k, k, k, k, k, k, text, k),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, payment_id %s NOT NULL, event %s NOT NULL, from_status %s, to_status %s,
 			message %s, event_id %s, created_at BIGINT NOT NULL)`, s.logs, k, k, k, k, k, text, k),
@@ -82,7 +84,26 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 		{s.methods, "customer", "customer_ref"},
 		{s.subs, "gref", "gateway_id, gateway_ref"},
 		{s.subs, "due", "billing, next_billing_at"},
+		{s.payments, "tenant", "tenant_id, created_at"},
+		{s.methods, "tenant", "tenant_id"},
+		{s.subs, "tenant", "tenant_id"},
+		{s.gateways, "tenant", "tenant_id"},
 	}
+	for _, q := range stmts {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	// tables made before tenancy: add the column (existing rows are the platform's)
+	for _, t := range []string{s.gateways, s.payments, s.methods, s.subs} {
+		if s.hasColumn(ctx, t, "tenant_id") {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN tenant_id %s NOT NULL DEFAULT ''", t, k)); err != nil {
+			return fmt.Errorf("payment: add tenant_id to %s: %w", t, err)
+		}
+	}
+	stmts = nil
 	for _, i := range idx {
 		name := i[0] + "_" + i[1] + "_idx"
 		if s.d == database.MySQL {
@@ -105,6 +126,23 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 
 func (s *SQLStore) q(query string) string { return s.d.Rebind(query) }
 
+func (s *SQLStore) hasColumn(ctx context.Context, table, col string) bool {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+col+" FROM "+table+" WHERE 1 = 0")
+	if err != nil {
+		return false
+	}
+	rows.Close()
+	return true
+}
+
+// tenant adds the scope of a list query.
+func (w *where) tenant(id string, all bool) {
+	if !all {
+		w.conds = append(w.conds, "tenant_id = ?")
+		w.args = append(w.args, id)
+	}
+}
+
 func b2i(b bool) int {
 	if b {
 		return 1
@@ -115,9 +153,9 @@ func b2i(b bool) int {
 func (s *SQLStore) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 	settings, _ := json.Marshal(g.Settings)
 	_, err := s.db.ExecContext(ctx, s.d.Upsert(s.gateways, "id", "driver", "name", "enabled", "mode",
-		"auto_capture", "settings", "sort", "created_at", "updated_at"),
+		"auto_capture", "settings", "sort", "created_at", "updated_at", "tenant_id"),
 		g.ID, g.Driver, g.Name, b2i(g.Enabled), string(g.Mode), b2i(g.AutoCapture), string(settings), g.Sort,
-		g.CreatedAt.UnixMilli(), g.UpdatedAt.UnixMilli())
+		g.CreatedAt.UnixMilli(), g.UpdatedAt.UnixMilli(), g.TenantID)
 	return err
 }
 
@@ -132,7 +170,7 @@ func (s *SQLStore) DeleteGateway(ctx context.Context, id string) error {
 	return nil
 }
 
-const gatewayCols = "id, driver, name, enabled, mode, auto_capture, settings, sort, created_at, updated_at"
+const gatewayCols = "id, driver, name, enabled, mode, auto_capture, settings, sort, created_at, updated_at, tenant_id"
 
 func scanGateway(row interface{ Scan(...any) error }) (*GatewayConfig, error) {
 	var g GatewayConfig
@@ -140,7 +178,7 @@ func scanGateway(row interface{ Scan(...any) error }) (*GatewayConfig, error) {
 	var mode string
 	var settings sql.NullString
 	var created, updated int64
-	if err := row.Scan(&g.ID, &g.Driver, &g.Name, &enabled, &mode, &auto, &settings, &g.Sort, &created, &updated); err != nil {
+	if err := row.Scan(&g.ID, &g.Driver, &g.Name, &enabled, &mode, &auto, &settings, &g.Sort, &created, &updated, &g.TenantID); err != nil {
 		return nil, err
 	}
 	g.Enabled, g.AutoCapture, g.Mode = enabled == 1, auto == 1, Mode(mode)
@@ -190,7 +228,7 @@ type paymentExtra struct {
 	MethodID      string            `json:"payment_method_id,omitempty"`
 }
 
-const paymentCols = "id, reference, gateway_id, driver, status, amount, currency, refunded, gateway_ref, customer_name, customer_email, mode, version, paid_at, created_at, updated_at, extra, subscription_id"
+const paymentCols = "id, reference, gateway_id, driver, status, amount, currency, refunded, gateway_ref, customer_name, customer_email, mode, version, paid_at, created_at, updated_at, extra, subscription_id, tenant_id"
 
 func paymentArgs(p *Payment) []any {
 	extra, _ := json.Marshal(paymentExtra{p.Description, p.CustomerPhone, p.SuccessURL, p.CancelURL,
@@ -201,7 +239,7 @@ func paymentArgs(p *Payment) []any {
 	}
 	return []any{p.ID, p.Reference, p.GatewayID, p.Driver, string(p.Status), p.Amount, p.Currency, p.Refunded,
 		p.GatewayRef, p.CustomerName, p.CustomerEmail, string(p.Mode), p.Version, paid,
-		p.CreatedAt.UnixMilli(), p.UpdatedAt.UnixMilli(), string(extra), p.SubscriptionID}
+		p.CreatedAt.UnixMilli(), p.UpdatedAt.UnixMilli(), string(extra), p.SubscriptionID, p.TenantID}
 }
 
 func scanPayment(row interface{ Scan(...any) error }) (*Payment, error) {
@@ -211,7 +249,7 @@ func scanPayment(row interface{ Scan(...any) error }) (*Payment, error) {
 	var paid sql.NullInt64
 	var created, updated int64
 	if err := row.Scan(&p.ID, &p.Reference, &p.GatewayID, &p.Driver, &status, &p.Amount, &p.Currency, &p.Refunded,
-		&gref, &cname, &cemail, &mode, &p.Version, &paid, &created, &updated, &extra, &subID); err != nil {
+		&gref, &cname, &cemail, &mode, &p.Version, &paid, &created, &updated, &extra, &subID, &p.TenantID); err != nil {
 		return nil, err
 	}
 	p.Status, p.Mode = Status(status), Mode(mode)
@@ -284,6 +322,9 @@ func (s *SQLStore) Payments(ctx context.Context, q PaymentQuery) ([]*Payment, in
 	var where []string
 	var args []any
 	add := func(cond string, v any) { where = append(where, cond); args = append(args, v) }
+	if !q.AllTenants {
+		add("tenant_id = ?", q.TenantID)
+	}
 	if q.Status != "" {
 		add("status = ?", string(q.Status))
 	}
@@ -395,8 +436,8 @@ func ms(t *time.Time) any {
 func (s *SQLStore) CreateMethod(ctx context.Context, m *PaymentMethod) error {
 	b, _ := json.Marshal(m)
 	_, err := s.db.ExecContext(ctx, s.q("INSERT INTO "+s.methods+
-		" (id, gateway_id, status, customer_ref, customer_email, gateway_ref, version, created_at, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"),
-		m.ID, m.GatewayID, string(m.Status), m.CustomerRef, m.CustomerEmail, m.GatewayRef, m.Version, m.CreatedAt.UnixMilli(), string(b))
+		" (id, gateway_id, status, customer_ref, customer_email, gateway_ref, version, created_at, body, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+		m.ID, m.GatewayID, string(m.Status), m.CustomerRef, m.CustomerEmail, m.GatewayRef, m.Version, m.CreatedAt.UnixMilli(), string(b), m.TenantID)
 	return err
 }
 
@@ -505,6 +546,7 @@ func listBodies[T any](ctx context.Context, s *SQLStore, table string, w *where,
 
 func (s *SQLStore) Methods(ctx context.Context, q MethodQuery) ([]*PaymentMethod, int, error) {
 	w := &where{}
+	w.tenant(q.TenantID, q.AllTenants)
 	w.eq("status", string(q.Status))
 	w.eq("gateway_id", q.GatewayID)
 	w.eq("customer_ref", q.CustomerRef)
@@ -515,10 +557,10 @@ func (s *SQLStore) Methods(ctx context.Context, q MethodQuery) ([]*PaymentMethod
 func (s *SQLStore) CreateSubscription(ctx context.Context, sub *Subscription) error {
 	b, _ := json.Marshal(sub)
 	_, err := s.db.ExecContext(ctx, s.q("INSERT INTO "+s.subs+
-		" (id, gateway_id, status, billing, reference, customer_ref, customer_email, gateway_ref, next_billing_at, version, created_at, body)"+
-		" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+		" (id, gateway_id, status, billing, reference, customer_ref, customer_email, gateway_ref, next_billing_at, version, created_at, body, tenant_id)"+
+		" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
 		sub.ID, sub.GatewayID, string(sub.Status), string(sub.Billing), sub.Reference, sub.CustomerRef, sub.CustomerEmail,
-		sub.GatewayRef, ms(sub.NextBillingAt), sub.Version, sub.CreatedAt.UnixMilli(), string(b))
+		sub.GatewayRef, ms(sub.NextBillingAt), sub.Version, sub.CreatedAt.UnixMilli(), string(b), sub.TenantID)
 	return err
 }
 
@@ -558,6 +600,7 @@ func (s *SQLStore) SubscriptionByGatewayRef(ctx context.Context, gatewayID, ref 
 
 func (s *SQLStore) Subscriptions(ctx context.Context, q SubscriptionQuery) ([]*Subscription, int, error) {
 	w := &where{}
+	w.tenant(q.TenantID, q.AllTenants)
 	w.eq("status", string(q.Status))
 	w.eq("gateway_id", q.GatewayID)
 	w.eq("reference", q.Reference)
