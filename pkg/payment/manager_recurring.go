@@ -54,7 +54,7 @@ func (m *Manager) SavePaymentMethod(ctx context.Context, gatewayID string, req P
 		return nil, fmt.Errorf("payment: %s does not accept %s", d.Label, req.Currency)
 	}
 	now := time.Now()
-	pm := &PaymentMethod{ID: NewID("pm"), GatewayID: cfg.ID, Driver: d.Name, Status: MethodPending,
+	pm := &PaymentMethod{ID: NewID("pm"), TenantID: cfg.TenantID, GatewayID: cfg.ID, Driver: d.Name, Status: MethodPending,
 		CustomerRef: req.CustomerRef, CustomerName: req.Customer.Name(), CustomerEmail: req.Customer.Email,
 		CustomerPhone: req.Customer.Phone, Currency: req.Currency, Description: req.Description,
 		SuccessURL: req.SuccessURL, CancelURL: req.CancelURL, Metadata: cloneMap(req.Metadata),
@@ -63,10 +63,12 @@ func (m *Manager) SavePaymentMethod(ctx context.Context, gatewayID string, req P
 		return nil, err
 	}
 	m.logf(ctx, pm.ID, "created", "", "", "Saving a payment method via "+cfg.Name)
-	ret := func(result string) string { return m.URL(pm.ID+"/return", url.Values{"result": {result}}) }
+	ret := func(result string) string {
+		return m.URLFor(ctx, cfg.TenantID, pm.ID+"/return", url.Values{"result": {result}})
+	}
 	sess, err := pa.Preapprove(ctx, &GatewayPreapproval{PreapprovalRequest: req, MethodID: pm.ID,
 		ReturnURL: ret("success"), CancelReturnURL: ret("cancel"), FailureReturnURL: ret("failure"),
-		NotifyURL: m.URL("webhooks/" + cfg.ID)})
+		NotifyURL: m.URLFor(ctx, cfg.TenantID, "webhooks/"+cfg.ID)})
 	if err != nil {
 		_, _ = m.applyMethod(ctx, pm.ID, &MethodUpdate{Status: MethodFailed, FailureReason: err.Error()}, "checkout")
 		return nil, err
@@ -156,7 +158,7 @@ func (m *Manager) charge(ctx context.Context, pm *PaymentMethod, req ChargeReque
 		return nil, err
 	}
 	now := time.Now()
-	p := &Payment{ID: NewID("pay"), Reference: cr.Reference, GatewayID: cfg.ID, Driver: d.Name, Status: StatusPending,
+	p := &Payment{ID: NewID("pay"), TenantID: cfg.TenantID, Reference: cr.Reference, GatewayID: cfg.ID, Driver: d.Name, Status: StatusPending,
 		Amount: cr.Amount, Currency: cr.Currency, Description: cr.Description, CustomerName: pm.CustomerName,
 		CustomerEmail: pm.CustomerEmail, CustomerPhone: pm.CustomerPhone, SubscriptionID: subscriptionID,
 		PaymentMethodID: pm.ID, Metadata: cloneMap(cr.Metadata), Data: map[string]string{}, Mode: cfg.Mode,
@@ -292,15 +294,17 @@ func (m *Manager) Subscribe(ctx context.Context, gatewayID string, req Subscript
 	if !d.SupportsCurrency(req.Currency) {
 		return nil, fmt.Errorf("payment: %s does not accept %s", d.Label, req.Currency)
 	}
-	sub := m.newSubscription(req, cfg.ID, d.Name, cfg.Mode, BillingGateway, now)
+	sub := m.newSubscription(req, cfg, d.Name, BillingGateway, now)
 	if err := m.store.CreateSubscription(ctx, sub); err != nil {
 		return nil, err
 	}
 	m.logf(ctx, sub.ID, "created", "", Status(SubPending), fmt.Sprintf("%s %s via %s", sub.Money(), sub.Schedule(), cfg.Name))
-	ret := func(result string) string { return m.URL(sub.ID+"/return", url.Values{"result": {result}}) }
+	ret := func(result string) string {
+		return m.URLFor(ctx, cfg.TenantID, sub.ID+"/return", url.Values{"result": {result}})
+	}
 	sess, err := sb.Subscribe(ctx, &GatewaySubscription{SubscriptionRequest: req, SubscriptionID: sub.ID,
 		ReturnURL: ret("success"), CancelReturnURL: ret("cancel"), FailureReturnURL: ret("failure"),
-		NotifyURL: m.URL("webhooks/" + cfg.ID)})
+		NotifyURL: m.URLFor(ctx, cfg.TenantID, "webhooks/"+cfg.ID)})
 	if err != nil {
 		_, _ = m.applySubscription(ctx, sub.ID, &SubscriptionUpdate{Status: SubFailed, FailureReason: err.Error()}, "checkout")
 		return nil, err
@@ -316,8 +320,9 @@ func (m *Manager) Subscribe(ctx context.Context, gatewayID string, req Subscript
 	return m.applySubscription(ctx, sub.ID, upd, "checkout")
 }
 
-func (m *Manager) newSubscription(req SubscriptionRequest, gatewayID, driver string, mode Mode, billing Billing, now time.Time) *Subscription {
-	return &Subscription{ID: NewID("sub"), Reference: req.Reference, GatewayID: gatewayID, Driver: driver,
+func (m *Manager) newSubscription(req SubscriptionRequest, cfg *GatewayConfig, driver string, billing Billing, now time.Time) *Subscription {
+	mode := cfg.Mode
+	return &Subscription{ID: NewID("sub"), TenantID: cfg.TenantID, Reference: req.Reference, GatewayID: cfg.ID, Driver: driver,
 		Status: SubPending, Billing: billing, Amount: req.Amount, Currency: req.Currency, Interval: req.Interval,
 		IntervalCount: req.IntervalCount, Cycles: req.Cycles, Description: req.Description,
 		PaymentMethodID: req.PaymentMethodID, CustomerRef: req.CustomerRef, CustomerName: req.Customer.Name(),
@@ -350,7 +355,7 @@ func (m *Manager) subscribeManaged(ctx context.Context, req SubscriptionRequest,
 	if req.Customer.Email == "" {
 		req.Customer = Customer{FirstName: pm.CustomerName, Email: pm.CustomerEmail, Phone: pm.CustomerPhone}
 	}
-	sub := m.newSubscription(req, cfg.ID, d.Name, cfg.Mode, BillingManager, now)
+	sub := m.newSubscription(req, cfg, d.Name, BillingManager, now)
 	start := now
 	if req.StartAt.After(now) {
 		start = req.StartAt
@@ -494,7 +499,11 @@ func (m *Manager) RunDueSubscriptions(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, sub := range due {
-		if _, err := m.bill(ctx, sub.ID, now, false); err != nil {
+		sctx := ctx
+		if m.tenancy {
+			sctx = ForTenant(ctx, sub.TenantID) // bill in the subscription's own scope
+		}
+		if _, err := m.bill(sctx, sub.ID, now, false); err != nil {
 			m.log.Error("payment: renewal failed", "subscription", sub.ID, "error", err)
 			continue
 		}
@@ -693,7 +702,7 @@ func (m *Manager) installment(ctx context.Context, sub *Subscription, in *Instal
 		amount = sub.Amount
 	}
 	now := time.Now()
-	p := &Payment{ID: NewID("pay"), Reference: fmt.Sprintf("%s-%d", sub.Reference, sub.CyclesPaid+1), GatewayID: sub.GatewayID,
+	p := &Payment{ID: NewID("pay"), TenantID: sub.TenantID, Reference: fmt.Sprintf("%s-%d", sub.Reference, sub.CyclesPaid+1), GatewayID: sub.GatewayID,
 		Driver: sub.Driver, Status: StatusPending, Amount: amount, Currency: sub.Currency,
 		Description: Pick(sub.Description, "Subscription "+sub.Reference), GatewayRef: in.GatewayRef,
 		CustomerName: sub.CustomerName, CustomerEmail: sub.CustomerEmail, CustomerPhone: sub.CustomerPhone,
@@ -727,6 +736,10 @@ func (m *Manager) logf(ctx context.Context, id, event string, from, to Status, m
 // ---- returns and webhooks for methods and subscriptions ------------------------
 
 func (m *Manager) handleRecordReturn(ctx context.Context, id, result string, r *http.Request) (string, error) {
+	ctx, err := m.scopeOfID(ctx, id)
+	if err != nil {
+		return "", err
+	}
 	var success, cancel string
 	var settled bool
 	switch Kind(id) {

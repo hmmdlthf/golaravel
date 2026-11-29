@@ -61,7 +61,8 @@ func (s *MemoryStore) Methods(_ context.Context, q MethodQuery) ([]*PaymentMetho
 	s.mu.RLock()
 	var all []*PaymentMethod
 	for _, m := range s.methods {
-		if q.Status != "" && m.Status != q.Status || q.GatewayID != "" && m.GatewayID != q.GatewayID ||
+		if !q.AllTenants && m.TenantID != q.TenantID || q.Mode != "" && m.Mode != q.Mode ||
+			q.Status != "" && m.Status != q.Status || q.GatewayID != "" && m.GatewayID != q.GatewayID ||
 			q.CustomerRef != "" && m.CustomerRef != q.CustomerRef ||
 			!matches(q.Search, m.ID, m.CustomerRef, m.CustomerEmail, m.CustomerName, m.Last4, m.GatewayRef) {
 			continue
@@ -123,7 +124,8 @@ func (s *MemoryStore) Subscriptions(_ context.Context, q SubscriptionQuery) ([]*
 	s.mu.RLock()
 	var all []*Subscription
 	for _, sub := range s.subs {
-		if q.Status != "" && sub.Status != q.Status || q.GatewayID != "" && sub.GatewayID != q.GatewayID ||
+		if !q.AllTenants && sub.TenantID != q.TenantID || q.Mode != "" && sub.Mode != q.Mode ||
+			q.Status != "" && sub.Status != q.Status || q.GatewayID != "" && sub.GatewayID != q.GatewayID ||
 			q.Reference != "" && sub.Reference != q.Reference || q.CustomerRef != "" && sub.CustomerRef != q.CustomerRef ||
 			q.Billing != "" && sub.Billing != q.Billing ||
 			!matches(q.Search, sub.ID, sub.Reference, sub.GatewayRef, sub.CustomerEmail, sub.CustomerName, sub.CustomerRef) {

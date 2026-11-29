@@ -27,6 +27,11 @@ func TestDriver() *Driver {
 		Name:        "test",
 		Label:       "Test gateway",
 		Description: "A pretend card gateway for demos and development. No real money moves.",
+		Sandbox: &Sandbox{Notes: []string{
+			"Needs no account: its checkout page is served by your app, with Pay, Decline and Cancel buttons.",
+			"Charges to saved cards of an amount ending in .13 are declined.",
+			"TestWebhookBody builds signed notifications for tests.",
+		}},
 		Features: Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
 			Preapproval: true, Charging: true, Subscriptions: true},
 		Fields: []Field{
@@ -44,6 +49,25 @@ func TestDriver() *Driver {
 		},
 	}
 }
+
+// Test gateway scenarios, chosen with Metadata[TestScenarioKey] on the
+// checkout (or, for DeclineCharges, on the saved method's preapproval).
+// Every checkout page also has Pay, Decline, Insufficient funds and Cancel.
+// Merchant-initiated charges of an amount ending in .13 are declined and of
+// one ending in .51 fail with insufficient funds.
+const (
+	TestScenarioKey = "test_scenario"
+	// TestScenario3DS shows a 3-D Secure challenge after Pay.
+	TestScenario3DS = "3ds"
+	// TestScenarioDelayedWebhook: the customer's return does not settle
+	// the payment; it stays pending until a webhook arrives.
+	TestScenarioDelayedWebhook = "delayed_webhook"
+	// TestScenarioRefundFails: refunds are refused by the "gateway".
+	TestScenarioRefundFails = "refund_fails"
+	// TestScenarioDeclineCharges: every charge to the saved method is
+	// declined (renewals fail).
+	TestScenarioDeclineCharges = "decline_charges"
+)
 
 type testGateway struct {
 	secret    string
@@ -85,6 +109,9 @@ func (g *testGateway) Subscribe(_ context.Context, req *GatewaySubscription) (*S
 
 // ParseReturn trusts the result only with a valid signature from the page.
 func (g *testGateway) ParseReturn(_ context.Context, p *Payment, r *http.Request) (*Update, error) {
+	if p.Metadata[TestScenarioKey] == TestScenarioDelayedWebhook {
+		return &Update{Ignore: true}, nil // only the webhook settles it
+	}
 	return g.signedOutcome(r, p.GatewayRef)
 }
 
@@ -152,6 +179,10 @@ func (g *testGateway) update(ref, outcome string) *Update {
 			}
 		case "decline":
 			u.Status, u.FailureReason = StatusFailed, "Card declined (test)"
+		case "insufficient":
+			u.Status, u.FailureReason = StatusFailed, "Insufficient funds (test)"
+		case "3ds_failed":
+			u.Status, u.FailureReason = StatusFailed, "3-D Secure authentication failed (test)"
 		case "cancel":
 			u.Status = StatusCanceled
 		default:
@@ -165,12 +196,18 @@ func (g *testGateway) update(ref, outcome string) *Update {
 // secret, so tests can simulate notifications. Outcomes: pay, decline,
 // cancel; for subscriptions also renew and renew_fail.
 func (g *testGateway) ParseWebhook(_ context.Context, _ *http.Request, body []byte) (*Update, error) {
-	var v struct{ Ref, Outcome, Sig string }
-	if json.Unmarshal(body, &v) != nil || !hmac.Equal([]byte(v.Sig), []byte(g.sign(v.Ref, v.Outcome))) {
+	var v struct {
+		Ref, Outcome, Sig string
+		EventID           string `json:"event_id"`
+	}
+	if json.Unmarshal(body, &v) != nil || !hmac.Equal([]byte(v.Sig), []byte(g.sign(v.Ref, v.Outcome, v.EventID))) {
 		return nil, ErrInvalidSignature
 	}
 	u := g.update(v.Ref, v.Outcome)
-	u.EventID = v.Sig[:16] + fmt.Sprint(time.Now().UnixNano()) // every simulated delivery is new
+	u.EventID = v.EventID
+	if u.EventID == "" {
+		u.EventID = v.Sig[:16] + fmt.Sprint(time.Now().UnixNano()) // every simulated delivery is new
+	}
 	return u, nil
 }
 
@@ -179,6 +216,9 @@ func (g *testGateway) FetchStatus(_ context.Context, p *Payment) (*Update, error
 }
 
 func (g *testGateway) Refund(_ context.Context, p *Payment, amount int64, _ string) (*RefundResult, error) {
+	if p.Metadata[TestScenarioKey] == TestScenarioRefundFails {
+		return nil, fmt.Errorf("test: the refund was refused (scenario %s)", TestScenarioRefundFails)
+	}
 	return &RefundResult{RefundRef: NewID("re")}, nil
 }
 
@@ -195,8 +235,16 @@ func (g *testGateway) Charge(_ context.Context, m *PaymentMethod, p *Payment) (*
 	if m.Token == "" {
 		return nil, fmt.Errorf("test: the method has no token")
 	}
+	if m.Metadata[TestScenarioKey] == TestScenarioDeclineCharges {
+		return &Update{Status: StatusFailed, FailureReason: "Card declined (test method declines every charge)",
+			GatewayRef: NewID("test_ch"), Event: "test.charge"}, nil
+	}
 	if p.Amount%100 == 13 {
 		return &Update{Status: StatusFailed, FailureReason: "Card declined (test amount ending in .13)",
+			GatewayRef: NewID("test_ch"), Event: "test.charge"}, nil
+	}
+	if p.Amount%100 == 51 {
+		return &Update{Status: StatusFailed, FailureReason: "Insufficient funds (test amount ending in .51)",
 			GatewayRef: NewID("test_ch"), Event: "test.charge"}, nil
 	}
 	return &Update{Status: StatusPaid, GatewayRef: NewID("test_ch"), Event: "test.charge"}, nil
@@ -220,10 +268,21 @@ func (g *testGateway) FetchSubscription(_ context.Context, s *Subscription) (*Su
 func (g *testGateway) TestConnection(context.Context) error { return nil }
 
 // TestWebhookBody builds a signed notification body for the test gateway.
-// ref is the record's GatewayRef ("test_" + its id).
+// ref is the record's GatewayRef ("test_" + its id). Outcomes: pay,
+// decline, insufficient, cancel; for subscriptions also renew and
+// renew_fail. Every body is a new event.
 func TestWebhookBody(secret, ref, outcome string) []byte {
 	g := &testGateway{secret: secret}
-	b, _ := json.Marshal(map[string]string{"ref": ref, "outcome": outcome, "sig": g.sign(ref, outcome)})
+	b, _ := json.Marshal(map[string]string{"ref": ref, "outcome": outcome, "sig": g.sign(ref, outcome, "")})
+	return b
+}
+
+// TestWebhookEvent is TestWebhookBody with a fixed event id, to simulate a
+// gateway delivering the same event twice.
+func TestWebhookEvent(secret, ref, outcome, eventID string) []byte {
+	g := &testGateway{secret: secret}
+	b, _ := json.Marshal(map[string]string{"ref": ref, "outcome": outcome, "event_id": eventID,
+		"sig": g.sign(ref, outcome, eventID)})
 	return b
 }
 
@@ -241,10 +300,15 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	ref := q.Get("ref")
 	id := strings.TrimPrefix(ref, "test_")
-	var gatewayID, title, subtitle, payLabel string
+	var gatewayID, title, subtitle, payLabel, scenario string
+	ctx, err := m.scopeOfID(r.Context(), id)
+	if err != nil {
+		http.Error(w, "Unknown test record", http.StatusNotFound)
+		return
+	}
 	switch Kind(id) {
 	case "payment":
-		p, err := m.store.Payment(r.Context(), id)
+		p, err := m.store.Payment(ctx, id)
 		if err != nil || p.GatewayRef != ref {
 			http.Error(w, "Unknown test payment", http.StatusNotFound)
 			return
@@ -252,15 +316,16 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 		gatewayID, title = p.GatewayID, p.Money()
 		subtitle = p.Reference + " · " + Pick(p.Description, "Test payment")
 		payLabel = "Pay " + p.Money()
+		scenario = p.Metadata[TestScenarioKey]
 	case "method":
-		pm, err := m.store.Method(r.Context(), id)
+		pm, err := m.store.Method(ctx, id)
 		if err != nil {
 			http.Error(w, "Unknown test card", http.StatusNotFound)
 			return
 		}
 		gatewayID, title, subtitle, payLabel = pm.GatewayID, "Save a card", Pick(pm.Description, "For future payments"), "Save Visa •••• 4242"
 	case "subscription":
-		sub, err := m.store.Subscription(r.Context(), id)
+		sub, err := m.store.Subscription(ctx, id)
 		if err != nil {
 			http.Error(w, "Unknown test subscription", http.StatusNotFound)
 			return
@@ -272,7 +337,7 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unknown test record", http.StatusNotFound)
 		return
 	}
-	gw, _, _, err := m.gateway(r.Context(), gatewayID, false)
+	gw, _, _, err := m.gateway(ctx, gatewayID, false)
 	tg, ok := gw.(*testGateway)
 	if err != nil || !ok || !hmac.Equal([]byte(q.Get("sig")), []byte(tg.sign(ref, q.Get("ret")))) {
 		http.Error(w, "Invalid test payment link", http.StatusForbidden)
@@ -289,6 +354,27 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 		u.RawQuery = v.Encode()
 		return `<a class="btn ` + style + `" href="` + html.EscapeString(u.String()) + `">` + html.EscapeString(label) + `</a>`
 	}
+	buttons := button(q.Get("ret"), "pay", payLabel, "pay") +
+		button(q.Get("fail"), "decline", "Decline card", "decline")
+	if Kind(id) == "payment" {
+		buttons += button(q.Get("fail"), "insufficient", "Insufficient funds", "decline")
+	}
+	if scenario == TestScenario3DS {
+		if q.Get("step") != "challenge" {
+			// Pay leads to the bank's challenge first
+			challenge := *r.URL
+			cq := challenge.Query()
+			cq.Set("step", "challenge")
+			challenge.RawQuery = cq.Encode()
+			buttons = `<a class="btn pay" href="` + html.EscapeString(challenge.String()) + `">` + html.EscapeString(payLabel) + `</a>` +
+				button(q.Get("fail"), "decline", "Decline card", "decline")
+		} else {
+			subtitle = "3-D Secure: your bank asks you to confirm this payment."
+			buttons = button(q.Get("ret"), "pay", "Complete authentication", "pay") +
+				button(q.Get("fail"), "3ds_failed", "Fail authentication", "decline")
+		}
+	}
+	buttons += button(q.Get("cancel"), "cancel", "Cancel and go back", "cancel")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Test checkout</title>
@@ -297,9 +383,6 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 .tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:#f59e0b33;color:#b45309;font-weight:600}
 h1{font-size:28px;margin:14px 0 4px}p{margin:0 0 22px;opacity:.7}.btn{display:block;text-align:center;padding:12px;border-radius:10px;text-decoration:none;font-weight:600;margin-top:10px}
 .pay{background:#4f46e5;color:#fff}.decline{border:1px solid #dc262666;color:#dc2626}.cancel{color:inherit;opacity:.7}</style></head>
-<body><div class="card"><span class="tag">TEST MODE</span><h1>%s</h1><p>%s</p>%s%s%s</div></body></html>`,
-		html.EscapeString(title), html.EscapeString(subtitle),
-		button(q.Get("ret"), "pay", payLabel, "pay"),
-		button(q.Get("fail"), "decline", "Decline card", "decline"),
-		button(q.Get("cancel"), "cancel", "Cancel and go back", "cancel"))
+<body><div class="card"><span class="tag">TEST MODE</span><h1>%s</h1><p>%s</p>%s</div></body></html>`,
+		html.EscapeString(title), html.EscapeString(subtitle), buttons)
 }

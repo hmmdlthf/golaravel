@@ -30,6 +30,7 @@ func (s MethodStatus) Label() string { return label(string(s)) }
 // to charge later: PayHere's preapproval, a Stripe saved payment method, ...
 type PaymentMethod struct {
 	ID        string       `json:"id"`
+	TenantID  string       `json:"tenant_id,omitempty"`
 	GatewayID string       `json:"gateway_id"`
 	Driver    string       `json:"driver"`
 	Status    MethodStatus `json:"status"`
@@ -236,6 +237,7 @@ const (
 // Subscription is a recurring charge.
 type Subscription struct {
 	ID            string             `json:"id"`
+	TenantID      string             `json:"tenant_id,omitempty"`
 	Reference     string             `json:"reference"` // the application's plan or account reference
 	GatewayID     string             `json:"gateway_id"`
 	Driver        string             `json:"driver"`
@@ -406,8 +408,12 @@ type MethodQuery struct {
 	Status      MethodStatus
 	GatewayID   string
 	CustomerRef string
+	Mode        Mode
 	Page        int
 	PerPage     int
+	// TenantID and AllTenants scope the list (set by the manager).
+	TenantID   string
+	AllTenants bool
 }
 
 // SubscriptionQuery filters subscriptions.
@@ -418,8 +424,12 @@ type SubscriptionQuery struct {
 	Reference   string
 	CustomerRef string
 	Billing     Billing
+	Mode        Mode
 	Page        int
 	PerPage     int
+	// TenantID and AllTenants scope the list (set by the manager).
+	TenantID   string
+	AllTenants bool
 }
 
 // ID prefixes tell which record an id names.

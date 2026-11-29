@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/golaravel/golaravel/pkg/events"
+	"github.com/golaravel/golaravel/pkg/privacy"
 )
 
 // Encrypter protects secret settings at rest. session.Encrypter fits.
@@ -62,18 +64,42 @@ type Options struct {
 	Events *events.Dispatcher
 	// Logger reports background problems (auto-capture failures and such).
 	Logger *slog.Logger
+	// Tenancy keeps gateways, payments, saved methods and subscriptions per
+	// tenant: each tenant configures its own gateways and sees only its own
+	// records. See ForPlatform and ForTenant.
+	Tenancy bool
+	// BaseURLFor gives a tenant's public URL (its custom domain or
+	// subdomain), used for the return and webhook URLs of its payments.
+	// Empty answers, and the platform (""), use BaseURL.
+	BaseURLFor func(ctx context.Context, tenantID string) string
+	// Environment is where the app runs ("production", "staging", "local"),
+	// default $APP_ENV. Outside "production" live mode is refused (saving a
+	// live gateway, and using one, say from a copied database) unless
+	// AllowLive or PAYMENT_ALLOW_LIVE=true. Empty means no guard.
+	Environment string
+	// AllowLive permits live mode outside production.
+	AllowLive bool
+	// SkipGoLiveChecklist lets a gateway switch to live mode without passing
+	// ReadyForLive. Leave it off in apps; it is meant for tests and imports.
+	SkipGoLiveChecklist bool
 }
 
 // Manager runs payments through configured gateways.
 type Manager struct {
-	store    Store
-	registry *Registry
-	baseURL  string
-	prefix   string
-	enc      Encrypter
-	client   *http.Client
-	events   *events.Dispatcher
-	log      *slog.Logger
+	env       string
+	allowLive bool
+	skipCheck bool
+	store     Store // scoped: every access is checked against the call's tenant
+	raw       Store
+	tenancy   bool
+	registry  *Registry
+	baseURL   string
+	baseFor   func(ctx context.Context, tenantID string) string
+	prefix    string
+	enc       Encrypter
+	client    *http.Client
+	events    *events.Dispatcher
+	log       *slog.Logger
 
 	mu    sync.Mutex
 	cache map[string]cachedGateway
@@ -89,20 +115,26 @@ type cachedGateway struct {
 // NewManager creates a manager.
 func NewManager(opts Options) *Manager {
 	m := &Manager{
-		store:    opts.Store,
-		registry: opts.Registry,
-		baseURL:  strings.TrimRight(opts.BaseURL, "/"),
-		prefix:   "/" + strings.Trim(opts.Prefix, "/"),
-		enc:      opts.Encrypter,
-		client:   opts.HTTPClient,
-		events:   opts.Events,
-		log:      opts.Logger,
-		cache:    map[string]cachedGateway{},
-		locks:    map[string]*sync.Mutex{},
+		raw:       opts.Store,
+		env:       Pick(opts.Environment, os.Getenv("APP_ENV")),
+		allowLive: opts.AllowLive || envTrue("PAYMENT_ALLOW_LIVE"),
+		skipCheck: opts.SkipGoLiveChecklist,
+		tenancy:   opts.Tenancy,
+		baseFor:   opts.BaseURLFor,
+		registry:  opts.Registry,
+		baseURL:   strings.TrimRight(opts.BaseURL, "/"),
+		prefix:    "/" + strings.Trim(opts.Prefix, "/"),
+		enc:       opts.Encrypter,
+		client:    opts.HTTPClient,
+		events:    opts.Events,
+		log:       opts.Logger,
+		cache:     map[string]cachedGateway{},
+		locks:     map[string]*sync.Mutex{},
 	}
-	if m.store == nil {
-		m.store = NewMemoryStore()
+	if m.raw == nil {
+		m.raw = NewMemoryStore()
 	}
+	m.store = &scopedStore{m: m, raw: m.raw}
 	if m.registry == nil {
 		m.registry = DefaultRegistry()
 	}
@@ -121,7 +153,25 @@ func NewManager(opts Options) *Manager {
 	return m
 }
 
-// Store returns the store.
+// Environment is where the app runs, from Options.Environment or $APP_ENV.
+func (m *Manager) Environment() string { return m.env }
+
+// LiveAllowed reports whether gateways may run in live mode here: in
+// production, when no environment is set, or when explicitly allowed.
+func (m *Manager) LiveAllowed() bool {
+	return m.allowLive || m.env == "" || strings.EqualFold(m.env, "production")
+}
+
+func envTrue(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+// Store returns the store, scoped like the manager's own calls: with
+// Tenancy on, it only reaches the records of the context's tenant.
 func (m *Manager) Store() Store { return m.store }
 
 // Registry returns the driver registry.
@@ -154,6 +204,17 @@ var gatewayID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 // SaveGateway creates or updates a configured gateway. Secret settings left
 // blank (or sent back as MaskedValue) keep their stored value.
 func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
+	sc, err := m.scope(ctx)
+	if err != nil {
+		return err
+	}
+	if m.tenancy {
+		if err := m.gatewayOwner(ctx, sc, g); err != nil {
+			return err
+		}
+	} else if g.ID == "" {
+		g.ID = NewID("gw")
+	}
 	if !gatewayID.MatchString(g.ID) {
 		return fmt.Errorf("payment: gateway id %q must be lowercase letters, digits, - or _", g.ID)
 	}
@@ -167,14 +228,11 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 	if g.Mode != ModeTest && g.Mode != ModeLive {
 		return fmt.Errorf("payment: mode must be test or live")
 	}
+	if g.Mode == ModeLive && !m.LiveAllowed() {
+		return ErrLiveNotAllowed
+	}
 	if g.Name == "" {
 		g.Name = d.Label
-	}
-	settings := map[string]string{}
-	for _, f := range d.Fields { // only known fields are kept
-		if v, ok := g.Settings[f.Name]; ok {
-			settings[f.Name] = strings.TrimSpace(v)
-		}
 	}
 	old, err := m.store.Gateway(ctx, g.ID)
 	switch {
@@ -189,43 +247,97 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 			old = nil // a different driver's secrets do not carry over
 		}
 	}
-	plain := map[string]string{}
-	for k, v := range settings {
-		plain[k] = v
+	// the submitted sets: ModeSettings for any mode, Settings for g.Mode
+	submitted := map[Mode]map[string]string{}
+	for mode, set := range g.ModeSettings {
+		submitted[mode] = set
 	}
-	for _, f := range d.Fields {
-		if !f.Secret() {
+	if g.Settings != nil {
+		submitted[g.Mode] = g.Settings
+	}
+	stored := map[Mode]map[string]string{}
+	for _, mode := range []Mode{ModeTest, ModeLive} {
+		var prev map[string]string
+		if old != nil {
+			prev = old.ModeSettings[mode]
+		}
+		in, given := submitted[mode]
+		if !given {
+			if prev != nil {
+				stored[mode] = cloneMap(prev) // untouched: kept as stored
+			}
 			continue
 		}
-		if v := plain[f.Name]; v == "" || v == MaskedValue {
-			plain[f.Name] = ""
-			if old != nil && old.Settings[f.Name] != "" {
-				dec, err := m.decrypt(old.Settings[f.Name])
-				if err != nil {
+		plain := map[string]string{}
+		for _, f := range d.Fields { // only known fields are kept
+			if v, ok := in[f.Name]; ok {
+				plain[f.Name] = strings.TrimSpace(v)
+			}
+		}
+		for _, f := range d.Fields {
+			if !f.Secret() {
+				continue
+			}
+			if v := plain[f.Name]; v == "" || v == MaskedValue {
+				plain[f.Name] = ""
+				if prev[f.Name] != "" {
+					dec, err := m.decrypt(prev[f.Name])
+					if err != nil {
+						return err
+					}
+					plain[f.Name] = dec
+				}
+			}
+		}
+		if err := m.checkSet(d, mode, plain, mode == g.Mode); err != nil {
+			return err
+		}
+		enc := map[string]string{}
+		for k, v := range plain {
+			if f, ok := d.Field(k); ok && f.Secret() && v != "" {
+				if v, err = m.encrypt(v); err != nil {
 					return err
 				}
-				plain[f.Name] = dec
 			}
+			enc[k] = v
+		}
+		stored[mode] = enc
+	}
+	// the mode it runs in must be complete and build
+	active := map[string]string{}
+	for k, v := range stored[g.Mode] {
+		if active[k], err = m.decrypt(v); err != nil {
+			return err
 		}
 	}
-	if err := d.Validate(plain); err != nil {
-		return err
-	}
-	if _, err := d.New(Config{GatewayID: g.ID, Mode: g.Mode, Settings: plain, HTTPClient: m.client}); err != nil {
-		return err
-	}
-	stored := map[string]string{}
-	for k, v := range plain {
-		if f, ok := d.Field(k); ok && f.Secret() && v != "" {
-			enc, err := m.encrypt(v)
-			if err != nil {
-				return err
-			}
-			v = enc
+	if _, given := submitted[g.Mode]; !given {
+		if err := m.checkSet(d, g.Mode, active, true); err != nil {
+			return err
 		}
-		stored[k] = v
 	}
-	g.Settings = stored
+	if _, err := d.New(Config{GatewayID: g.ID, TenantID: g.TenantID, Mode: g.Mode, Settings: active, HTTPClient: m.client}); err != nil {
+		return err
+	}
+	g.State = nil
+	if old != nil {
+		g.State = old.State
+	}
+	if g.Mode == ModeLive && (old == nil || old.Mode != ModeLive) && !m.skipCheck {
+		cand := g.clone()
+		cand.ModeSettings = stored
+		cl, err := m.checklist(ctx, cand, d, stored[ModeLive])
+		if err != nil {
+			return err
+		}
+		if !cl.Ready {
+			return fmt.Errorf("%w: %s", ErrNotReadyForLive, strings.Join(cl.Missing(), "; "))
+		}
+	}
+	g.ModeSettings = stored
+	g.Settings = cloneMap(stored[g.Mode])
+	if g.Settings == nil {
+		g.Settings = map[string]string{}
+	}
 	g.UpdatedAt = time.Now()
 	if err := m.store.SaveGateway(ctx, g); err != nil {
 		return err
@@ -233,7 +345,36 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 	m.mu.Lock()
 	delete(m.cache, g.ID)
 	m.mu.Unlock()
-	g.Settings = m.mask(d, stored)
+	m.maskConfig(d, g)
+	return nil
+}
+
+// checkSet validates one mode's settings. The mode the gateway runs in must
+// be complete; the other set may be partly filled in (it is checked again
+// before the gateway switches to it), but its keys must belong to its mode.
+func (m *Manager) checkSet(d *Driver, mode Mode, plain map[string]string, active bool) error {
+	if active {
+		if err := d.Validate(plain); err != nil {
+			if mode == ModeLive {
+				return fmt.Errorf("%w (live keys)", err)
+			}
+			return err
+		}
+	} else {
+		for _, f := range d.Fields {
+			v := plain[f.Name]
+			if v != "" && f.Type == FieldSelect && len(f.Options) > 0 {
+				if _, ok := f.Options[v]; !ok {
+					return fmt.Errorf("payment: %s: %q is not an option", f.Label, v)
+				}
+			}
+		}
+	}
+	if d.CheckKeys != nil {
+		if err := d.CheckKeys(mode, plain); err != nil {
+			return fmt.Errorf("payment: %s (%s keys): %w", d.Label, mode, err)
+		}
+	}
 	return nil
 }
 
@@ -252,7 +393,7 @@ func (m *Manager) GatewayConfig(ctx context.Context, id string) (*GatewayConfig,
 		return nil, err
 	}
 	if d, ok := m.registry.Driver(g.Driver); ok {
-		g.Settings = m.mask(d, g.Settings)
+		m.maskConfig(d, g)
 	}
 	return g, nil
 }
@@ -265,7 +406,7 @@ func (m *Manager) GatewayConfigs(ctx context.Context) ([]*GatewayConfig, error) 
 	}
 	for _, g := range gs {
 		if d, ok := m.registry.Driver(g.Driver); ok {
-			g.Settings = m.mask(d, g.Settings)
+			m.maskConfig(d, g)
 		}
 	}
 	return gs, nil
@@ -278,6 +419,8 @@ type Option struct {
 	Driver      string `json:"driver"`
 	Logo        string `json:"logo,omitempty"`
 	Installment bool   `json:"installments"`
+	// Test: the gateway runs in test mode; show "Test mode" at checkout.
+	Test bool `json:"test,omitempty"`
 }
 
 // Options lists the enabled gateways that accept a currency, for a
@@ -293,7 +436,8 @@ func (m *Manager) Options(ctx context.Context, currency string) ([]Option, error
 		if !ok || !g.Enabled || (currency != "" && !d.SupportsCurrency(currency)) {
 			continue
 		}
-		out = append(out, Option{ID: g.ID, Name: g.Name, Driver: d.Name, Logo: d.Logo, Installment: d.Features.Installments})
+		out = append(out, Option{ID: g.ID, Name: g.Name, Driver: d.Name, Logo: d.Logo, Installment: d.Features.Installments,
+			Test: g.Mode != ModeLive})
 	}
 	return out, nil
 }
@@ -309,6 +453,14 @@ func (m *Manager) TestGateway(ctx context.Context, id string) error {
 		return ErrNotSupported
 	}
 	return t.TestConnection(ctx)
+}
+
+// maskConfig hides the secrets of every key set.
+func (m *Manager) maskConfig(d *Driver, g *GatewayConfig) {
+	g.Settings = m.mask(d, g.Settings)
+	for mode, set := range g.ModeSettings {
+		g.ModeSettings[mode] = m.mask(d, set)
+	}
 }
 
 func (m *Manager) mask(d *Driver, settings map[string]string) map[string]string {
@@ -358,6 +510,9 @@ func (m *Manager) gateway(ctx context.Context, id string, mustBeEnabled bool) (G
 	if mustBeEnabled && !cfg.Enabled {
 		return nil, nil, nil, ErrGatewayDisabled
 	}
+	if cfg.Mode == ModeLive && !m.LiveAllowed() {
+		return nil, nil, nil, ErrLiveNotAllowed
+	}
 	d, ok := m.registry.Driver(cfg.Driver)
 	if !ok {
 		return nil, nil, nil, fmt.Errorf("payment: gateway %q uses the %q driver, which is not installed", id, cfg.Driver)
@@ -374,7 +529,7 @@ func (m *Manager) gateway(ctx context.Context, id string, mustBeEnabled bool) (G
 			return nil, nil, nil, err
 		}
 	}
-	gw, err := d.New(Config{GatewayID: id, Mode: cfg.Mode, Settings: settings, HTTPClient: m.client})
+	gw, err := d.New(Config{GatewayID: id, TenantID: cfg.TenantID, Mode: cfg.Mode, Settings: settings, HTTPClient: m.client})
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -401,9 +556,22 @@ func (m *Manager) Logs(ctx context.Context, id string) ([]*Log, error) {
 	return m.store.Logs(ctx, id)
 }
 
-// URL builds an absolute URL under the payment routes.
+// URL builds an absolute URL under the payment routes, on the platform's
+// BaseURL.
 func (m *Manager) URL(path string, query ...url.Values) string {
-	u := m.baseURL + m.prefix + "/" + strings.TrimLeft(path, "/")
+	return m.URLFor(context.Background(), "", path, query...)
+}
+
+// URLFor builds an absolute URL under the payment routes on a tenant's
+// own base URL (Options.BaseURLFor), so its customers stay on its domain.
+func (m *Manager) URLFor(ctx context.Context, tenantID, path string, query ...url.Values) string {
+	base := m.baseURL
+	if tenantID != "" && m.baseFor != nil {
+		if b := strings.TrimRight(m.baseFor(ctx, tenantID), "/"); b != "" {
+			base = b
+		}
+	}
+	u := base + m.prefix + "/" + strings.TrimLeft(path, "/")
 	if len(query) > 0 && len(query[0]) > 0 {
 		u += "?" + query[0].Encode()
 	}
@@ -411,7 +579,9 @@ func (m *Manager) URL(path string, query ...url.Values) string {
 }
 
 // PayURL is where to send the customer to (re)start a pending payment.
-func (m *Manager) PayURL(p *Payment) string { return m.URL(p.ID + "/pay") }
+func (m *Manager) PayURL(p *Payment) string {
+	return m.URLFor(context.Background(), p.TenantID, p.ID+"/pay")
+}
 
 // Checkout creates a payment and starts it at the gateway. Send the
 // customer to PayURL(payment) (or use payment.Action directly).
@@ -428,7 +598,7 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	}
 	now := time.Now()
 	p := &Payment{
-		ID: NewID("pay"), Reference: req.Reference, GatewayID: cfg.ID, Driver: d.Name,
+		ID: NewID("pay"), TenantID: cfg.TenantID, Reference: req.Reference, GatewayID: cfg.ID, Driver: d.Name,
 		Status: StatusPending, Amount: req.Amount, Currency: req.Currency,
 		Description: req.Description, CustomerName: req.Customer.Name(),
 		CustomerEmail: req.Customer.Email, CustomerPhone: req.Customer.Phone,
@@ -442,11 +612,13 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	_ = m.store.AddLog(ctx, &Log{ID: logID(), PaymentID: p.ID, Event: "created", To: StatusPending,
 		Message: fmt.Sprintf("Checkout for %s via %s", p.Money(), cfg.Name), CreatedAt: now})
 
-	ret := func(result string) string { return m.URL(p.ID+"/return", url.Values{"result": {result}}) }
+	ret := func(result string) string {
+		return m.URLFor(ctx, cfg.TenantID, p.ID+"/return", url.Values{"result": {result}})
+	}
 	sess, err := gw.Checkout(ctx, &GatewayCheckout{
 		CheckoutRequest: req, PaymentID: p.ID,
 		ReturnURL: ret("success"), CancelReturnURL: ret("cancel"), FailureReturnURL: ret("failure"),
-		NotifyURL: m.URL("webhooks/" + cfg.ID),
+		NotifyURL: m.URLFor(ctx, cfg.TenantID, "webhooks/"+cfg.ID),
 	})
 	if err != nil {
 		p.Status, p.FailureReason = StatusFailed, err.Error()
@@ -481,7 +653,12 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 
 // HandleWebhook verifies and applies a gateway notification.
 func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.Request, body []byte) (*Payment, error) {
-	gw, _, _, err := m.gateway(ctx, gatewayID, false)
+	// the gateway's tenant, not the request's: its secret verifies the call
+	ctx, err := m.scopeOfGateway(ctx, gatewayID)
+	if err != nil {
+		return nil, err
+	}
+	gw, cfg, _, err := m.gateway(ctx, gatewayID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -489,6 +666,7 @@ func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.R
 	if err != nil {
 		return nil, err
 	}
+	m.webhookVerified(ctx, cfg)
 	if upd == nil || upd.Ignore {
 		return nil, nil
 	}
@@ -513,6 +691,10 @@ func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.R
 // result in the URL is only a hint: when the driver can look the payment
 // up, the manager asks the gateway. It returns where to send the customer.
 func (m *Manager) HandleReturn(ctx context.Context, paymentID, result string, r *http.Request) (*Payment, string, error) {
+	ctx, err := m.scopeOfID(ctx, paymentID)
+	if err != nil {
+		return nil, "", err
+	}
 	p, err := m.store.Payment(ctx, paymentID)
 	if err != nil {
 		return nil, "", err
@@ -845,4 +1027,34 @@ var logSeq atomic.Uint64
 // logID sorts by creation, so logs read back in order from any store.
 func logID() string {
 	return fmt.Sprintf("log_%016x%06x", time.Now().UnixNano(), logSeq.Add(1)&0xffffff)
+}
+
+// gatewayOwner sets a gateway's tenant from the call's scope. A tenant's new
+// gateways get a generated, unguessable id (it appears in webhook URLs and
+// must not collide with another tenant's); the platform may pick a slug.
+func (m *Manager) gatewayOwner(ctx context.Context, sc scope, g *GatewayConfig) error {
+	if g.ID != "" {
+		if old, err := m.raw.Gateway(ctx, g.ID); err == nil {
+			if !sc.owns(old.TenantID) {
+				if sc.tenant != "" {
+					g.ID = "" // another tenant's: this is a new gateway
+				} else {
+					return fmt.Errorf("payment: gateway id %q is taken", g.ID)
+				}
+			} else {
+				g.TenantID = old.TenantID // an update keeps its owner
+				return nil
+			}
+		} else if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	if sc.all {
+		return fmt.Errorf("payment: choose a tenant (or ForPlatform) to add a gateway: %w", privacy.ErrTenantMissing)
+	}
+	g.TenantID = sc.tenant
+	if g.ID == "" || sc.tenant != "" {
+		g.ID = NewID("gw")
+	}
+	return nil
 }

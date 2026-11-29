@@ -31,6 +31,23 @@ func Driver() *payment.Driver {
 		Label:       "Stripe",
 		Description: "Cards, Apple Pay, Google Pay and local methods through Stripe Checkout.",
 		Website:     "https://stripe.com",
+		Sandbox: &payment.Sandbox{
+			KeysURL: "https://dashboard.stripe.com/test/apikeys",
+			DocsURL: "https://docs.stripe.com/testing",
+			Notes: []string{
+				"Test keys start with sk_test_; live keys with sk_live_. Each mode has its own webhook signing secret.",
+				"Use any future expiry date and any 3-digit CVC with the test cards.",
+			},
+			Cards: []payment.TestCard{
+				{Number: "4242 4242 4242 4242", Brand: "Visa", Result: "Succeeds"},
+				{Number: "4000 0025 0000 3155", Brand: "Visa", Result: "Asks for 3-D Secure authentication"},
+				{Number: "4000 0000 0000 9995", Brand: "Visa", Result: "Declined: insufficient funds"},
+				{Number: "4000 0000 0000 0002", Brand: "Visa", Result: "Declined"},
+			},
+			Webhooks: "Run `stripe listen --forward-to localhost:<port>/payments/webhooks/<gateway id>` and use the whsec_ secret it prints as the webhook signing secret.",
+		},
+		CheckKeys: payment.PrefixKeys([]string{"secret_key"},
+			[]string{"sk_test_", "rk_test_"}, []string{"sk_live_", "rk_live_"}),
 		Features: payment.Features{Refunds: true, PartialRefunds: true, Capture: true, Cancel: true,
 			StatusLookup: true, Preapproval: true, Charging: true, Subscriptions: true},
 		Fields: []payment.Field{

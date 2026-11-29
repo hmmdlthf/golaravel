@@ -33,7 +33,16 @@ func Driver() *payment.Driver {
 		Label:       "PayPal",
 		Description: "PayPal balance, cards and Pay Later through PayPal Checkout, plus PayPal subscriptions.",
 		Website:     "https://developer.paypal.com",
-		Features:    payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Subscriptions: true},
+		Sandbox: &payment.Sandbox{
+			KeysURL: "https://developer.paypal.com/dashboard/applications/sandbox",
+			DocsURL: "https://developer.paypal.com/tools/sandbox/",
+			Notes: []string{
+				"Sandbox and live apps have different client IDs, secrets and webhook IDs.",
+				"Pay with a sandbox personal account from Developer Dashboard → Testing Tools → Sandbox Accounts.",
+			},
+			Webhooks: payment.TunnelHelp + " Register the webhook URL on the sandbox app and copy its webhook ID here.",
+		},
+		Features: payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Subscriptions: true},
 		Fields: []payment.Field{
 			{Name: "client_id", Label: "Client ID", Type: payment.FieldText, Required: true,
 				Help: "Developer Dashboard → Apps & Credentials (sandbox or live, matching the mode)."},

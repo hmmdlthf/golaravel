@@ -20,22 +20,35 @@ var (
 	ErrNotSupported = errors.New("payment: the gateway does not support this")
 	// ErrGatewayDisabled: the gateway is switched off.
 	ErrGatewayDisabled = errors.New("payment: the gateway is disabled")
+	// ErrLiveNotAllowed: live mode outside production (see Options.Environment).
+	ErrLiveNotAllowed = errors.New("payment: live mode is not allowed in this environment (set PAYMENT_ALLOW_LIVE=true to allow it)")
 )
 
 // GatewayConfig is one configured gateway: a driver plus its settings. An
 // application can configure the same driver twice (say, Stripe US and
 // Stripe EU) under different ids.
 type GatewayConfig struct {
-	ID      string `json:"id"` // slug used in webhook URLs, "stripe"
-	Driver  string `json:"driver"`
-	Name    string `json:"name"` // shown to customers, "Card (Stripe)"
-	Enabled bool   `json:"enabled"`
-	Mode    Mode   `json:"mode"`
+	ID string `json:"id"` // slug used in webhook URLs, "stripe"
+	// TenantID owns the gateway; empty is the platform (see Options.Tenancy).
+	TenantID string `json:"tenant_id,omitempty"`
+	Driver   string `json:"driver"`
+	Name     string `json:"name"` // shown to customers, "Card (Stripe)"
+	Enabled  bool   `json:"enabled"`
+	Mode     Mode   `json:"mode"`
 	// AutoCapture captures authorized payments straight away.
 	AutoCapture bool `json:"auto_capture"`
-	// Settings hold the driver's fields. Secret fields are encrypted by the
-	// manager before they reach the store.
-	Settings  map[string]string `json:"settings"`
+	// Settings hold the driver's fields for Mode, the mode the gateway runs
+	// in. Secret fields are encrypted by the manager before they reach the
+	// store.
+	Settings map[string]string `json:"settings"`
+	// ModeSettings keeps a key set per mode, so a gateway holds its sandbox
+	// and its live credentials side by side and switching Mode keeps both.
+	// When saving, sets given here are updated, sets left out are kept, and
+	// Settings (when not nil) is the set for Mode.
+	ModeSettings map[Mode]map[string]string `json:"mode_settings,omitempty"`
+	// State is what the manager records about the gateway (verified
+	// webhooks, checklist overrides). SaveGateway keeps it as stored.
+	State     map[string]string `json:"state,omitempty"`
 	Sort      int               `json:"sort"`
 	CreatedAt time.Time         `json:"created_at"`
 	UpdatedAt time.Time         `json:"updated_at"`
@@ -44,7 +57,29 @@ type GatewayConfig struct {
 func (g *GatewayConfig) clone() *GatewayConfig {
 	c := *g
 	c.Settings = cloneMap(g.Settings)
+	c.State = cloneMap(g.State)
+	if g.ModeSettings != nil {
+		c.ModeSettings = map[Mode]map[string]string{}
+		for mode, set := range g.ModeSettings {
+			c.ModeSettings[mode] = cloneMap(set)
+		}
+	}
 	return &c
+}
+
+// normalize fills ModeSettings for gateways saved before key sets existed
+// (their settings belong to their mode) and points Settings at Mode's set.
+func (g *GatewayConfig) normalize() {
+	if g.ModeSettings == nil {
+		g.ModeSettings = map[Mode]map[string]string{}
+		if g.Settings != nil {
+			g.ModeSettings[g.Mode] = g.Settings
+		}
+	}
+	g.Settings = cloneMap(g.ModeSettings[g.Mode])
+	if g.Settings == nil {
+		g.Settings = map[string]string{}
+	}
 }
 
 // PaymentQuery filters ListPayments.
@@ -56,10 +91,14 @@ type PaymentQuery struct {
 	Mode      Mode
 	// SubscriptionID lists a subscription's renewals.
 	SubscriptionID string
-	Sort           string // created_at (default), amount, status
-	Desc           bool
-	Page           int // from 1
-	PerPage        int
+	// TenantID and AllTenants scope the list. The manager sets them from
+	// the call's context; stores must filter on them.
+	TenantID   string
+	AllTenants bool
+	Sort       string // created_at (default), amount, status
+	Desc       bool
+	Page       int // from 1
+	PerPage    int
 }
 
 // Store persists gateways, payments and their history.
@@ -211,7 +250,8 @@ func (s *MemoryStore) Payments(_ context.Context, q PaymentQuery) ([]*Payment, i
 	var all []*Payment
 	search := strings.ToLower(strings.TrimSpace(q.Search))
 	for _, p := range s.payments {
-		if q.Status != "" && p.Status != q.Status ||
+		if !q.AllTenants && p.TenantID != q.TenantID ||
+			q.Status != "" && p.Status != q.Status ||
 			q.GatewayID != "" && p.GatewayID != q.GatewayID ||
 			q.Reference != "" && p.Reference != q.Reference ||
 			q.SubscriptionID != "" && p.SubscriptionID != q.SubscriptionID ||

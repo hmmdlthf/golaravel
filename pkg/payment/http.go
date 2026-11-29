@@ -24,18 +24,22 @@ func (m *Manager) Handlers() Handlers { return Handlers{m} }
 // Pay sends the customer to the gateway: GET {prefix}/{payment}/pay.
 func (h Handlers) Pay(c *gcontext.Context) error {
 	id := c.Param("payment")
+	ctx, err := h.m.scopeOfID(c.Context(), id)
+	if err != nil {
+		return c.String(http.StatusNotFound, "Not found")
+	}
 	if k := Kind(id); k == "method" || k == "subscription" {
 		var act *Action
 		pending := false
 		if k == "method" {
-			if pm, err := h.m.store.Method(c.Context(), id); err == nil {
+			if pm, err := h.m.store.Method(ctx, id); err == nil {
 				act, pending = pm.Action, pm.Status == MethodPending
 			}
-		} else if sub, err := h.m.store.Subscription(c.Context(), id); err == nil {
+		} else if sub, err := h.m.store.Subscription(ctx, id); err == nil {
 			act, pending = sub.Action, sub.Status == SubPending
 		}
 		if act == nil || !pending {
-			dest, err := h.m.handleRecordReturn(c.Context(), id, "", c.Request)
+			dest, err := h.m.handleRecordReturn(ctx, id, "", c.Request)
 			if err != nil {
 				return c.String(http.StatusNotFound, "Not found")
 			}
@@ -43,12 +47,12 @@ func (h Handlers) Pay(c *gcontext.Context) error {
 		}
 		return WriteAction(&c.Response, c.Request, act)
 	}
-	p, err := h.m.Payment(c.Context(), id)
+	p, err := h.m.Payment(ctx, id)
 	if err != nil {
 		return c.String(http.StatusNotFound, "Payment not found")
 	}
 	if p.Status != StatusPending || p.Action == nil {
-		_, dest, _ := h.m.HandleReturn(c.Context(), p.ID, "", c.Request)
+		_, dest, _ := h.m.HandleReturn(ctx, p.ID, "", c.Request)
 		return c.Redirect(http.StatusSeeOther, dest)
 	}
 	return WriteAction(&c.Response, c.Request, p.Action)
