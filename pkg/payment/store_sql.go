@@ -63,14 +63,14 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, gateway_id %s NOT NULL, status %s NOT NULL, customer_ref %s, customer_email %s,
 			gateway_ref %s, version INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, body %s NOT NULL,
-			tenant_id %s NOT NULL DEFAULT '')`,
-			s.methods, k, k, k, k, k, k, text, k),
+			tenant_id %s NOT NULL DEFAULT '', mode %s NOT NULL DEFAULT '')`,
+			s.methods, k, k, k, k, k, k, text, k, k),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, gateway_id %s NOT NULL, status %s NOT NULL, billing %s NOT NULL, reference %s NOT NULL,
 			customer_ref %s, customer_email %s, gateway_ref %s, next_billing_at BIGINT,
 			version INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, body %s NOT NULL,
-			tenant_id %s NOT NULL DEFAULT '')`,
-			s.subs, k, k, k, k, k, k, k, k, text, k),
+			tenant_id %s NOT NULL DEFAULT '', mode %s NOT NULL DEFAULT '')`,
+			s.subs, k, k, k, k, k, k, k, k, text, k, k),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, payment_id %s NOT NULL, event %s NOT NULL, from_status %s, to_status %s,
 			message %s, event_id %s, created_at BIGINT NOT NULL)`, s.logs, k, k, k, k, k, text, k),
@@ -103,6 +103,16 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 			return fmt.Errorf("payment: add tenant_id to %s: %w", t, err)
 		}
 	}
+	for _, t := range []string{s.methods, s.subs} {
+		if !s.hasColumn(ctx, t, "mode") {
+			if _, err := s.db.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN mode %s NOT NULL DEFAULT ''", t, k)); err != nil {
+				return fmt.Errorf("payment: add mode to %s: %w", t, err)
+			}
+		}
+		if err := s.backfillMode(ctx, t); err != nil {
+			return err
+		}
+	}
 	stmts = nil
 	for _, i := range idx {
 		name := i[0] + "_" + i[1] + "_idx"
@@ -125,6 +135,36 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 }
 
 func (s *SQLStore) q(query string) string { return s.d.Rebind(query) }
+
+// backfillMode copies the mode out of the JSON body of rows saved before
+// the mode column existed.
+func (s *SQLStore) backfillMode(ctx context.Context, table string) error {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, body FROM "+table+" WHERE mode = ''")
+	if err != nil {
+		return err
+	}
+	type row struct{ id, mode string }
+	var todo []row
+	for rows.Next() {
+		var id, body string
+		if err := rows.Scan(&id, &body); err != nil {
+			rows.Close()
+			return err
+		}
+		var v struct {
+			Mode Mode `json:"mode"`
+		}
+		_ = json.Unmarshal([]byte(body), &v)
+		todo = append(todo, row{id, string(Pick(string(v.Mode), string(ModeTest)))})
+	}
+	rows.Close()
+	for _, r := range todo {
+		if _, err := s.db.ExecContext(ctx, s.q("UPDATE "+table+" SET mode = ? WHERE id = ?"), r.mode, r.id); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
 
 func (s *SQLStore) hasColumn(ctx context.Context, table, col string) bool {
 	rows, err := s.db.QueryContext(ctx, "SELECT "+col+" FROM "+table+" WHERE 1 = 0")
@@ -451,8 +491,8 @@ func ms(t *time.Time) any {
 func (s *SQLStore) CreateMethod(ctx context.Context, m *PaymentMethod) error {
 	b, _ := json.Marshal(m)
 	_, err := s.db.ExecContext(ctx, s.q("INSERT INTO "+s.methods+
-		" (id, gateway_id, status, customer_ref, customer_email, gateway_ref, version, created_at, body, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
-		m.ID, m.GatewayID, string(m.Status), m.CustomerRef, m.CustomerEmail, m.GatewayRef, m.Version, m.CreatedAt.UnixMilli(), string(b), m.TenantID)
+		" (id, gateway_id, status, customer_ref, customer_email, gateway_ref, version, created_at, body, tenant_id, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+		m.ID, m.GatewayID, string(m.Status), m.CustomerRef, m.CustomerEmail, m.GatewayRef, m.Version, m.CreatedAt.UnixMilli(), string(b), m.TenantID, string(m.Mode))
 	return err
 }
 
@@ -565,6 +605,7 @@ func (s *SQLStore) Methods(ctx context.Context, q MethodQuery) ([]*PaymentMethod
 	w.eq("status", string(q.Status))
 	w.eq("gateway_id", q.GatewayID)
 	w.eq("customer_ref", q.CustomerRef)
+	w.eq("mode", string(q.Mode))
 	w.search(q.Search, "id", "customer_ref", "customer_email", "gateway_ref")
 	return listBodies[PaymentMethod](ctx, s, s.methods, w, "created_at DESC, id DESC", q.Page, q.PerPage)
 }
@@ -572,10 +613,10 @@ func (s *SQLStore) Methods(ctx context.Context, q MethodQuery) ([]*PaymentMethod
 func (s *SQLStore) CreateSubscription(ctx context.Context, sub *Subscription) error {
 	b, _ := json.Marshal(sub)
 	_, err := s.db.ExecContext(ctx, s.q("INSERT INTO "+s.subs+
-		" (id, gateway_id, status, billing, reference, customer_ref, customer_email, gateway_ref, next_billing_at, version, created_at, body, tenant_id)"+
-		" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+		" (id, gateway_id, status, billing, reference, customer_ref, customer_email, gateway_ref, next_billing_at, version, created_at, body, tenant_id, mode)"+
+		" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
 		sub.ID, sub.GatewayID, string(sub.Status), string(sub.Billing), sub.Reference, sub.CustomerRef, sub.CustomerEmail,
-		sub.GatewayRef, ms(sub.NextBillingAt), sub.Version, sub.CreatedAt.UnixMilli(), string(b), sub.TenantID)
+		sub.GatewayRef, ms(sub.NextBillingAt), sub.Version, sub.CreatedAt.UnixMilli(), string(b), sub.TenantID, string(sub.Mode))
 	return err
 }
 
@@ -621,6 +662,7 @@ func (s *SQLStore) Subscriptions(ctx context.Context, q SubscriptionQuery) ([]*S
 	w.eq("reference", q.Reference)
 	w.eq("customer_ref", q.CustomerRef)
 	w.eq("billing", string(q.Billing))
+	w.eq("mode", string(q.Mode))
 	w.search(q.Search, "id", "reference", "gateway_ref", "customer_email", "customer_ref")
 	return listBodies[Subscription](ctx, s, s.subs, w, "created_at DESC, id DESC", q.Page, q.PerPage)
 }

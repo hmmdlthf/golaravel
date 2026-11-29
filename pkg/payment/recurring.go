@@ -408,6 +408,7 @@ type MethodQuery struct {
 	Status      MethodStatus
 	GatewayID   string
 	CustomerRef string
+	Mode        Mode
 	Page        int
 	PerPage     int
 	// TenantID and AllTenants scope the list (set by the manager).
@@ -423,6 +424,7 @@ type SubscriptionQuery struct {
 	Reference   string
 	CustomerRef string
 	Billing     Billing
+	Mode        Mode
 	Page        int
 	PerPage     int
 	// TenantID and AllTenants scope the list (set by the manager).

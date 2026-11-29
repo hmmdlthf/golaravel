@@ -416,6 +416,8 @@ type Option struct {
 	Driver      string `json:"driver"`
 	Logo        string `json:"logo,omitempty"`
 	Installment bool   `json:"installments"`
+	// Test: the gateway runs in test mode; show "Test mode" at checkout.
+	Test bool `json:"test,omitempty"`
 }
 
 // Options lists the enabled gateways that accept a currency, for a
@@ -431,7 +433,8 @@ func (m *Manager) Options(ctx context.Context, currency string) ([]Option, error
 		if !ok || !g.Enabled || (currency != "" && !d.SupportsCurrency(currency)) {
 			continue
 		}
-		out = append(out, Option{ID: g.ID, Name: g.Name, Driver: d.Name, Logo: d.Logo, Installment: d.Features.Installments})
+		out = append(out, Option{ID: g.ID, Name: g.Name, Driver: d.Name, Logo: d.Logo, Installment: d.Features.Installments,
+			Test: g.Mode != ModeLive})
 	}
 	return out, nil
 }
