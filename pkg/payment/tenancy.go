@@ -184,6 +184,7 @@ func (s *scopedStore) Gateway(ctx context.Context, id string) (*GatewayConfig, e
 	if err := s.check(ctx, g.TenantID); err != nil {
 		return nil, err
 	}
+	g.normalize()
 	return g, nil
 }
 
@@ -199,6 +200,7 @@ func (s *scopedStore) Gateways(ctx context.Context) ([]*GatewayConfig, error) {
 	out := all[:0]
 	for _, g := range all {
 		if sc.owns(g.TenantID) {
+			g.normalize()
 			out = append(out, g)
 		}
 	}

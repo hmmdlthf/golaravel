@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -71,21 +72,30 @@ type Options struct {
 	// subdomain), used for the return and webhook URLs of its payments.
 	// Empty answers, and the platform (""), use BaseURL.
 	BaseURLFor func(ctx context.Context, tenantID string) string
+	// Environment is where the app runs ("production", "staging", "local"),
+	// default $APP_ENV. Outside "production" live mode is refused (saving a
+	// live gateway, and using one, say from a copied database) unless
+	// AllowLive or PAYMENT_ALLOW_LIVE=true. Empty means no guard.
+	Environment string
+	// AllowLive permits live mode outside production.
+	AllowLive bool
 }
 
 // Manager runs payments through configured gateways.
 type Manager struct {
-	store    Store // scoped: every access is checked against the call's tenant
-	raw      Store
-	tenancy  bool
-	registry *Registry
-	baseURL  string
-	baseFor  func(ctx context.Context, tenantID string) string
-	prefix   string
-	enc      Encrypter
-	client   *http.Client
-	events   *events.Dispatcher
-	log      *slog.Logger
+	env       string
+	allowLive bool
+	store     Store // scoped: every access is checked against the call's tenant
+	raw       Store
+	tenancy   bool
+	registry  *Registry
+	baseURL   string
+	baseFor   func(ctx context.Context, tenantID string) string
+	prefix    string
+	enc       Encrypter
+	client    *http.Client
+	events    *events.Dispatcher
+	log       *slog.Logger
 
 	mu    sync.Mutex
 	cache map[string]cachedGateway
@@ -101,18 +111,20 @@ type cachedGateway struct {
 // NewManager creates a manager.
 func NewManager(opts Options) *Manager {
 	m := &Manager{
-		raw:      opts.Store,
-		tenancy:  opts.Tenancy,
-		baseFor:  opts.BaseURLFor,
-		registry: opts.Registry,
-		baseURL:  strings.TrimRight(opts.BaseURL, "/"),
-		prefix:   "/" + strings.Trim(opts.Prefix, "/"),
-		enc:      opts.Encrypter,
-		client:   opts.HTTPClient,
-		events:   opts.Events,
-		log:      opts.Logger,
-		cache:    map[string]cachedGateway{},
-		locks:    map[string]*sync.Mutex{},
+		raw:       opts.Store,
+		env:       Pick(opts.Environment, os.Getenv("APP_ENV")),
+		allowLive: opts.AllowLive || envTrue("PAYMENT_ALLOW_LIVE"),
+		tenancy:   opts.Tenancy,
+		baseFor:   opts.BaseURLFor,
+		registry:  opts.Registry,
+		baseURL:   strings.TrimRight(opts.BaseURL, "/"),
+		prefix:    "/" + strings.Trim(opts.Prefix, "/"),
+		enc:       opts.Encrypter,
+		client:    opts.HTTPClient,
+		events:    opts.Events,
+		log:       opts.Logger,
+		cache:     map[string]cachedGateway{},
+		locks:     map[string]*sync.Mutex{},
 	}
 	if m.raw == nil {
 		m.raw = NewMemoryStore()
@@ -134,6 +146,23 @@ func NewManager(opts Options) *Manager {
 		m.log = slog.Default()
 	}
 	return m
+}
+
+// Environment is where the app runs, from Options.Environment or $APP_ENV.
+func (m *Manager) Environment() string { return m.env }
+
+// LiveAllowed reports whether gateways may run in live mode here: in
+// production, when no environment is set, or when explicitly allowed.
+func (m *Manager) LiveAllowed() bool {
+	return m.allowLive || m.env == "" || strings.EqualFold(m.env, "production")
+}
+
+func envTrue(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 // Store returns the store, scoped like the manager's own calls: with
@@ -194,14 +223,11 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 	if g.Mode != ModeTest && g.Mode != ModeLive {
 		return fmt.Errorf("payment: mode must be test or live")
 	}
+	if g.Mode == ModeLive && !m.LiveAllowed() {
+		return ErrLiveNotAllowed
+	}
 	if g.Name == "" {
 		g.Name = d.Label
-	}
-	settings := map[string]string{}
-	for _, f := range d.Fields { // only known fields are kept
-		if v, ok := g.Settings[f.Name]; ok {
-			settings[f.Name] = strings.TrimSpace(v)
-		}
 	}
 	old, err := m.store.Gateway(ctx, g.ID)
 	switch {
@@ -216,43 +242,82 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 			old = nil // a different driver's secrets do not carry over
 		}
 	}
-	plain := map[string]string{}
-	for k, v := range settings {
-		plain[k] = v
+	// the submitted sets: ModeSettings for any mode, Settings for g.Mode
+	submitted := map[Mode]map[string]string{}
+	for mode, set := range g.ModeSettings {
+		submitted[mode] = set
 	}
-	for _, f := range d.Fields {
-		if !f.Secret() {
+	if g.Settings != nil {
+		submitted[g.Mode] = g.Settings
+	}
+	stored := map[Mode]map[string]string{}
+	for _, mode := range []Mode{ModeTest, ModeLive} {
+		var prev map[string]string
+		if old != nil {
+			prev = old.ModeSettings[mode]
+		}
+		in, given := submitted[mode]
+		if !given {
+			if prev != nil {
+				stored[mode] = cloneMap(prev) // untouched: kept as stored
+			}
 			continue
 		}
-		if v := plain[f.Name]; v == "" || v == MaskedValue {
-			plain[f.Name] = ""
-			if old != nil && old.Settings[f.Name] != "" {
-				dec, err := m.decrypt(old.Settings[f.Name])
-				if err != nil {
+		plain := map[string]string{}
+		for _, f := range d.Fields { // only known fields are kept
+			if v, ok := in[f.Name]; ok {
+				plain[f.Name] = strings.TrimSpace(v)
+			}
+		}
+		for _, f := range d.Fields {
+			if !f.Secret() {
+				continue
+			}
+			if v := plain[f.Name]; v == "" || v == MaskedValue {
+				plain[f.Name] = ""
+				if prev[f.Name] != "" {
+					dec, err := m.decrypt(prev[f.Name])
+					if err != nil {
+						return err
+					}
+					plain[f.Name] = dec
+				}
+			}
+		}
+		if err := m.checkSet(d, mode, plain, mode == g.Mode); err != nil {
+			return err
+		}
+		enc := map[string]string{}
+		for k, v := range plain {
+			if f, ok := d.Field(k); ok && f.Secret() && v != "" {
+				if v, err = m.encrypt(v); err != nil {
 					return err
 				}
-				plain[f.Name] = dec
 			}
+			enc[k] = v
+		}
+		stored[mode] = enc
+	}
+	// the mode it runs in must be complete and build
+	active := map[string]string{}
+	for k, v := range stored[g.Mode] {
+		if active[k], err = m.decrypt(v); err != nil {
+			return err
 		}
 	}
-	if err := d.Validate(plain); err != nil {
-		return err
-	}
-	if _, err := d.New(Config{GatewayID: g.ID, TenantID: g.TenantID, Mode: g.Mode, Settings: plain, HTTPClient: m.client}); err != nil {
-		return err
-	}
-	stored := map[string]string{}
-	for k, v := range plain {
-		if f, ok := d.Field(k); ok && f.Secret() && v != "" {
-			enc, err := m.encrypt(v)
-			if err != nil {
-				return err
-			}
-			v = enc
+	if _, given := submitted[g.Mode]; !given {
+		if err := m.checkSet(d, g.Mode, active, true); err != nil {
+			return err
 		}
-		stored[k] = v
 	}
-	g.Settings = stored
+	if _, err := d.New(Config{GatewayID: g.ID, TenantID: g.TenantID, Mode: g.Mode, Settings: active, HTTPClient: m.client}); err != nil {
+		return err
+	}
+	g.ModeSettings = stored
+	g.Settings = cloneMap(stored[g.Mode])
+	if g.Settings == nil {
+		g.Settings = map[string]string{}
+	}
 	g.UpdatedAt = time.Now()
 	if err := m.store.SaveGateway(ctx, g); err != nil {
 		return err
@@ -260,7 +325,33 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 	m.mu.Lock()
 	delete(m.cache, g.ID)
 	m.mu.Unlock()
-	g.Settings = m.mask(d, stored)
+	m.maskConfig(d, g)
+	return nil
+}
+
+// checkSet validates one mode's settings. The mode the gateway runs in must
+// be complete; the other set may be partly filled in (it is checked again
+// before the gateway switches to it), but its keys must belong to its mode.
+func (m *Manager) checkSet(d *Driver, mode Mode, plain map[string]string, active bool) error {
+	if active {
+		if err := d.Validate(plain); err != nil {
+			return err
+		}
+	} else {
+		for _, f := range d.Fields {
+			v := plain[f.Name]
+			if v != "" && f.Type == FieldSelect && len(f.Options) > 0 {
+				if _, ok := f.Options[v]; !ok {
+					return fmt.Errorf("payment: %s: %q is not an option", f.Label, v)
+				}
+			}
+		}
+	}
+	if d.CheckKeys != nil {
+		if err := d.CheckKeys(mode, plain); err != nil {
+			return fmt.Errorf("payment: %s (%s keys): %w", d.Label, mode, err)
+		}
+	}
 	return nil
 }
 
@@ -279,7 +370,7 @@ func (m *Manager) GatewayConfig(ctx context.Context, id string) (*GatewayConfig,
 		return nil, err
 	}
 	if d, ok := m.registry.Driver(g.Driver); ok {
-		g.Settings = m.mask(d, g.Settings)
+		m.maskConfig(d, g)
 	}
 	return g, nil
 }
@@ -292,7 +383,7 @@ func (m *Manager) GatewayConfigs(ctx context.Context) ([]*GatewayConfig, error) 
 	}
 	for _, g := range gs {
 		if d, ok := m.registry.Driver(g.Driver); ok {
-			g.Settings = m.mask(d, g.Settings)
+			m.maskConfig(d, g)
 		}
 	}
 	return gs, nil
@@ -336,6 +427,14 @@ func (m *Manager) TestGateway(ctx context.Context, id string) error {
 		return ErrNotSupported
 	}
 	return t.TestConnection(ctx)
+}
+
+// maskConfig hides the secrets of every key set.
+func (m *Manager) maskConfig(d *Driver, g *GatewayConfig) {
+	g.Settings = m.mask(d, g.Settings)
+	for mode, set := range g.ModeSettings {
+		g.ModeSettings[mode] = m.mask(d, set)
+	}
 }
 
 func (m *Manager) mask(d *Driver, settings map[string]string) map[string]string {
@@ -384,6 +483,9 @@ func (m *Manager) gateway(ctx context.Context, id string, mustBeEnabled bool) (G
 	}
 	if mustBeEnabled && !cfg.Enabled {
 		return nil, nil, nil, ErrGatewayDisabled
+	}
+	if cfg.Mode == ModeLive && !m.LiveAllowed() {
+		return nil, nil, nil, ErrLiveNotAllowed
 	}
 	d, ok := m.registry.Driver(cfg.Driver)
 	if !ok {

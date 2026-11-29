@@ -24,6 +24,8 @@ func Driver() *payment.Driver {
 		Website:     "https://tabby.ai",
 		Countries:   []string{"AE", "SA", "KW"},
 		Currencies:  []string{"AED", "SAR", "KWD"},
+		// Tabby's sandbox keys start sk_test_; live keys have no fixed prefix
+		CheckKeys: payment.PrefixKeys([]string{"secret_key"}, []string{"sk_test_", "pk_test_"}, nil),
 		Features: payment.Features{Refunds: true, PartialRefunds: true, Capture: true, Cancel: true,
 			StatusLookup: true, Installments: true},
 		Fields: []payment.Field{

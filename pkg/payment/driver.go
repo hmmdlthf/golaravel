@@ -132,6 +132,39 @@ type Driver struct {
 	// New builds a gateway from saved settings. It should check required
 	// settings and fail early with a clear message.
 	New func(cfg Config) (Gateway, error)
+	// CheckKeys, when set, refuses keys that belong to the other mode (a
+	// live key in the sandbox set, or the reverse) before they are saved.
+	// It sees one mode's settings, partly filled in or not.
+	CheckKeys func(mode Mode, settings map[string]string) error
+}
+
+// PrefixKeys builds a CheckKeys for gateways whose keys say their mode by
+// prefix (Stripe's sk_test_ and sk_live_). A key with the other mode's
+// prefix is refused; keys with neither prefix pass.
+func PrefixKeys(fields []string, testPrefixes, livePrefixes []string) func(Mode, map[string]string) error {
+	has := func(v string, prefixes []string) bool {
+		for _, p := range prefixes {
+			if strings.HasPrefix(v, p) {
+				return true
+			}
+		}
+		return false
+	}
+	return func(mode Mode, settings map[string]string) error {
+		for _, f := range fields {
+			v := strings.TrimSpace(settings[f])
+			if v == "" || v == MaskedValue {
+				continue
+			}
+			if mode == ModeLive && has(v, testPrefixes) {
+				return fmt.Errorf("%s is a test key; put it in the test set", f)
+			}
+			if mode != ModeLive && has(v, livePrefixes) {
+				return fmt.Errorf("%s is a live key; put it in the live set", f)
+			}
+		}
+		return nil
+	}
 }
 
 // Field returns the schema of one setting.

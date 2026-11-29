@@ -20,6 +20,8 @@ var (
 	ErrNotSupported = errors.New("payment: the gateway does not support this")
 	// ErrGatewayDisabled: the gateway is switched off.
 	ErrGatewayDisabled = errors.New("payment: the gateway is disabled")
+	// ErrLiveNotAllowed: live mode outside production (see Options.Environment).
+	ErrLiveNotAllowed = errors.New("payment: live mode is not allowed in this environment (set PAYMENT_ALLOW_LIVE=true to allow it)")
 )
 
 // GatewayConfig is one configured gateway: a driver plus its settings. An
@@ -35,18 +37,45 @@ type GatewayConfig struct {
 	Mode     Mode   `json:"mode"`
 	// AutoCapture captures authorized payments straight away.
 	AutoCapture bool `json:"auto_capture"`
-	// Settings hold the driver's fields. Secret fields are encrypted by the
-	// manager before they reach the store.
-	Settings  map[string]string `json:"settings"`
-	Sort      int               `json:"sort"`
-	CreatedAt time.Time         `json:"created_at"`
-	UpdatedAt time.Time         `json:"updated_at"`
+	// Settings hold the driver's fields for Mode, the mode the gateway runs
+	// in. Secret fields are encrypted by the manager before they reach the
+	// store.
+	Settings map[string]string `json:"settings"`
+	// ModeSettings keeps a key set per mode, so a gateway holds its sandbox
+	// and its live credentials side by side and switching Mode keeps both.
+	// When saving, sets given here are updated, sets left out are kept, and
+	// Settings (when not nil) is the set for Mode.
+	ModeSettings map[Mode]map[string]string `json:"mode_settings,omitempty"`
+	Sort         int                        `json:"sort"`
+	CreatedAt    time.Time                  `json:"created_at"`
+	UpdatedAt    time.Time                  `json:"updated_at"`
 }
 
 func (g *GatewayConfig) clone() *GatewayConfig {
 	c := *g
 	c.Settings = cloneMap(g.Settings)
+	if g.ModeSettings != nil {
+		c.ModeSettings = map[Mode]map[string]string{}
+		for mode, set := range g.ModeSettings {
+			c.ModeSettings[mode] = cloneMap(set)
+		}
+	}
 	return &c
+}
+
+// normalize fills ModeSettings for gateways saved before key sets existed
+// (their settings belong to their mode) and points Settings at Mode's set.
+func (g *GatewayConfig) normalize() {
+	if g.ModeSettings == nil {
+		g.ModeSettings = map[Mode]map[string]string{}
+		if g.Settings != nil {
+			g.ModeSettings[g.Mode] = g.Settings
+		}
+	}
+	g.Settings = cloneMap(g.ModeSettings[g.Mode])
+	if g.Settings == nil {
+		g.Settings = map[string]string{}
+	}
 }
 
 // PaymentQuery filters ListPayments.

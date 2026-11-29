@@ -31,6 +31,8 @@ func Driver() *payment.Driver {
 		Label:       "Stripe",
 		Description: "Cards, Apple Pay, Google Pay and local methods through Stripe Checkout.",
 		Website:     "https://stripe.com",
+		CheckKeys: payment.PrefixKeys([]string{"secret_key"},
+			[]string{"sk_test_", "rk_test_"}, []string{"sk_live_", "rk_live_"}),
 		Features: payment.Features{Refunds: true, PartialRefunds: true, Capture: true, Cancel: true,
 			StatusLookup: true, Preapproval: true, Charging: true, Subscriptions: true},
 		Fields: []payment.Field{
