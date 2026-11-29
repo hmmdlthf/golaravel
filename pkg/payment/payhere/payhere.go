@@ -31,8 +31,23 @@ func Driver() *payment.Driver {
 		Label:       "PayHere",
 		Description: "Sri Lankan cards, eZ Cash, mCash, Genie, FriMi and bank transfers through PayHere checkout.",
 		Website:     "https://www.payhere.lk",
-		Countries:   []string{"LK"},
-		Currencies:  []string{"LKR", "USD", "GBP", "EUR", "AUD"},
+		Sandbox: &payment.Sandbox{
+			KeysURL: "https://sandbox.payhere.lk",
+			DocsURL: "https://support.payhere.lk",
+			Notes: []string{
+				"Sign up for a separate sandbox merchant account; its merchant ID and secret only work against the sandbox.",
+				"The merchant secret is issued per domain (Settings → Domains & Credentials).",
+				"Use any future expiry date and any CVV with the test cards.",
+			},
+			Cards: []payment.TestCard{
+				{Number: "4916 2175 0161 1292", Brand: "Visa", Result: "Succeeds"},
+				{Number: "5307 7321 2553 1191", Brand: "Mastercard", Result: "Succeeds"},
+				{Number: "3467 8100 5510 225", Brand: "American Express", Result: "Succeeds"},
+			},
+			Webhooks: payment.TunnelHelp,
+		},
+		Countries:  []string{"LK"},
+		Currencies: []string{"LKR", "USD", "GBP", "EUR", "AUD"},
 		Features: payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true,
 			Preapproval: true, Charging: true, Subscriptions: true},
 		Fields: []payment.Field{

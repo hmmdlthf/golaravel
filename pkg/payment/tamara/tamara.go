@@ -24,8 +24,16 @@ func Driver() *payment.Driver {
 		Label:       "Tamara",
 		Description: "Split in 3 or 4, or pay later. Buy now, pay later across the GCC.",
 		Website:     "https://tamara.co",
-		Countries:   []string{"SA", "AE", "KW", "BH", "OM"},
-		Currencies:  []string{"SAR", "AED", "KWD", "BHD", "OMR"},
+		Sandbox: &payment.Sandbox{
+			DocsURL: "https://docs.tamara.co",
+			Notes: []string{
+				"Test mode calls api-sandbox.tamara.co; sandbox API and notification tokens come from Tamara's sandbox partner portal.",
+				"Tamara's docs list the test customers and OTP for sandbox checkouts.",
+			},
+			Webhooks: payment.TunnelHelp,
+		},
+		Countries:  []string{"SA", "AE", "KW", "BH", "OM"},
+		Currencies: []string{"SAR", "AED", "KWD", "BHD", "OMR"},
 		Features: payment.Features{Refunds: true, PartialRefunds: true, Capture: true, Cancel: true,
 			StatusLookup: true, Installments: true},
 		Fields: []payment.Field{

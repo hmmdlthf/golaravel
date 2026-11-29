@@ -32,9 +32,16 @@ func Driver() *payment.Driver {
 		Label:       "OnePay",
 		Description: "Sri Lankan Visa, Mastercard, Amex and LankaQR through the OnePay payment gateway.",
 		Website:     "https://www.onepay.lk",
-		Countries:   []string{"LK"},
-		Currencies:  []string{"LKR", "USD"},
-		Features:    payment.Features{StatusLookup: true},
+		Sandbox: &payment.Sandbox{
+			Notes: []string{
+				"OnePay gives sandbox merchants their own credentials and base URL: ask OnePay for a sandbox account.",
+				"OnePay doesn't publish its API reference; check the endpoint paths against your sandbox account before going live.",
+			},
+			Webhooks: payment.TunnelHelp,
+		},
+		Countries:  []string{"LK"},
+		Currencies: []string{"LKR", "USD"},
+		Features:   payment.Features{StatusLookup: true},
 		Fields: []payment.Field{
 			{Name: "app_id", Label: "App ID", Type: payment.FieldText, Required: true},
 			{Name: "app_token", Label: "App token", Type: payment.FieldSecret, Required: true},

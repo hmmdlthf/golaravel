@@ -27,6 +27,11 @@ func TestDriver() *Driver {
 		Name:        "test",
 		Label:       "Test gateway",
 		Description: "A pretend card gateway for demos and development. No real money moves.",
+		Sandbox: &Sandbox{Notes: []string{
+			"Needs no account: its checkout page is served by your app, with Pay, Decline and Cancel buttons.",
+			"Charges to saved cards of an amount ending in .13 are declined.",
+			"TestWebhookBody builds signed notifications for tests.",
+		}},
 		Features: Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
 			Preapproval: true, Charging: true, Subscriptions: true},
 		Fields: []Field{

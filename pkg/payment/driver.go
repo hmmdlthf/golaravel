@@ -132,11 +132,38 @@ type Driver struct {
 	// New builds a gateway from saved settings. It should check required
 	// settings and fail early with a clear message.
 	New func(cfg Config) (Gateway, error)
+	// Sandbox tells developers how to test the driver before going live.
+	Sandbox *Sandbox
 	// CheckKeys, when set, refuses keys that belong to the other mode (a
 	// live key in the sandbox set, or the reverse) before they are saved.
 	// It sees one mode's settings, partly filled in or not.
 	CheckKeys func(mode Mode, settings map[string]string) error
 }
+
+// Sandbox describes a provider's test environment, for admin screens to
+// show while a gateway is in test mode.
+type Sandbox struct {
+	// KeysURL is where to get sandbox credentials.
+	KeysURL string `json:"keys_url,omitempty"`
+	// DocsURL is the provider's testing guide.
+	DocsURL string `json:"docs_url,omitempty"`
+	// Notes are short facts to know (one sentence each).
+	Notes []string `json:"notes,omitempty"`
+	// Cards are the provider's published test cards.
+	Cards []TestCard `json:"cards,omitempty"`
+	// Webhooks says how to get notifications to a development machine.
+	Webhooks string `json:"webhooks,omitempty"`
+}
+
+// TestCard is a card number a sandbox accepts, and what it does.
+type TestCard struct {
+	Number string `json:"number"`
+	Brand  string `json:"brand,omitempty"`
+	Result string `json:"result"` // "Succeeds", "Declined", ...
+}
+
+// TunnelHelp is the advice for providers that only call public URLs.
+const TunnelHelp = "The provider only calls public HTTPS addresses: expose your app with a tunnel (cloudflared, ngrok) and set BaseURL to the tunnel's URL while you test."
 
 // PrefixKeys builds a CheckKeys for gateways whose keys say their mode by
 // prefix (Stripe's sk_test_ and sk_live_). A key with the other mode's
