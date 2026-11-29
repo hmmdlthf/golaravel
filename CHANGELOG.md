@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.22.2] - 2026-11-29
+
+### Fixed
+- **An error returned by a handler or middleware answered 200 with an empty body.** `Engine.ServeHTTP` discarded the error from the handler chain, so a handler that did `return err` without writing a response (a failed SQL query, say) sent the client a 200 with no body, and nothing was logged.
+  - **Fix:** the error is now logged (method, path, status). When nothing has been written yet, the client gets a 500 with `{"error":"Internal Server Error"}`, the same response `Recovery` gives for a panic. The error text is never sent.
+  - A response that was already written is kept. An error returned after a 4xx/5xx was written (`AbortWithError`, an access check that answered 401) is logged at debug level only. A client that went away is logged at info level.
+
+---
+
 ## [v1.22.1] - 2026-11-28
 
 ### Fixed
