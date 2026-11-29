@@ -1,0 +1,45 @@
+name: Payment sandboxes
+
+# Runs every built-in payment driver against its provider's real sandbox
+# (paymenttest.Sandbox). A driver is skipped until its credentials are added
+# as repository secrets named PAYMENT_SANDBOX_<DRIVER>_<FIELD>, listed below.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sandboxes:
+    name: Drivers against real sandboxes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Sandbox checks
+        run: go test -count=1 -run TestSandboxes -v ./pkg/payment/gateways/
+        env:
+          PAYMENT_SANDBOX_BASE_URL: ${{ secrets.PAYMENT_SANDBOX_BASE_URL }}
+          PAYMENT_SANDBOX_STRIPE_SECRET_KEY: ${{ secrets.PAYMENT_SANDBOX_STRIPE_SECRET_KEY }}
+          PAYMENT_SANDBOX_STRIPE_WEBHOOK_SECRET: ${{ secrets.PAYMENT_SANDBOX_STRIPE_WEBHOOK_SECRET }}
+          PAYMENT_SANDBOX_PAYPAL_CLIENT_ID: ${{ secrets.PAYMENT_SANDBOX_PAYPAL_CLIENT_ID }}
+          PAYMENT_SANDBOX_PAYPAL_CLIENT_SECRET: ${{ secrets.PAYMENT_SANDBOX_PAYPAL_CLIENT_SECRET }}
+          PAYMENT_SANDBOX_PAYPAL_WEBHOOK_ID: ${{ secrets.PAYMENT_SANDBOX_PAYPAL_WEBHOOK_ID }}
+          PAYMENT_SANDBOX_PAYHERE_MERCHANT_ID: ${{ secrets.PAYMENT_SANDBOX_PAYHERE_MERCHANT_ID }}
+          PAYMENT_SANDBOX_PAYHERE_MERCHANT_SECRET: ${{ secrets.PAYMENT_SANDBOX_PAYHERE_MERCHANT_SECRET }}
+          PAYMENT_SANDBOX_PAYHERE_APP_ID: ${{ secrets.PAYMENT_SANDBOX_PAYHERE_APP_ID }}
+          PAYMENT_SANDBOX_PAYHERE_APP_SECRET: ${{ secrets.PAYMENT_SANDBOX_PAYHERE_APP_SECRET }}
+          PAYMENT_SANDBOX_TABBY_SECRET_KEY: ${{ secrets.PAYMENT_SANDBOX_TABBY_SECRET_KEY }}
+          PAYMENT_SANDBOX_TABBY_MERCHANT_CODE: ${{ secrets.PAYMENT_SANDBOX_TABBY_MERCHANT_CODE }}
+          PAYMENT_SANDBOX_TABBY_WEBHOOK_SECRET: ${{ secrets.PAYMENT_SANDBOX_TABBY_WEBHOOK_SECRET }}
+          PAYMENT_SANDBOX_TAMARA_API_TOKEN: ${{ secrets.PAYMENT_SANDBOX_TAMARA_API_TOKEN }}
+          PAYMENT_SANDBOX_TAMARA_NOTIFICATION_TOKEN: ${{ secrets.PAYMENT_SANDBOX_TAMARA_NOTIFICATION_TOKEN }}
+          PAYMENT_SANDBOX_ONEPAY_APP_ID: ${{ secrets.PAYMENT_SANDBOX_ONEPAY_APP_ID }}
+          PAYMENT_SANDBOX_ONEPAY_APP_TOKEN: ${{ secrets.PAYMENT_SANDBOX_ONEPAY_APP_TOKEN }}
+          PAYMENT_SANDBOX_ONEPAY_HASH_SALT: ${{ secrets.PAYMENT_SANDBOX_ONEPAY_HASH_SALT }}
+          PAYMENT_SANDBOX_ONEPAY_API_BASE: ${{ secrets.PAYMENT_SANDBOX_ONEPAY_API_BASE }}
