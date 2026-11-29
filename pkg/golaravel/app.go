@@ -232,10 +232,42 @@ func (app *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Execute handler pipeline
-	_ = c.Next()
+	if err := c.Next(); err != nil {
+		handleError(c, err)
+	}
 
 	// Recycle Context back to pool
 	app.pool.Put(c)
+}
+
+// handleError turns an error that reached the top of the handler chain
+// into a response. When nothing has been written yet the client gets a
+// 500 with a generic JSON error and the error is logged; the error text
+// itself is never sent, since it can carry SQL, file paths or secrets.
+// A handler that already wrote its response keeps it: an error after a
+// 4xx/5xx (AbortWithError, an access check that answered 401) was
+// handled and is only logged at debug level, while one after a 2xx/3xx
+// (a failure part-way through a body) is still logged as an error.
+func handleError(c *gcontext.Context, err error) {
+	level := slog.LevelError
+	switch {
+	case errors.Is(err, context.Canceled) && c.Request.Context().Err() != nil:
+		level = slog.LevelInfo // the client went away
+	case c.Response.Written() && c.Response.Status() >= http.StatusBadRequest:
+		level = slog.LevelDebug
+	}
+	slog.Log(c.Request.Context(), level, "handler returned error",
+		"error", err.Error(),
+		"method", c.Request.Method,
+		"path", c.Request.URL.Path,
+		"status", c.Response.Status(),
+		"written", c.Response.Written(),
+	)
+	if !c.Response.Written() {
+		_ = c.JSON(http.StatusInternalServerError, map[string]string{
+			"error": "Internal Server Error",
+		})
+	}
 }
 
 // ServeStorage mounts the local storage disks at their URL paths
