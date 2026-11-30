@@ -147,28 +147,6 @@ func %sFactory() *factory.Factory[%sDef] {
 	return nil
 }
 
-func runMigrate(args []string) error {
-	ctx := context.Background()
-	cfg := resolveMigratorConfig(args)
-
-	migrator := database.NewMigrator(cfg)
-
-	dryRun := hasFlag(args, "--dry-run")
-	fmt.Printf("\033[34m==>\033[0m Running Atlas database migrations against \033[1;37m%s\033[0m...\n", cfg.URL)
-
-	out, err := migrator.Apply(ctx, dryRun)
-	if err != nil {
-		return err
-	}
-
-	if out != "" {
-		fmt.Println(out)
-	} else {
-		fmt.Println("\033[32mINFO\033[0m Database migrations applied successfully.")
-	}
-	return nil
-}
-
 func runMigrateDiff(args []string) error {
 	ctx := context.Background()
 	if len(args) == 0 || strings.HasPrefix(args[0], "--") {
@@ -187,20 +165,6 @@ func runMigrateDiff(args []string) error {
 	}
 
 	fmt.Printf("\033[32mINFO\033[0m %s\n", out)
-	return nil
-}
-
-func runMigrateStatus(args []string) error {
-	ctx := context.Background()
-	cfg := resolveMigratorConfig(args)
-	migrator := database.NewMigrator(cfg)
-
-	out, err := migrator.Status(ctx)
-	if err != nil {
-		return err
-	}
-
-	fmt.Println(out)
 	return nil
 }
 
@@ -288,6 +252,8 @@ func resolveMigratorConfig(args []string) database.MigratorConfig {
 			cfg.Schema = strings.TrimPrefix(arg, "--to=")
 		} else if strings.HasPrefix(arg, "--dev-url=") {
 			cfg.DevURL = strings.TrimPrefix(arg, "--dev-url=")
+		} else if strings.HasPrefix(arg, "--atlas=") {
+			cfg.AtlasBin = strings.TrimPrefix(arg, "--atlas=")
 		}
 	}
 

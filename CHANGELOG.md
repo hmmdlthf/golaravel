@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.26.0] - 2026-11-30
+
+### Added
+- **Native migration runner** (`pkg/database`). Applying migrations no longer needs the `atlas` binary. See *Applying Migrations* in `docs/migrations-and-seeding.md`.
+  - `database.Migrate`, `database.MigrationStatus`, `database.Baseline` and `database.LoadMigrations` take any `*sql.DB` and an `fs.FS`, so an app can `//go:embed` its migrations. `MigrateOptions` is optional.
+  - **Integrity:** the directory is verified against `atlas.sum` the way Atlas does it. An edited, unhashed or removed file is named and nothing runs (`ErrChecksum`).
+  - **Atlas's revision table:** history is kept in `atlas_schema_revisions` with Atlas's columns, statement counts and hashes. Databases migrated by `atlas migrate apply` and by the runner agree in both directions.
+  - **Safety:**
+    - each file and its revision row run in one transaction (`-- atlas:txmode none` opts a file out);
+    - on PostgreSQL the run holds Atlas's own advisory lock, so concurrent app instances and the atlas CLI never migrate together;
+    - the run stops at the first failing statement with a `*MigrationError` naming the file and statement;
+    - recorded versions never re-run, and out-of-order files are refused (`ErrOutOfOrder`);
+    - a first run on a database that has tables but no history is refused (`ErrDirtyDatabase`).
+  - **Baseline:** marks every version up to a given one as applied without running it, as one Atlas-style baseline revision. It refuses an unknown version or a database that already has history.
+  - Supports PostgreSQL and SQLite. MySQL is not supported natively.
+- `artisan migrate:baseline <version>`.
+
+### Changed
+- `artisan migrate` and `artisan migrate:status` use the native runner for `postgres://` and `sqlite://` URLs. They fall back to the atlas CLI only when the binary has no driver for the URL, such as `mysql://`. The standalone `artisan` binary now registers the pgx and go-sqlite3 drivers. New flags: `--allow-dirty` and `--revisions-schema=`. `migrate --dry-run` lists the pending files.
+- `migrate:diff`, `migrate:rollback`, `make:migration` and `Migrator` (`Apply`, `Status`, `Rollback`, `Hash`) still use the atlas CLI.
+
 ## [v1.25.2] - 2026-11-30
 
 ### Fixed

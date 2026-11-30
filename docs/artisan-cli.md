@@ -73,10 +73,11 @@ All generators place files in deterministic directories:
 
 | Command | Description |
 |---|---|
-| `artisan migrate` | Executes pending database migrations via Atlas |
+| `artisan migrate` | Applies pending migrations natively, without the atlas binary (`--dry-run`, `--allow-dirty`) |
 | `artisan migrate:diff <name>` | Computes schema diff between Ent schemas and DB and creates a versioned SQL migration |
-| `artisan migrate:status` | Inspects migration status and pending files |
-| `artisan migrate:rollback` | Reverts the last migration batch |
+| `artisan migrate:status` | Shows applied, pending, missing and out-of-order migrations |
+| `artisan migrate:baseline <version>` | Marks migrations up to `<version>` as applied without running them |
+| `artisan migrate:rollback` | Reverts the last migration via the atlas CLI (not supported natively) |
 | `artisan db:seed` | Seeds database records via `database/seeders` |
 
 ---

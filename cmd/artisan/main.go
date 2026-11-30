@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"os"
 
+	// Drivers for the native `artisan migrate*` commands.
+	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "github.com/mattn/go-sqlite3"
+
 	"github.com/golaravel/golaravel/pkg/artisan"
 )
 
