@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.24.0] - 2026-11-30
+
+### Added
+- **Plans for features** (`pkg/features`). With `features.Options{Plans: ...}` a value resolves as *tenant override ?? plan value ?? default*, so a plan sets features for every tenant on it and `Reset` puts a tenant back on its plan. See *Plans* in `docs/tenant-features-and-settings.md`.
+  - Plans in code: `features.NewPlan`, `features.Val`, `features.NewPlans` (with `Check` for startup validation). Plans from a database: implement `features.Plans` or use `features.PlansFunc`, and validate edits with `Manager.CheckPlanValues`.
+  - `Resolved` gains `Source` (`tenant`, `plan`, `default`), `Plan` and `Inherited` (what `Reset` would give); `Feature.Source` and `Manager.Plan` are new. `features:list --tenant` shows where each value comes from.
+  - The plan is looked up once per request memo, and a failed lookup fails closed.
+- **Double-entry ledger** `pkg/ledger`. See `docs/ledger.md`.
+  - Accounts by code (`EnsureAccount`), and transactions that must balance per currency.
+  - Idempotency keys: a replayed posting returns the first one.
+  - `NoNegative` accounts can't be overdrawn, even by concurrent postings.
+  - Also: `Reverse`, balances as of a date, and statements with running balances.
+  - Per-tenant books, an in-memory store and a SQL store (SQLite, MySQL, Postgres), and the `ledgertest` suite for stores.
+- **Invoices and credit notes** `pkg/invoice`. See `docs/invoices.md`.
+  - Issuers with their own gapless number sequences (prefixes, padding, yearly reset).
+  - Lines with tax: inclusive, exclusive, any rate in basis points, and reverse charge.
+  - Draft → open → paid / void / uncollectible.
+  - Payments are recorded once per `Ref`. Credit notes have their own sequence.
+  - Events for each change, and per-tenant issuers for resellers.
+  - Rendering: the templ HTML layout, custom renderers, and PDF through headless Chrome (`ChromePDF`) or any `PDFRenderer`.
+  - Stores: in-memory and SQL, and the `invoicetest` suite for stores.
+
 ## [v1.23.0] - 2026-11-30
 
 ### Added

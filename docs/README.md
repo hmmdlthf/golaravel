@@ -192,6 +192,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - `Require` Middleware & Inertia Shared Props
    - Caching, Request Memo & `Changed` Events
    - `features:*` Artisan Commands & `features.Fake` for Tests
+   - Plans: `tenant override ?? plan value ?? default` (`features.NewPlans`, `features.Plans`)
 
 30. **[Offline-First Sync](./offline-sync.md)**
    - Append-only outbox, idempotent push, paged pull and snapshots (`pkg/offline`)
@@ -199,3 +200,13 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Conflict resolution with hybrid logical clocks, field-level LWW and counters
    - Per-device payload encryption, key rotation and device sign-out
    - Ledger compaction, TypeScript & Flutter clients, and the example offline POS
+
+31. **[Double-Entry Ledger (pkg/ledger)](./ledger.md)**
+   - Accounts, balanced transactions per currency, balances and statements
+   - Idempotency keys, reversals, no-negative accounts safe under concurrency
+   - Per-tenant books and the `ledgertest` store suite
+
+32. **[Invoices & Credit Notes (pkg/invoice)](./invoices.md)**
+   - Issuers with gapless number sequences, tax (inclusive, exclusive, reverse charge)
+   - Draft → open → paid / void / uncollectible, idempotent payments, credit notes
+   - Events, templ HTML and Chrome PDF rendering, per-tenant issuers

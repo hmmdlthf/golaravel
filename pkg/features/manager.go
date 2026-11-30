@@ -44,6 +44,9 @@ type Options struct {
 	// Events receives a Changed event after every Set and Reset. Defaults
 	// to the global dispatcher in pkg/events.
 	Events Dispatcher
+	// Plans, when set, adds a plan layer: a value resolves as tenant
+	// override ?? plan value ?? default. See NewPlans.
+	Plans Plans
 	// Now defaults to time.Now.
 	Now func() time.Time
 	// Logger defaults to slog.Default().
@@ -59,6 +62,7 @@ type Manager struct {
 	cachePrefix string
 	events      Dispatcher
 	actor       func(ctx context.Context) string
+	plans       Plans
 	now         func() time.Time
 	log         *slog.Logger
 
@@ -114,6 +118,7 @@ func newManager(opts Options, b backend) (*Manager, error) {
 		cachePrefix: "features:" + opts.Table + ":",
 		events:      opts.Events,
 		actor:       opts.Actor,
+		plans:       opts.Plans,
 		now:         opts.Now,
 		log:         opts.Logger,
 		defs:        map[string]Definition{},
@@ -169,6 +174,14 @@ type Resolved struct {
 	Value any `json:"value"`
 	// Overridden is true when the tenant has its own valid value.
 	Overridden bool `json:"overridden"`
+	// Source says where Value came from: the tenant, its plan or the
+	// default.
+	Source Source `json:"source"`
+	// Plan is the tenant's plan key, if any.
+	Plan string `json:"plan,omitempty"`
+	// Inherited is the value without the tenant's own: what Reset would
+	// give (the plan's value, or the default).
+	Inherited any `json:"inherited"`
 }
 
 // All returns every registered feature with the active tenant's value, in
@@ -178,11 +191,17 @@ func (m *Manager) All(ctx context.Context) ([]Resolved, error) {
 	if err != nil {
 		return nil, err
 	}
+	pl, err := m.planLayer(ctx)
+	if err != nil {
+		return nil, err
+	}
 	metas := m.Definitions()
 	out := make([]Resolved, 0, len(metas))
 	for _, meta := range metas {
-		v, over := m.pick(ctx, m.lookup(meta.Key), vals)
-		out = append(out, Resolved{Meta: meta, Value: v, Overridden: over})
+		d := m.lookup(meta.Key)
+		v, src := m.pick(ctx, d, vals, pl)
+		inh, _ := m.inherited(ctx, d, pl)
+		out = append(out, Resolved{Meta: meta, Value: v, Overridden: src == FromTenant, Source: src, Plan: pl.plan, Inherited: inh})
 	}
 	return out, nil
 }
@@ -255,37 +274,47 @@ func (m *Manager) definition(key string) (Definition, error) {
 	return nil, fmt.Errorf("%w: %s", ErrUnknownFeature, key)
 }
 
-// resolve returns the tenant's value for d and whether it is an override.
-// An invalid stored value falls back to the default.
+// resolve returns the tenant's value for d and whether it is the
+// tenant's own. An invalid stored value falls back to the plan's value,
+// then the default.
 func (m *Manager) resolve(ctx context.Context, d Definition) (any, bool, error) {
+	v, src, err := m.resolveSource(ctx, d)
+	return v, src == FromTenant, err
+}
+
+func (m *Manager) resolveSource(ctx context.Context, d Definition) (any, Source, error) {
 	if raw, ok, err := m.fake(ctx, d); err != nil || ok {
 		if err != nil {
-			return d.defaultValue(), false, err
+			return d.defaultValue(), FromDefault, err
 		}
-		v, over := m.pick(ctx, d, map[string]string{d.Meta().Key: raw})
-		return v, over, nil
+		v, src := m.pick(ctx, d, map[string]string{d.Meta().Key: raw}, planLayer{})
+		return v, src, nil
 	}
 	vals, err := m.storedValues(ctx)
 	if err != nil {
-		return d.defaultValue(), false, err
+		return d.defaultValue(), FromDefault, err
 	}
-	v, over := m.pick(ctx, d, vals)
-	return v, over, nil
+	pl, err := m.planLayer(ctx)
+	if err != nil {
+		return d.defaultValue(), FromDefault, err
+	}
+	v, src := m.pick(ctx, d, vals, pl)
+	return v, src, nil
 }
 
-// pick resolves d from a tenant's stored values.
-func (m *Manager) pick(ctx context.Context, d Definition, vals map[string]string) (any, bool) {
+// pick resolves d from a tenant's stored values, then its plan.
+func (m *Manager) pick(ctx context.Context, d Definition, vals map[string]string, pl planLayer) (any, Source) {
 	key := d.Meta().Key
 	raw, ok := vals[key]
 	if !ok {
-		return d.defaultValue(), false
+		return m.inherited(ctx, d, pl)
 	}
 	v, err := d.decode([]byte(raw))
 	if err != nil {
 		m.warnInvalid(ctx, key, err)
-		return d.defaultValue(), false
+		return m.inherited(ctx, d, pl)
 	}
-	return v, true
+	return v, FromTenant
 }
 
 // write stores raw as the active tenant's value for d, or deletes it when
@@ -318,10 +347,15 @@ func (m *Manager) write(ctx context.Context, d Definition, raw []byte) error {
 	if err != nil {
 		return err
 	}
-	ev := Changed{Tenant: t, Key: key, Old: old, WasOverridden: oldOver, New: d.defaultValue(), By: by, At: m.now()}
+	pl, _ := m.planLayer(ctx)
+	ev := Changed{Tenant: t, Key: key, Old: old, WasOverridden: oldOver, By: by, At: m.now()}
+	var src Source
 	if raw != nil {
-		ev.New, ev.Overridden = m.pick(ctx, d, map[string]string{key: string(raw)})
+		ev.New, src = m.pick(ctx, d, map[string]string{key: string(raw)}, pl)
+	} else {
+		ev.New, src = m.inherited(ctx, d, pl)
 	}
+	ev.Overridden = src == FromTenant
 	if err := m.events.Dispatch(EventChanged, ev); err != nil {
 		// The value is already stored; a failing listener does not undo it.
 		m.log.ErrorContext(ctx, "features: Changed listener failed", "key", key, "tenant", t, "error", err)
@@ -342,8 +376,8 @@ const EventChanged = "features.changed"
 type Changed struct {
 	Tenant string
 	Key    string
-	// Old and New are the resolved values before and after (the default
-	// when not overridden).
+	// Old and New are the resolved values before and after (the plan's
+	// value or the default when not overridden).
 	Old, New any
 	// WasOverridden and Overridden say whether the tenant had its own value
 	// before and has one after.

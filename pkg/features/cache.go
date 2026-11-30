@@ -23,8 +23,9 @@ type memoKey struct {
 }
 
 type memo struct {
-	mu   sync.Mutex
-	vals map[memoKey]map[string]string
+	mu    sync.Mutex
+	vals  map[memoKey]map[string]string
+	plans map[memoKey]planLayer
 }
 
 // WithMemo returns ctx with a request-scoped memo: within it, each tenant's
@@ -34,7 +35,7 @@ func WithMemo(ctx context.Context) context.Context {
 	if _, ok := ctx.Value(memoCtxKey{}).(*memo); ok {
 		return ctx
 	}
-	return context.WithValue(ctx, memoCtxKey{}, &memo{vals: map[memoKey]map[string]string{}})
+	return context.WithValue(ctx, memoCtxKey{}, &memo{vals: map[memoKey]map[string]string{}, plans: map[memoKey]planLayer{}})
 }
 
 func memoFrom(ctx context.Context) *memo {

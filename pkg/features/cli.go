@@ -71,16 +71,21 @@ func (c *CLI) List(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(w, "KEY\tVALUE\tDEFAULT\tMANAGED BY")
+	fmt.Fprintln(w, "KEY\tVALUE\tFROM\tDEFAULT\tMANAGED BY")
+	plan := ""
 	for _, r := range all {
 		mark := ""
 		if r.Overridden {
 			mark = " *"
 		}
-		fmt.Fprintf(w, "%s\t%s%s\t%s\t%s\n", r.Key, show(r.Value), mark, show(r.Default), r.ManagedBy)
+		plan = r.Plan
+		fmt.Fprintf(w, "%s\t%s%s\t%s\t%s\t%s\n", r.Key, show(r.Value), mark, r.Source, show(r.Default), r.ManagedBy)
 	}
 	if err := w.Flush(); err != nil {
 		return err
+	}
+	if plan != "" {
+		fmt.Fprintf(c.out, "\nPlan: %s\n", plan)
 	}
 	fmt.Fprintln(c.out, "\n* overridden for this tenant")
 	return nil
@@ -107,7 +112,7 @@ func (c *CLI) Reset(args []string) error {
 	if err := c.m.Reset(ForTenant(context.Background(), args[0]), args[1]); err != nil {
 		return err
 	}
-	fmt.Fprintf(c.out, "Reset %s for tenant %s to the default.\n", args[1], args[0])
+	fmt.Fprintf(c.out, "Reset %s for tenant %s to its plan's value or the default.\n", args[1], args[0])
 	return nil
 }
 
