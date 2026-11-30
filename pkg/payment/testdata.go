@@ -22,6 +22,9 @@ type TestDataCleared struct {
 	Payments      int    `json:"payments"`
 	Methods       int    `json:"methods"`
 	Subscriptions int    `json:"subscriptions"`
+	// Payouts counts test-mode payouts removed (with their accounts and
+	// batches).
+	Payouts int `json:"payouts"`
 }
 
 // TestDataClearer is implemented by stores that can delete test-mode
@@ -31,7 +34,7 @@ type TestDataClearer interface {
 }
 
 // ClearTestData deletes the test-mode payments (with their history), saved
-// methods and subscriptions of the context's scope. Live records and the
+// methods, subscriptions and payouts (with their accounts and batches) of the context's scope. Live records and the
 // gateways themselves are kept.
 func (m *Manager) ClearTestData(ctx context.Context) (TestDataCleared, error) {
 	sc, err := m.scope(ctx)
@@ -47,6 +50,9 @@ func (m *Manager) ClearTestData(ctx context.Context) (TestDataCleared, error) {
 	}
 	out, err := c.ClearTestData(ctx, sc.tenant)
 	if err != nil {
+		return out, err
+	}
+	if out.Payouts, err = m.payouts.ClearPayoutTestData(ctx, sc.tenant); err != nil {
 		return out, err
 	}
 	out.TenantID = sc.tenant

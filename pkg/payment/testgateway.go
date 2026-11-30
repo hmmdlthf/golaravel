@@ -31,9 +31,10 @@ func TestDriver() *Driver {
 			"Needs no account: its checkout page is served by your app, with Pay, Decline and Cancel buttons.",
 			"Charges to saved cards of an amount ending in .13 are declined.",
 			"TestWebhookBody builds signed notifications for tests.",
+			"Payouts of an amount ending in .13 fail; a sync reports the rest paid, or returned for amounts ending in .66.",
 		}},
 		Features: Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
-			Preapproval: true, Charging: true, Subscriptions: true},
+			Preapproval: true, Charging: true, Subscriptions: true, Payouts: true, PayoutOnboarding: true},
 		Fields: []Field{
 			{Name: "signing_secret", Label: "Signing secret", Type: FieldSecret, Required: true,
 				Help: "Any random string; it signs the pretend checkout result."},
@@ -136,6 +137,36 @@ func (g *testGateway) signedOutcome(r *http.Request, ref string) (*Update, error
 func (g *testGateway) update(ref, outcome string) *Update {
 	id := strings.TrimPrefix(ref, "test_")
 	u := &Update{Event: "test." + outcome}
+	switch {
+	case strings.HasPrefix(id, "po_"):
+		pu := &PayoutUpdate{PayoutID: id, GatewayRef: ref}
+		switch outcome {
+		case "paid":
+			pu.Status = PayoutPaid
+		case "failed":
+			pu.Status, pu.FailureCode, pu.FailureReason = PayoutFailed, "account_closed", "The bank account is closed (test)"
+		case "returned":
+			pu.Status, pu.FailureCode, pu.FailureReason = PayoutReturned, "returned", "The bank returned the payout (test)"
+		default:
+			u.Ignore = true
+		}
+		u.Payouts = []*PayoutUpdate{pu}
+		return u
+	case strings.HasPrefix(id, "pa_"):
+		au := &PayoutAccountUpdate{GatewayRef: ref}
+		switch outcome {
+		case "active":
+			au.Status = AccountActive
+		case "restricted":
+			au.Status, au.RequirementsDue = AccountRestricted, []string{"individual.verification.document"}
+		case "disabled":
+			au.Status, au.Reason = AccountDisabled, "Rejected (test)"
+		default:
+			u.Ignore = true
+		}
+		u.PayoutAccount = au
+		return u
+	}
 	switch Kind(id) {
 	case "method":
 		mu := &MethodUpdate{MethodID: id, GatewayRef: ref}
@@ -266,6 +297,56 @@ func (g *testGateway) FetchSubscription(_ context.Context, s *Subscription) (*Su
 }
 
 func (g *testGateway) TestConnection(context.Context) error { return nil }
+
+// Payouts. Accounts open active, or waiting for onboarding with
+// Data[TestScenarioKey] = TestScenarioOnboarding (the onboarding "link"
+// leads straight back to the return route, and the account is active from
+// then on). Payouts of an
+// amount ending in .13 fail at once; the rest are processing until a
+// webhook (TestWebhookBody with "paid", "failed" or "returned") or a sync,
+// which reports them paid, or returned for amounts ending in .66.
+
+// TestScenarioOnboarding makes a test payout account wait for onboarding.
+const TestScenarioOnboarding = "onboarding"
+
+func (g *testGateway) CreatePayoutAccount(_ context.Context, a *PayoutAccount) (*PayoutAccountUpdate, error) {
+	u := &PayoutAccountUpdate{GatewayRef: testRef(a.ID), Status: AccountActive}
+	if a.Data[TestScenarioKey] == TestScenarioOnboarding {
+		u.Status, u.RequirementsDue = AccountOnboarding, []string{"external_account", "individual.dob"}
+	}
+	return u, nil
+}
+
+func (g *testGateway) PayoutAccountStatus(_ context.Context, a *PayoutAccount) (*PayoutAccountUpdate, error) {
+	if a.Status == AccountOnboarding && a.Data["onboarding_link_at"] == "" {
+		return &PayoutAccountUpdate{Status: a.Status, RequirementsDue: a.RequirementsDue}, nil
+	}
+	return &PayoutAccountUpdate{Status: AccountActive}, nil
+}
+
+func (g *testGateway) PayoutOnboardingLink(_ context.Context, a *PayoutAccount, returnURL, _ string) (string, error) {
+	return returnURL, nil // the pretend recipient finishes at once
+}
+
+func (g *testGateway) SendPayout(_ context.Context, p *Payout, _ *PayoutAccount) (*PayoutUpdate, error) {
+	u := &PayoutUpdate{PayoutID: p.ID, GatewayRef: testRef(p.ID), Status: PayoutProcessing}
+	if p.Amount%100 == 13 {
+		u.Status, u.FailureCode, u.FailureReason = PayoutFailed, "account_closed", "The bank account is closed (test)"
+	}
+	return u, nil
+}
+
+func (g *testGateway) PayoutStatus(_ context.Context, p *Payout) (*PayoutUpdate, error) {
+	u := &PayoutUpdate{PayoutID: p.ID, Status: PayoutPaid}
+	if p.Amount%100 == 66 {
+		u.Status, u.FailureCode, u.FailureReason = PayoutReturned, "returned", "The bank returned the payout (test)"
+	}
+	return u, nil
+}
+
+func (g *testGateway) CancelPayout(_ context.Context, p *Payout) (*PayoutUpdate, error) {
+	return &PayoutUpdate{PayoutID: p.ID, Status: PayoutCanceled}, nil
+}
 
 // TestWebhookBody builds a signed notification body for the test gateway.
 // ref is the record's GatewayRef ("test_" + its id). Outcomes: pay,

@@ -28,6 +28,7 @@ const (
 	CheckSandboxPayment   = "sandbox_payment"
 	CheckSandboxRefund    = "sandbox_refund"
 	CheckSandboxRecurring = "sandbox_recurring"
+	CheckSandboxPayout    = "sandbox_payout"
 	CheckHTTPS            = "https"
 )
 
@@ -141,7 +142,9 @@ func (m *Manager) checklist(ctx context.Context, cfg *GatewayConfig, d *Driver, 
 	wh := CheckItem{Key: CheckWebhook, Label: "Webhook received and verified", Required: true,
 		Detail: "Register " + m.URLFor(ctx, cfg.TenantID, "webhooks/"+cfg.ID) + " at " + d.Label +
 			" and send a test event (or make a sandbox payment)."}
-	if at := cfg.State[stateWebhookPrefix+string(ModeTest)]; at != "" {
+	if d.Features.NoWebhooks {
+		wh.Required, wh.Done, wh.Detail = false, true, d.Label+" sends no webhooks."
+	} else if at := cfg.State[stateWebhookPrefix+string(ModeTest)]; at != "" {
 		wh.Done, wh.Detail = true, "Last verified sandbox webhook: "+at
 	} else if at := cfg.State[stateWebhookPrefix+string(ModeLive)]; at != "" {
 		wh.Done, wh.Detail = true, "Last verified live webhook: "+at
@@ -149,37 +152,54 @@ func (m *Manager) checklist(ctx context.Context, cfg *GatewayConfig, d *Driver, 
 	add(wh)
 
 	// 4-6. the sandbox flows
-	paid, refunded, err := m.sandboxPayments(ctx, cfg.ID)
-	if err != nil {
-		return nil, err
-	}
-	sp := CheckItem{Key: CheckSandboxPayment, Label: "A sandbox payment went through", Required: true, Done: paid,
-		Detail: "Pay once in test mode with one of " + d.Label + "'s test cards."}
-	if paid {
-		sp.Detail = ""
-	}
-	add(sp)
-	if d.Features.Refunds {
-		rf := CheckItem{Key: CheckSandboxRefund, Label: "A sandbox payment was refunded", Required: true, Done: refunded,
-			Detail: "Refund a sandbox payment from the payments screen."}
-		if refunded {
-			rf.Detail = ""
-		}
-		add(rf)
-	}
-	if d.Features.Subscriptions || d.Features.Charging {
-		ok, err := m.sandboxRecurring(ctx, cfg.ID)
+	if !d.Features.PayoutsOnly {
+		paid, refunded, err := m.sandboxPayments(ctx, cfg.ID)
 		if err != nil {
 			return nil, err
 		}
-		add(CheckItem{Key: CheckSandboxRecurring, Label: "A sandbox subscription or saved-card charge went through",
-			Done: ok, Detail: "Only needed if you bill subscriptions or saved cards with this gateway."})
+		sp := CheckItem{Key: CheckSandboxPayment, Label: "A sandbox payment went through", Required: true, Done: paid,
+			Detail: "Pay once in test mode with one of " + d.Label + "'s test cards."}
+		if paid {
+			sp.Detail = ""
+		}
+		add(sp)
+		if d.Features.Refunds {
+			rf := CheckItem{Key: CheckSandboxRefund, Label: "A sandbox payment was refunded", Required: true, Done: refunded,
+				Detail: "Refund a sandbox payment from the payments screen."}
+			if refunded {
+				rf.Detail = ""
+			}
+			add(rf)
+		}
+		if d.Features.Subscriptions || d.Features.Charging {
+			ok, err := m.sandboxRecurring(ctx, cfg.ID)
+			if err != nil {
+				return nil, err
+			}
+			add(CheckItem{Key: CheckSandboxRecurring, Label: "A sandbox subscription or saved-card charge went through",
+				Done: ok, Detail: "Only needed if you bill subscriptions or saved cards with this gateway."})
+		}
+	}
+	if d.Features.Payouts {
+		ok, err := m.sandboxPayout(ctx, cfg.ID)
+		if err != nil {
+			return nil, err
+		}
+		po := CheckItem{Key: CheckSandboxPayout, Label: "A sandbox payout was paid", Required: d.Features.PayoutsOnly, Done: ok,
+			Detail: "Send a payout in test mode and see it reach paid."}
+		if !d.Features.PayoutsOnly {
+			po.Detail = "Only needed if you pay out with this gateway. " + po.Detail
+		}
+		if ok {
+			po.Detail = ""
+		}
+		add(po)
 	}
 
 	// 7. HTTPS
 	base := m.URLFor(ctx, cfg.TenantID, "")
-	https := CheckItem{Key: CheckHTTPS, Label: "The app is served over HTTPS", Required: true,
-		Done: strings.HasPrefix(base, "https://")}
+	https := CheckItem{Key: CheckHTTPS, Label: "The app is served over HTTPS",
+		Required: !d.Features.NoWebhooks || d.Features.PayoutOnboarding, Done: strings.HasPrefix(base, "https://")}
 	if !https.Done {
 		https.Detail = "Payment return and webhook URLs start with " + strings.TrimSuffix(base, m.prefix+"/") +
 			"; gateways need a public https:// address (set BaseURL)."
@@ -206,6 +226,21 @@ func (m *Manager) sandboxPayments(ctx context.Context, gatewayID string) (paid, 
 	return paid, refunded, nil
 }
 
+func (m *Manager) sandboxPayout(ctx context.Context, gatewayID string) (bool, error) {
+	sc, err := m.scope(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, st := range []PayoutStatus{PayoutPaid, PayoutReturned} { // returned ones were paid first
+		_, n, err := m.payouts.Payouts(ctx, PayoutQuery{GatewayID: gatewayID, Mode: ModeTest, Status: st, PerPage: 1,
+			TenantID: sc.tenant, AllTenants: sc.all})
+		if err != nil || n > 0 {
+			return n > 0, err
+		}
+	}
+	return false, nil
+}
+
 func (m *Manager) sandboxRecurring(ctx context.Context, gatewayID string) (bool, error) {
 	list, _, err := m.store.Payments(ctx, PaymentQuery{GatewayID: gatewayID, Mode: ModeTest, PerPage: 200})
 	if err != nil {
@@ -229,7 +264,7 @@ func (m *Manager) OverrideCheck(ctx context.Context, gatewayID, key, by, reason 
 	switch key {
 	case CheckLiveKeys:
 		return errors.New("payment: live keys cannot be skipped")
-	case CheckLiveConnection, CheckWebhook, CheckSandboxPayment, CheckSandboxRefund, CheckSandboxRecurring, CheckHTTPS:
+	case CheckLiveConnection, CheckWebhook, CheckSandboxPayment, CheckSandboxRefund, CheckSandboxRecurring, CheckSandboxPayout, CheckHTTPS:
 	default:
 		return fmt.Errorf("payment: unknown checklist item %q", key)
 	}

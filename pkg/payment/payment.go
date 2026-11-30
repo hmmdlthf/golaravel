@@ -285,6 +285,10 @@ type Update struct {
 	// Subscription reports a subscription change and, optionally, a
 	// renewal payment.
 	Subscription *SubscriptionUpdate
+	// Payouts report payout changes (one, or a batch's items).
+	Payouts []*PayoutUpdate
+	// PayoutAccount reports a payout account change.
+	PayoutAccount *PayoutAccountUpdate
 }
 
 func (u *Update) hasPayment() bool {

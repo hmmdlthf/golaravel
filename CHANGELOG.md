@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.25.0] - 2026-11-30
+
+### Added
+- **Payouts** (`pkg/payment`). Payouts move money out through the gateways you already configure, with the same keys, modes, tenancy and webhook URL. See `docs/payouts.md`.
+  - **Payout accounts:**
+    - a recipient's account at one gateway, with statuses `pending_onboarding`, `pending_verification`, `active`, `restricted` and `disabled`, plus the requirements still due;
+    - a hosted onboarding link, and return and refresh routes (`/payments/payout-accounts/{id}/return|refresh`);
+    - encrypted, masked bank details.
+  - **Payouts:**
+    - `SendPayout` is idempotent on `Key`, also under concurrent sends;
+    - drivers get a per-attempt idempotency key, so a resend after a network error pays once;
+    - a status machine: pending → processing → paid → returned, or failed or canceled;
+    - `RetryPayout`, `CancelPayout`, `SyncPayout` and `SyncPayouts` (scheduled);
+    - `MarkPayoutPaid`, `MarkPayoutFailed` and `MarkPayoutReturned` for manual transfers;
+    - per-driver minimums, an optional daily limit per account (`Options.PayoutDailyLimit`), and the approver recorded on each payout.
+  - **Batches:** draft → review (`PayoutBatchSummary`) → `SendPayoutBatch` (one call where the driver supports it) or `CancelPayoutBatch`.
+  - **Events:** `payout.*` and `payout_account.updated`, plus a history (`PayoutEvents`) with webhooks deduplicated by event id.
+  - **Drivers:**
+    - `stripe`: Connect Express accounts, onboarding links, transfers with `Idempotency-Key`, `account.updated` and `transfer.*` webhooks, and an optional Connect webhook secret;
+    - `paypal`: the Payouts API, single payouts and batches, `PAYMENT.PAYOUTS-ITEM.*` webhooks, and cancelling unclaimed items;
+    - `manual_payout`, new: staff transfer the money and mark it paid. It takes no payments and isn't offered at checkout;
+    - `test`: pretend accounts, onboarding and payouts (.13 fails, .66 returns).
+  - **Driver interfaces:** `Payouter`, `PayoutAccountFetcher`, `PayoutOnboarder`, `PayoutStatusFetcher`, `PayoutCanceler` and `BatchPayouter`. `Driver.PayoutFields` and `PayoutMinimums`, and the features `Payouts`, `PayoutOnboarding`, `ManualPayouts`, `PayoutsOnly` and `NoWebhooks`.
+  - **Storage:** `PayoutStore`, implemented by `MemoryStore` and `SQLStore`. `Migrate` adds four tables.
+  - **Conformance suite:** `paymenttest.RunPayouts`, which the test, Stripe and PayPal drivers pass.
+- **Go-live checklist:**
+  - new item *A sandbox payout was paid*, required for payout-only gateways;
+  - drivers without webhooks don't need one;
+  - `ClearTestData` also clears test-mode payouts (`TestDataCleared.Payouts`).
+
 ## [v1.24.0] - 2026-11-30
 
 ### Added

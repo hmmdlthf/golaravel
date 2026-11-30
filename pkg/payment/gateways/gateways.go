@@ -25,6 +25,7 @@ import (
 func Defaults() []*payment.Driver {
 	return []*payment.Driver{
 		stripe.Driver(), paypal.Driver(), payhere.Driver(), onepay.Driver(), tabby.Driver(), tamara.Driver(), payment.TestDriver(),
+		payment.ManualPayoutDriver(),
 	}
 }
 
