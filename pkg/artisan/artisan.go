@@ -210,7 +210,7 @@ func (r *Registry) registerDefaults() {
 
 	r.Register(&Command{
 		Name:        "migrate",
-		Description: "Execute database migrations via Atlas (atlas migrate apply)",
+		Description: "Apply pending migrations natively (no atlas binary needed) [--dry-run] [--allow-dirty]",
 		Run:         runMigrate,
 	})
 
@@ -222,13 +222,19 @@ func (r *Registry) registerDefaults() {
 
 	r.Register(&Command{
 		Name:        "migrate:status",
-		Description: "View database migration statuses via Atlas",
+		Description: "Show applied, pending and missing migrations",
 		Run:         runMigrateStatus,
 	})
 
 	r.Register(&Command{
+		Name:        "migrate:baseline",
+		Description: "Mark migrations up to <version> as applied without running them",
+		Run:         runMigrateBaseline,
+	})
+
+	r.Register(&Command{
 		Name:        "migrate:rollback",
-		Description: "Rollback database migrations via Atlas",
+		Description: "Rollback database migrations via the atlas CLI (not supported natively)",
 		Run:         runMigrateRollback,
 	})
 

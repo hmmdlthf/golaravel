@@ -3,6 +3,7 @@ module github.com/golaravel/golaravel/integration
 go 1.26.0
 
 require (
+	ariga.io/atlas v0.31.1-0.20250212144724-069be8033e83
 	github.com/go-sql-driver/mysql v1.10.1
 	github.com/golaravel/golaravel v0.0.0
 	github.com/jackc/pgx/v5 v5.13.0
