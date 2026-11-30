@@ -88,6 +88,19 @@ type Features struct {
 	Charging bool `json:"charging"`
 	// Subscriptions: runs recurring billing at the gateway (Subscriber).
 	Subscriptions bool `json:"subscriptions"`
+	// Payouts: pays money out (Payouter).
+	Payouts bool `json:"payouts,omitempty"`
+	// PayoutOnboarding: recipients finish a hosted onboarding before they
+	// can be paid (PayoutOnboarder).
+	PayoutOnboarding bool `json:"payout_onboarding,omitempty"`
+	// ManualPayouts: staff make the transfer and mark the payout paid.
+	ManualPayouts bool `json:"manual_payouts,omitempty"`
+	// PayoutsOnly: the driver takes no payments; it never shows at
+	// checkout.
+	PayoutsOnly bool `json:"payouts_only,omitempty"`
+	// NoWebhooks: the gateway sends no notifications (the go-live
+	// checklist doesn't ask for one).
+	NoWebhooks bool `json:"no_webhooks,omitempty"`
 }
 
 // Config is what a driver gets to build a Gateway.
@@ -134,6 +147,12 @@ type Driver struct {
 	New func(cfg Config) (Gateway, error)
 	// Sandbox tells developers how to test the driver before going live.
 	Sandbox *Sandbox
+	// PayoutFields are what a payout account at this driver needs (bank
+	// details for manual payouts, a PayPal email). Secret ones are
+	// encrypted at rest.
+	PayoutFields []Field
+	// PayoutMinimums is the smallest payout per currency (minor units).
+	PayoutMinimums map[string]int64
 	// CheckKeys, when set, refuses keys that belong to the other mode (a
 	// live key in the sandbox set, or the reverse) before they are saved.
 	// It sees one mode's settings, partly filled in or not.

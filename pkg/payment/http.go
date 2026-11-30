@@ -104,6 +104,8 @@ func (h Handlers) Webhook(c *gcontext.Context) error {
 //	POST /payments/{payment}/return    (gateways that post the customer back)
 //	POST /payments/webhooks/{gateway}  gateway notifications
 //	GET  /payments/test-gateway        the test driver's checkout page
+//	GET  /payments/payout-accounts/{account}/return   back from payout onboarding
+//	GET  /payments/payout-accounts/{account}/refresh  an expired onboarding link
 //
 // Webhooks come from the gateway, not the browser: exempt them from CSRF,
 // for example middleware.CSRF("/payments/webhooks/*").
@@ -114,6 +116,39 @@ func (m *Manager) Routes(r router.RouteRegistrar) {
 	r.POST(m.prefix+"/:payment/return", h.Return)
 	r.POST(m.prefix+"/webhooks/:gateway", h.Webhook)
 	r.GET(m.prefix+"/test-gateway", h.TestGateway)
+	r.GET(m.prefix+"/payout-accounts/:account/return", h.PayoutOnboardingReturn)
+	r.GET(m.prefix+"/payout-accounts/:account/refresh", h.PayoutOnboardingRefresh)
+}
+
+// PayoutOnboardingReturn is where a gateway sends a recipient after its
+// hosted onboarding: the account's status is read again, and the recipient
+// goes on to the return URL given to PayoutOnboardingLink.
+func (h Handlers) PayoutOnboardingReturn(c *gcontext.Context) error {
+	dest, err := h.m.handleOnboardingReturn(c.Context(), c.Param("account"))
+	if err != nil {
+		return c.String(http.StatusNotFound, "Not found")
+	}
+	return c.Redirect(http.StatusSeeOther, dest)
+}
+
+// PayoutOnboardingRefresh makes a fresh onboarding link when the gateway's
+// expired, and sends the recipient to it.
+func (h Handlers) PayoutOnboardingRefresh(c *gcontext.Context) error {
+	id := c.Param("account")
+	a, err := h.m.payouts.PayoutAccount(c.Context(), id)
+	if err != nil {
+		return c.String(http.StatusNotFound, "Not found")
+	}
+	ctx, err := h.m.recordScope(c.Context(), a.TenantID)
+	if err != nil {
+		return c.String(http.StatusNotFound, "Not found")
+	}
+	link, err := h.m.PayoutOnboardingLink(ctx, id, "")
+	if err != nil {
+		h.m.log.Error("payment: payout onboarding link failed", "account", id, "error", err)
+		return c.String(http.StatusBadGateway, "The onboarding page could not be opened. Try again later.")
+	}
+	return c.Redirect(http.StatusSeeOther, link)
 }
 
 // TestGateway serves the test driver's pretend checkout page:

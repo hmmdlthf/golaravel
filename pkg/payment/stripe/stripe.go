@@ -37,6 +37,7 @@ func Driver() *payment.Driver {
 			Notes: []string{
 				"Test keys start with sk_test_; live keys with sk_live_. Each mode has its own webhook signing secret.",
 				"Use any future expiry date and any 3-digit CVC with the test cards.",
+				"Payouts use Connect: in test mode, onboard with the test data Stripe's form offers (phone 000 000 0000, SMS code 000-000). Transfers need available balance: pay with 4000 0000 0000 0077 to add funds straight away.",
 			},
 			Cards: []payment.TestCard{
 				{Number: "4242 4242 4242 4242", Brand: "Visa", Result: "Succeeds"},
@@ -49,12 +50,15 @@ func Driver() *payment.Driver {
 		CheckKeys: payment.PrefixKeys([]string{"secret_key"},
 			[]string{"sk_test_", "rk_test_"}, []string{"sk_live_", "rk_live_"}),
 		Features: payment.Features{Refunds: true, PartialRefunds: true, Capture: true, Cancel: true,
-			StatusLookup: true, Preapproval: true, Charging: true, Subscriptions: true},
+			StatusLookup: true, Preapproval: true, Charging: true, Subscriptions: true,
+			Payouts: true, PayoutOnboarding: true},
 		Fields: []payment.Field{
 			{Name: "secret_key", Label: "Secret key", Type: payment.FieldSecret, Required: true,
 				Placeholder: "sk_test_…", Help: "Developers → API keys. Use a restricted key with Checkout, Payment Intents and Refunds write access."},
 			{Name: "webhook_secret", Label: "Webhook signing secret", Type: payment.FieldSecret, Required: true,
-				Placeholder: "whsec_…", Help: "Developers → Webhooks → add the endpoint shown on this gateway; send checkout.session.*, payment_intent.*, charge.refunded, invoice.paid, invoice.payment_failed and customer.subscription.*."},
+				Placeholder: "whsec_…", Help: "Developers → Webhooks → add the endpoint shown on this gateway; send checkout.session.*, payment_intent.*, charge.refunded, invoice.paid, invoice.payment_failed and customer.subscription.* (and transfer.* for payouts)."},
+			{Name: "connect_webhook_secret", Label: "Connect webhook signing secret", Type: payment.FieldSecret,
+				Placeholder: "whsec_…", Help: "Only for payouts through Stripe Connect: add a second endpoint with the same URL for events on connected accounts (account.updated) and paste its secret. transfer.* events go to the first endpoint."},
 			{Name: "capture", Label: "Capture", Type: payment.FieldSelect, Default: "automatic",
 				Options: map[string]string{"automatic": "Charge straight away", "manual": "Authorize, capture later"}},
 			{Name: "payment_methods", Label: "Payment methods", Type: payment.FieldText,
@@ -66,7 +70,7 @@ func Driver() *payment.Driver {
 			if cfg.Test() && strings.Contains(key, "_live_") || !cfg.Test() && strings.Contains(key, "_test_") {
 				return nil, fmt.Errorf("stripe: the secret key does not match %s mode", cfg.Mode)
 			}
-			return &Gateway{cfg: cfg, key: key, whsec: cfg.Get("webhook_secret"),
+			return &Gateway{cfg: cfg, key: key, whsec: cfg.Get("webhook_secret"), connectSec: cfg.Get("connect_webhook_secret"),
 				api: strings.TrimRight(payment.Pick(cfg.Get("api_base"), defaultAPI), "/")}, nil
 		},
 	}
@@ -74,10 +78,11 @@ func Driver() *payment.Driver {
 
 // Gateway is a configured Stripe account.
 type Gateway struct {
-	cfg   payment.Config
-	key   string
-	whsec string
-	api   string
+	cfg        payment.Config
+	key        string
+	whsec      string
+	connectSec string
+	api        string
 }
 
 func (g *Gateway) call(ctx context.Context, method, path string, form url.Values, out any) error {
@@ -250,8 +255,11 @@ func (g *Gateway) FetchStatus(ctx context.Context, p *payment.Payment) (*payment
 
 // ParseWebhook verifies the Stripe-Signature header and reads the event.
 func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte) (*payment.Update, error) {
-	if err := VerifySignature(body, r.Header.Get("Stripe-Signature"), g.whsec, time.Now()); err != nil {
-		return nil, err
+	sig := r.Header.Get("Stripe-Signature")
+	if err := VerifySignature(body, sig, g.whsec, time.Now()); err != nil {
+		if g.connectSec == "" || VerifySignature(body, sig, g.connectSec, time.Now()) != nil {
+			return nil, err
+		}
 	}
 	var ev struct {
 		ID   string `json:"id"`
@@ -262,6 +270,10 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 	}
 	if err := json.Unmarshal(body, &ev); err != nil {
 		return nil, payment.ErrInvalidSignature
+	}
+	if u, handled := payoutEvent(ev.Type, ev.Data.Object); handled {
+		u.EventID, u.Event = ev.ID, ev.Type
+		return u, nil
 	}
 	if u, handled, err := g.recurringEvent(ctx, ev.Type, ev.Data.Object); handled {
 		if err != nil {

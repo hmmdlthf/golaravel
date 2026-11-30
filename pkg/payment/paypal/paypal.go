@@ -39,16 +39,18 @@ func Driver() *payment.Driver {
 			Notes: []string{
 				"Sandbox and live apps have different client IDs, secrets and webhook IDs.",
 				"Pay with a sandbox personal account from Developer Dashboard → Testing Tools → Sandbox Accounts.",
+				"Payouts need Payouts enabled on the app. In the sandbox, pay out to a sandbox personal account's email; an unknown email stays unclaimed.",
 			},
 			Webhooks: payment.TunnelHelp + " Register the webhook URL on the sandbox app and copy its webhook ID here.",
 		},
-		Features: payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Subscriptions: true},
+		Features:     payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Subscriptions: true, Payouts: true},
+		PayoutFields: payoutFields(),
 		Fields: []payment.Field{
 			{Name: "client_id", Label: "Client ID", Type: payment.FieldText, Required: true,
 				Help: "Developer Dashboard → Apps & Credentials (sandbox or live, matching the mode)."},
 			{Name: "client_secret", Label: "Secret", Type: payment.FieldSecret, Required: true},
 			{Name: "webhook_id", Label: "Webhook ID", Type: payment.FieldText, Required: true,
-				Help: "Add this gateway's webhook URL to the app with Checkout order, Payment capture, Payment sale and Billing subscription events, then paste the webhook's ID."},
+				Help: "Add this gateway's webhook URL to the app with Checkout order, Payment capture, Payment sale and Billing subscription events (and Payouts item events for payouts), then paste the webhook's ID."},
 			{Name: "brand_name", Label: "Brand name", Type: payment.FieldText, Help: "Shown on PayPal's pages."},
 			{Name: "api_base", Label: "API base URL", Type: payment.FieldText, Help: "Leave blank. For tests and proxies."},
 		},
@@ -310,6 +312,10 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 	}
 	if err := json.Unmarshal(body, &ev); err != nil {
 		return nil, payment.ErrInvalidSignature
+	}
+	if u, handled := payoutEvent(ev.EventType, ev.Resource); handled {
+		u.EventID, u.Event = ev.ID, ev.EventType
+		return u, nil
 	}
 	u, err := g.event(ctx, ev.EventType, ev.Resource)
 	if err != nil || u == nil {

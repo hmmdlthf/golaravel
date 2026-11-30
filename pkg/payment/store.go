@@ -148,6 +148,9 @@ type MemoryStore struct {
 	logs     map[string][]*Log
 	methods  map[string]*PaymentMethod
 	subs     map[string]*Subscription
+
+	poOnce sync.Once
+	poMem  *payoutMem
 }
 
 // NewMemoryStore creates an empty store.

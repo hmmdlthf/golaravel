@@ -82,6 +82,13 @@ type Options struct {
 	// SkipGoLiveChecklist lets a gateway switch to live mode without passing
 	// ReadyForLive. Leave it off in apps; it is meant for tests and imports.
 	SkipGoLiveChecklist bool
+	// PayoutStore keeps payouts. Defaults to Store when it implements
+	// PayoutStore (MemoryStore and SQLStore do).
+	PayoutStore PayoutStore
+	// PayoutDailyLimit, when set, caps what one payout account may receive
+	// per day in a currency (minor units; 0 means no cap), to limit the
+	// damage of a bug or a compromised admin account.
+	PayoutDailyLimit func(ctx context.Context, a *PayoutAccount, currency string) int64
 }
 
 // Manager runs payments through configured gateways.
@@ -100,6 +107,8 @@ type Manager struct {
 	client    *http.Client
 	events    *events.Dispatcher
 	log       *slog.Logger
+	payouts   PayoutStore
+	dailyCap  func(ctx context.Context, a *PayoutAccount, currency string) int64
 
 	mu    sync.Mutex
 	cache map[string]cachedGateway
@@ -133,6 +142,14 @@ func NewManager(opts Options) *Manager {
 	}
 	if m.raw == nil {
 		m.raw = NewMemoryStore()
+	}
+	m.payouts, m.dailyCap = opts.PayoutStore, opts.PayoutDailyLimit
+	if m.payouts == nil {
+		if ps, ok := m.raw.(PayoutStore); ok {
+			m.payouts = ps
+		} else {
+			m.payouts = NewMemoryStore()
+		}
 	}
 	m.store = &scopedStore{m: m, raw: m.raw}
 	if m.registry == nil {
@@ -433,7 +450,7 @@ func (m *Manager) Options(ctx context.Context, currency string) ([]Option, error
 	var out []Option
 	for _, g := range gs {
 		d, ok := m.registry.Driver(g.Driver)
-		if !ok || !g.Enabled || (currency != "" && !d.SupportsCurrency(currency)) {
+		if !ok || !g.Enabled || d.Features.PayoutsOnly || (currency != "" && !d.SupportsCurrency(currency)) {
 			continue
 		}
 		out = append(out, Option{ID: g.ID, Name: g.Name, Driver: d.Name, Logo: d.Logo, Installment: d.Features.Installments,
@@ -593,6 +610,9 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	if err != nil {
 		return nil, err
 	}
+	if d.Features.PayoutsOnly {
+		return nil, fmt.Errorf("%w: %s only pays out", ErrNotSupported, d.Label)
+	}
 	if !d.SupportsCurrency(req.Currency) {
 		return nil, fmt.Errorf("payment: %s does not accept %s", d.Label, req.Currency)
 	}
@@ -669,6 +689,9 @@ func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.R
 	m.webhookVerified(ctx, cfg)
 	if upd == nil || upd.Ignore {
 		return nil, nil
+	}
+	if len(upd.Payouts) > 0 || upd.PayoutAccount != nil {
+		return nil, m.applyPayoutWebhook(ctx, cfg, upd)
 	}
 	if upd.Method == nil && upd.Subscription == nil {
 		p, err := m.find(ctx, gatewayID, upd)

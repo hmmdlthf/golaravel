@@ -119,6 +119,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - 📡 **[Realtime WebSockets & SSE Broadcasting](./docs/realtime-broadcasting.md)**
 - 🔔 **[Multi-Channel Notifications Engine](./docs/notifications.md)**
 - 💳 **[Payment Gateways & Gateway Plugins (Stripe, PayHere, OnePay, Tabby, Tamara)](./docs/payment-gateways.md)**
+- 💸 **[Payouts (Stripe Connect, PayPal Payouts, Manual Transfers)](./docs/payouts.md)**
 - 📒 **[Double-Entry Ledger](./docs/ledger.md)**
 - 🧾 **[Invoices & Credit Notes](./docs/invoices.md)**
 - ⚡ **[Tagged Cache Engine & Atomic Locks](./docs/tagged-cache-and-locks.md)**

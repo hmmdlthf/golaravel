@@ -24,6 +24,8 @@ Built-in drivers:
 
 > **OnePay:** OnePay doesn't publish its API reference. The driver follows the v3 integration that OnePay gives merchants, and both endpoint paths are settings. Check them against a sandbox account before going live. Callbacks are never trusted on their own: the driver reads the transaction back from OnePay's status endpoint and refuses the callback if it can't.
 
+> Paying money **out** (sellers, partners, agents) uses the same gateways: see [Payouts](./payouts.md).
+
 ---
 
 ## Setup

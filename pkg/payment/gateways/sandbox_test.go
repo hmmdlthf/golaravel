@@ -14,7 +14,7 @@ func TestDriversDescribeTheirSandbox(t *testing.T) {
 			t.Errorf("%s has no sandbox notes", d.Name)
 			continue
 		}
-		if d.Name != "test" && d.Sandbox.Webhooks == "" {
+		if d.Name != "test" && !d.Features.NoWebhooks && d.Sandbox.Webhooks == "" {
 			t.Errorf("%s does not say how to receive webhooks while testing", d.Name)
 		}
 	}

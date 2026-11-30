@@ -23,6 +23,7 @@ type SQLStore struct {
 	logs     string
 	methods  string
 	subs     string
+	prefix   string
 }
 
 // NewSQLStore creates the store. prefix, when given, is put in front of
@@ -33,8 +34,9 @@ func NewSQLStore(db *sql.DB, dialect database.Dialect, prefix ...string) (*SQLSt
 		p = prefix[0]
 	}
 	s := &SQLStore{db: db, d: dialect, gateways: p + "payment_gateways", payments: p + "payments", logs: p + "payment_logs",
-		methods: p + "payment_methods", subs: p + "payment_subscriptions"}
-	for _, t := range []string{s.gateways, s.payments, s.logs, s.methods, s.subs} {
+		methods: p + "payment_methods", subs: p + "payment_subscriptions", prefix: p}
+	a, po, b, e := s.payoutTables()
+	for _, t := range []string{s.gateways, s.payments, s.logs, s.methods, s.subs, a, po, b, e} {
 		if !database.ValidIdentifier(t) {
 			return nil, fmt.Errorf("payment: invalid table name %q", t)
 		}
@@ -131,7 +133,7 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return s.migratePayouts(ctx)
 }
 
 func (s *SQLStore) q(query string) string { return s.d.Rebind(query) }

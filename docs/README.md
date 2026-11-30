@@ -136,6 +136,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
     - Built-in Stripe, PayHere, OnePay, Tabby, Tamara and test gateway drivers
     - Encrypted per-gateway settings with a schema admin panels can render
     - Writing your own gateway plugin (`payment.Driver`)
+    - [Payouts](./payouts.md): Stripe Connect, PayPal Payouts, manual transfers, batches
 
 21. **[Tagged Cache Engine & Atomic Locks (PRD §7)](./tagged-cache-and-locks.md)**
     - O(1) Tagged Cache Invalidation (`Cache.Tags(...)`)
