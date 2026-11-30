@@ -236,6 +236,9 @@ func TestManualPayoutsAndBatches(t *testing.T) {
 		t.Fatalf("batch %+v %v", b, err)
 	}
 	sum, list, _ := m.PayoutBatchSummary(ctx, b.ID)
+	if _, err := m.MarkPayoutPaid(ctx, list[0].ID, "x", "ops"); !errors.Is(err, payment.ErrPayoutStatus) {
+		t.Fatalf("marked a payout of an unapproved batch paid: %v", err)
+	}
 	if sum.Count != 2 || sum.Totals["LKR"] != 3000 || sum.ByStatus[payment.PayoutPending] != 2 || len(list) != 2 {
 		t.Fatalf("draft summary %+v", sum)
 	}
