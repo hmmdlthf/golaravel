@@ -11,6 +11,8 @@ Every feature has a **default in code**. A tenant gets a database row only when 
 value(tenant, key) = tenant row exists ? tenant row : code default
 ```
 
+With plans (section 8) there is a layer in between: `tenant row ?? plan value ?? code default`.
+
 So adding a feature needs no migration and no seeding of every tenant. Changing a default reaches every tenant that hasn't overridden it, and resetting a tenant just deletes its row.
 
 ---
@@ -98,14 +100,15 @@ if features.Enabled(ctx, appfeatures.RecurringInvoices) { ... } // false on any 
 if features.Is(ctx, appfeatures.TaxMode, "exclusive") { ... }
 
 err = appfeatures.TaxMode.Set(ctx, "exclusive") // validated: ErrInvalidValue if not allowed
-err = appfeatures.TaxMode.Reset(ctx)            // back to the default
+err = appfeatures.TaxMode.Reset(ctx)            // back to the plan's value or the default
 over, err := appfeatures.TaxMode.Overridden(ctx)
+src, err := appfeatures.TaxMode.Source(ctx)     // features.FromTenant, FromPlan or FromDefault
 ```
 
 For settings pages, forms and tools there are untyped versions keyed by name:
 
 ```go
-all, err := mgr.All(ctx)        // []Resolved: Meta + Value + Overridden, one query
+all, err := mgr.All(ctx)        // []Resolved: Meta + Value + Overridden + Source + Plan + Inherited(From), one query
 pub, err := mgr.Public(ctx)     // map[key]value of Public features only
 v, err := mgr.Get(ctx, "tax.mode")
 err = mgr.Set(ctx, "branches.max", "7") // strings are parsed: "true", "7", `{"color":"red"}`
@@ -252,3 +255,52 @@ For tests that set values, use an in-memory manager:
 mgr := features.NewInMemory(features.Options{})
 mgr.Register(appfeatures.TaxMode)
 ```
+
+---
+
+## 8. Plans
+
+A plan (or edition) sets values for every tenant on it: everyone on *Pro* gets 10 branches and recurring invoices. A value then resolves as
+
+```
+tenant override ?? plan value ?? code default
+```
+
+so a super admin can still give one tenant more than its plan, and `Reset` puts the tenant back on its plan's value.
+
+Plans defined in code:
+
+```go
+var (
+	Starter = features.NewPlan("starter", "Starter", features.Val(appfeatures.MaxBranches, 2))
+	Pro     = features.NewPlan("pro", "Pro",
+		features.Val(appfeatures.MaxBranches, 10),
+		features.Val(appfeatures.RecurringInvoices, true))
+)
+
+plans := features.NewPlans(func(ctx context.Context, tenant string) (string, error) {
+	return tenants.PlanOf(ctx, tenant) // your tenants table: "pro", or "" for none
+}, Starter, Pro)
+
+mgr, _ := features.New(features.Options{DB: db, Plans: plans})
+mgr.Register(appfeatures.All...)
+if err := plans.Check(mgr); err != nil { // a typo or invalid value in a plan fails at startup
+	log.Fatal(err)
+}
+```
+
+Plans kept in a database (a billing module where the super admin edits plans) implement `features.Plans`, or use `features.PlansFunc`:
+
+```go
+features.PlansFunc(func(ctx context.Context, tenant string) (string, map[string]any, error) {
+	sub := billing.ActiveSubscription(ctx, tenant)
+	return sub.PlanKey, sub.Plan.Features, nil
+})
+```
+
+Validate an edited plan with `mgr.CheckPlanValues(values)` before saving it.
+
+- **Lookups:** the plan is looked up once per request memo (`features.WithMemo`, installed by the middleware). It is not kept in the shared cache, so a plan change shows on the next request.
+- **Fails closed:** if the lookup fails, reads return the error, and `Enabled` and `Is` return `false`.
+- **Invalid values:** a plan value that is invalid, or for a feature that isn't registered, is ignored with a warning.
+- **Settings pages:** `mgr.Plan(ctx)` returns the tenant's plan key. `Resolved.Source`, `Plan`, `Inherited` and `InheritedFrom` say where a value comes from and what `Reset` would give.

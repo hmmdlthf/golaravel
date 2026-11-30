@@ -243,6 +243,17 @@ func (f *Feature[T]) Overridden(ctx context.Context) (bool, error) {
 	return ok, err
 }
 
+// Source says where the active tenant's value comes from: its own
+// override, its plan, or the default.
+func (f *Feature[T]) Source(ctx context.Context) (Source, error) {
+	m, err := f.manager()
+	if err != nil {
+		return FromDefault, err
+	}
+	_, src, err := m.resolveSource(ctx, f)
+	return src, err
+}
+
 // Set stores v as the active tenant's value.
 func (f *Feature[T]) Set(ctx context.Context, v T) error {
 	m, err := f.manager()
@@ -259,7 +270,8 @@ func (f *Feature[T]) Set(ctx context.Context, v T) error {
 	return m.write(ctx, f, raw)
 }
 
-// Reset removes the active tenant's value, so it gets the default again.
+// Reset removes the active tenant's value, so it gets its plan's value or
+// the default again.
 func (f *Feature[T]) Reset(ctx context.Context) error {
 	m, err := f.manager()
 	if err != nil {
