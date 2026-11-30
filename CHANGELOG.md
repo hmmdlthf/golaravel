@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.26.1] - 2026-11-30
+
+### Changed
+- **The native migration runner now runs on Atlas's own `migrate.Executor`** (`ariga.io/atlas/sql/migrate`), not GoLaravel's port of it. Atlas's tested code now does all of this:
+  - decides what is pending: baseline, out-of-order files and missing files;
+  - executes each file statement by statement and writes its revision;
+  - writes the baseline revision;
+  - checks that the database is clean before a first run;
+  - splits statements (with its PostgreSQL and SQLite drivers' lexers);
+  - takes the advisory lock (with its PostgreSQL driver);
+  - verifies `atlas.sum` (`migrate.Validate`).
+
+  GoLaravel keeps only what lives in the atlas CLI, not in the library: the revision table store (Atlas's layout), one transaction per file, and loading from an `fs.FS`. The public API and the CLI are unchanged.
+- **A partially applied `-- atlas:txmode none` file is now resumed** from the statement after the last one applied, as the atlas CLI does, instead of refusing to run. `ErrPartialRevision` now means it can't be resumed: its file is gone, or statements that already ran were changed.
+
 ## [v1.26.0] - 2026-11-30
 
 ### Added
