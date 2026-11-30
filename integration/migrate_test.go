@@ -156,7 +156,7 @@ func TestMigratePostgresFailingFileCommitsNothing(t *testing.T) {
 	ctx := context.Background()
 	db, _ := pgDatabase(t)
 	fsys := fixture(t, map[string]string{
-		"20260101000400_bad.sql": "CREATE TABLE shop.half (id int);\nINSERT INTO shop.products (name) VALUES ('x');\nSELECT 1/0;\n",
+		"20260101000400_bad.sql":  "CREATE TABLE shop.half (id int);\nINSERT INTO shop.products (name) VALUES ('x');\nSELECT 1/0;\n",
 		"20260101000500_next.sql": "CREATE TABLE shop.next (id int);\n",
 	})
 	res, err := database.Migrate(ctx, db, fsys)
@@ -197,7 +197,7 @@ func TestMigratePostgresConcurrentRunners(t *testing.T) {
 	_, dsn := pgDatabase(t)
 	fsys := fixture(t, map[string]string{
 		// Slow, and not idempotent: a second run would fail or double-insert.
-		"20260101000050_runs.sql": "CREATE TABLE runs (n int);\nSELECT pg_sleep(0.3);\n",
+		"20260101000050_runs.sql":  "CREATE TABLE runs (n int);\nSELECT pg_sleep(0.3);\n",
 		"20260101000400_count.sql": "INSERT INTO runs VALUES (1);\nSELECT pg_sleep(0.2);\n",
 	})
 	const n = 6
