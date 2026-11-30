@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -106,7 +107,11 @@ func TestTaxes(t *testing.T) {
 }
 
 func TestRender(t *testing.T) {
-	m, iss := newManager(t, invoice.Options{PDF: invoice.ChromePDF("")})
+	var chromeArgs []string
+	if os.Getenv("CI") != "" {
+		chromeArgs = append(chromeArgs, "--no-sandbox") // GitHub's Ubuntu runners have no usable sandbox
+	}
+	m, iss := newManager(t, invoice.Options{PDF: invoice.ChromePDF("", chromeArgs...)})
 	ctx := context.Background()
 	inv, _ := m.CreateDraft(ctx, invoice.Invoice{IssuerID: iss.ID, Currency: "USD", ReverseCharge: true, Notes: "Thanks!",
 		Customer: invoice.Party{Name: "Globex", TaxID: "DE1"},

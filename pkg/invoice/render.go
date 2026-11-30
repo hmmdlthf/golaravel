@@ -74,10 +74,16 @@ func (m *Manager) PDF(ctx context.Context, id string, w io.Writer) error {
 
 // ChromePDF prints with headless Chrome or Chromium. path is the browser
 // binary; empty looks for chromium, chromium-browser, google-chrome and
-// google-chrome-stable on PATH.
-func ChromePDF(path string) PDFRenderer { return chromePDF{path: path} }
+// google-chrome-stable on PATH. args are extra command-line flags, such as
+// "--no-sandbox" where the browser's sandbox can't start (some containers
+// and CI runners): it only renders the app's own invoice HTML, but leave
+// the sandbox on wherever it works.
+func ChromePDF(path string, args ...string) PDFRenderer { return chromePDF{path: path, args: args} }
 
-type chromePDF struct{ path string }
+type chromePDF struct {
+	path string
+	args []string
+}
 
 func (c chromePDF) PDF(ctx context.Context, html []byte, w io.Writer) error {
 	bin := c.path
@@ -101,9 +107,10 @@ func (c chromePDF) PDF(ctx context.Context, html []byte, w io.Writer) error {
 	if err := os.WriteFile(in, html, 0o600); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, bin, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
-		"--disable-extensions", "--disable-background-networking", "--user-data-dir="+filepath.Join(dir, "profile"),
-		"--print-to-pdf="+out, "file://"+in)
+	args := append([]string{"--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+		"--disable-extensions", "--disable-background-networking", "--user-data-dir=" + filepath.Join(dir, "profile"),
+		"--print-to-pdf=" + out}, c.args...)
+	cmd := exec.CommandContext(ctx, bin, append(args, "file://"+in)...)
 	if msg, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("invoice: chrome: %v: %s", err, bytes.TrimSpace(msg))
 	}

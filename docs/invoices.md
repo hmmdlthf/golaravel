@@ -138,7 +138,7 @@ m.PDF(ctx, inv.ID, w)  // the same, printed by Options.PDF
 
 Use your own layout, for a partner's branding for example, with `Options.Renderer: invoice.TemplRenderer(MyInvoice)` or any `invoice.Renderer`.
 
-`invoice.ChromePDF(path)` prints with headless Chrome or Chromium. To use another engine (wkhtmltopdf, a PDF service), implement `invoice.PDFRenderer`.
+`invoice.ChromePDF(path, args...)` prints with headless Chrome or Chromium. In containers or CI runners where Chrome's sandbox can't start ("No usable sandbox"), pass `"--no-sandbox"` as an extra argument, and only there. To use another engine (wkhtmltopdf, a PDF service), implement `invoice.PDFRenderer`.
 
 ## 9. Tenants
 
