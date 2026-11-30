@@ -108,7 +108,7 @@ src, err := appfeatures.TaxMode.Source(ctx)     // features.FromTenant, FromPlan
 For settings pages, forms and tools there are untyped versions keyed by name:
 
 ```go
-all, err := mgr.All(ctx)        // []Resolved: Meta + Value + Overridden + Source + Plan + Inherited, one query
+all, err := mgr.All(ctx)        // []Resolved: Meta + Value + Overridden + Source + Plan + Inherited(From), one query
 pub, err := mgr.Public(ctx)     // map[key]value of Public features only
 v, err := mgr.Get(ctx, "tax.mode")
 err = mgr.Set(ctx, "branches.max", "7") // strings are parsed: "true", "7", `{"color":"red"}`
@@ -303,4 +303,4 @@ Validate an edited plan with `mgr.CheckPlanValues(values)` before saving it.
 - **Lookups:** the plan is looked up once per request memo (`features.WithMemo`, installed by the middleware). It is not kept in the shared cache, so a plan change shows on the next request.
 - **Fails closed:** if the lookup fails, reads return the error, and `Enabled` and `Is` return `false`.
 - **Invalid values:** a plan value that is invalid, or for a feature that isn't registered, is ignored with a warning.
-- **Settings pages:** `mgr.Plan(ctx)` returns the tenant's plan key. `Resolved.Source`, `Plan` and `Inherited` say where a value comes from and what `Reset` would give.
+- **Settings pages:** `mgr.Plan(ctx)` returns the tenant's plan key. `Resolved.Source`, `Plan`, `Inherited` and `InheritedFrom` say where a value comes from and what `Reset` would give.

@@ -72,11 +72,11 @@ func TestPlanLayer(t *testing.T) {
 	for _, r := range all {
 		switch r.Key {
 		case "branches.max":
-			if r.Source != features.FromPlan || r.Plan != "pro" || r.Inherited != 10 || r.Overridden {
+			if r.Source != features.FromPlan || r.Plan != "pro" || r.Inherited != 10 || r.InheritedFrom != features.FromPlan || r.Overridden {
 				t.Fatalf("resolved: %+v", r)
 			}
 		case "invoice.footer":
-			if r.Source != features.FromDefault {
+			if r.Source != features.FromDefault || r.InheritedFrom != features.FromDefault {
 				t.Fatalf("resolved: %+v", r)
 			}
 		}

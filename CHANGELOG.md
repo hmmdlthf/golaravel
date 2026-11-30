@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Plans for features** (`pkg/features`). With `features.Options{Plans: ...}` a value resolves as *tenant override ?? plan value ?? default*, so a plan sets features for every tenant on it and `Reset` puts a tenant back on its plan. See *Plans* in `docs/tenant-features-and-settings.md`.
   - Plans in code: `features.NewPlan`, `features.Val`, `features.NewPlans` (with `Check` for startup validation). Plans from a database: implement `features.Plans` or use `features.PlansFunc`, and validate edits with `Manager.CheckPlanValues`.
-  - `Resolved` gains `Source` (`tenant`, `plan`, `default`), `Plan` and `Inherited` (what `Reset` would give); `Feature.Source` and `Manager.Plan` are new. `features:list --tenant` shows where each value comes from.
+  - `Resolved` gains `Source` (`tenant`, `plan`, `default`), `Plan`, and `Inherited` / `InheritedFrom` (what `Reset` would give, and from where); `Feature.Source` and `Manager.Plan` are new. `features:list --tenant` shows where each value comes from.
   - The plan is looked up once per request memo, and a failed lookup fails closed.
 - **Double-entry ledger** `pkg/ledger`. See `docs/ledger.md`.
   - Accounts by code (`EnsureAccount`), and transactions that must balance per currency.

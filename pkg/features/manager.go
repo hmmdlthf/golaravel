@@ -180,8 +180,9 @@ type Resolved struct {
 	// Plan is the tenant's plan key, if any.
 	Plan string `json:"plan,omitempty"`
 	// Inherited is the value without the tenant's own: what Reset would
-	// give (the plan's value, or the default).
-	Inherited any `json:"inherited"`
+	// give (the plan's value, or the default), and InheritedFrom says which.
+	Inherited     any    `json:"inherited"`
+	InheritedFrom Source `json:"inherited_from"`
 }
 
 // All returns every registered feature with the active tenant's value, in
@@ -200,8 +201,9 @@ func (m *Manager) All(ctx context.Context) ([]Resolved, error) {
 	for _, meta := range metas {
 		d := m.lookup(meta.Key)
 		v, src := m.pick(ctx, d, vals, pl)
-		inh, _ := m.inherited(ctx, d, pl)
-		out = append(out, Resolved{Meta: meta, Value: v, Overridden: src == FromTenant, Source: src, Plan: pl.plan, Inherited: inh})
+		inh, inhSrc := m.inherited(ctx, d, pl)
+		out = append(out, Resolved{Meta: meta, Value: v, Overridden: src == FromTenant, Source: src, Plan: pl.plan,
+			Inherited: inh, InheritedFrom: inhSrc})
 	}
 	return out, nil
 }
