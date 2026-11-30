@@ -3,21 +3,24 @@ package database
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"hash/fnv"
-	"math/rand/v2"
 	"strings"
 	"time"
+
+	"ariga.io/atlas/sql/migrate"
+	"ariga.io/atlas/sql/postgres"
+	"ariga.io/atlas/sql/schema"
+	"ariga.io/atlas/sql/sqlite"
 )
 
 // runner holds one dedicated connection for a migrate run: the advisory
 // lock, the revision table and every file's transaction use it.
 type runner struct {
-	db      *sql.DB
 	conn    *sql.Conn
 	dialect Dialect
 	opts    MigrateOptions
-	locked  bool
 }
 
 func newRunner(ctx context.Context, db *sql.DB, opts []MigrateOptions) (*runner, error) {
@@ -45,7 +48,7 @@ func newRunner(ctx context.Context, db *sql.DB, opts []MigrateOptions) (*runner,
 	if err != nil {
 		return nil, fmt.Errorf("migrate: connect: %w", err)
 	}
-	return &runner{db: db, conn: conn, dialect: d, opts: o}, nil
+	return &runner{conn: conn, dialect: d, opts: o}, nil
 }
 
 // DetectDialect guesses the Dialect of db from its driver's type
@@ -71,6 +74,61 @@ func (r *runner) logf(format string, args ...any) {
 	}
 }
 
+// openDriver opens Atlas's driver on a connection or a transaction.
+func (r *runner) openDriver(eq schema.ExecQuerier) (migrate.Driver, error) {
+	var (
+		drv migrate.Driver
+		err error
+	)
+	if r.dialect == SQLite {
+		drv, err = sqlite.Open(eq)
+	} else {
+		drv, err = postgres.Open(eq)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("migrate: open atlas driver: %w", err)
+	}
+	return drv, nil
+}
+
+// executor builds Atlas's Executor on eq (the run's connection, or a
+// file's transaction), with GoLaravel's revision table on the same eq.
+func (r *runner) executor(eq schema.ExecQuerier, dir *migrationDir, opts ...migrate.ExecutorOption) (*migrate.Executor, error) {
+	drv, err := r.openDriver(eq)
+	if err != nil {
+		return nil, err
+	}
+	opts = append(opts, migrate.WithOperatorVersion(MigrateOperator))
+	return migrate.NewExecutor(drv, dir.dir, r.revisions(eq), opts...)
+}
+
+// lock takes the atlas CLI's migrate lock through Atlas's PostgreSQL
+// driver: pg_try_advisory_lock(fnv32("atlas_migrate_execute")), polled
+// until LockTimeout. SQLite runs take no lock (Atlas's SQLite lock is a
+// machine-wide temp file); run one SQLite migrator at a time.
+func (r *runner) lock(ctx context.Context) (func(), error) {
+	if r.dialect != Postgres {
+		return func() {}, nil
+	}
+	drv, err := r.openDriver(r.conn)
+	if err != nil {
+		return nil, err
+	}
+	locker, ok := drv.(schema.Locker)
+	if !ok {
+		return func() {}, nil
+	}
+	r.logf("taking the migration lock")
+	unlock, err := locker.Lock(ctx, migrateLockName, r.opts.LockTimeout)
+	if errors.Is(err, schema.ErrLocked) {
+		return nil, ErrMigrateLocked
+	}
+	if err != nil {
+		return nil, fmt.Errorf("migrate: lock: %w", err)
+	}
+	return func() { _ = unlock() }, nil
+}
+
 // table is the quoted, qualified revision table.
 func (r *runner) table() string {
 	if r.dialect == Postgres {
@@ -80,59 +138,6 @@ func (r *runner) table() string {
 }
 
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
-
-func lockKey() int64 {
-	h := fnv.New32()
-	h.Write([]byte(migrateLockName))
-	return int64(h.Sum32())
-}
-
-// lock takes Atlas's migrate advisory lock on PostgreSQL, polling with
-// pg_try_advisory_lock like Atlas does (a blocking wait could deadlock
-// against a CREATE INDEX CONCURRENTLY run by the holder).
-func (r *runner) lock(ctx context.Context) error {
-	if r.dialect != Postgres {
-		return nil
-	}
-	deadline := time.Now().Add(r.opts.LockTimeout)
-	wait := 25 * time.Millisecond
-	logged := false
-	for {
-		var ok bool
-		if err := r.conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", lockKey()).Scan(&ok); err != nil {
-			return fmt.Errorf("migrate: lock: %w", err)
-		}
-		if ok {
-			r.locked = true
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return ErrMigrateLocked
-		}
-		if !logged {
-			r.logf("waiting for another migration to finish")
-			logged = true
-		}
-		d := wait + rand.N(wait)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(d):
-		}
-		wait = min(wait*2, time.Second)
-	}
-}
-
-func (r *runner) unlock() {
-	if !r.locked {
-		return
-	}
-	// A fresh context: release even when the run's context was canceled.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_, _ = r.conn.ExecContext(ctx, "SELECT pg_advisory_unlock($1)", lockKey())
-	r.locked = false
-}
 
 func (r *runner) tableExists(ctx context.Context) (bool, error) {
 	var n int
@@ -151,7 +156,8 @@ func (r *runner) tableExists(ctx context.Context) (bool, error) {
 	return n > 0, nil
 }
 
-// ensureTable creates the revision table with Atlas's exact layout.
+// ensureTable creates the revision table with the layout the atlas CLI
+// creates (checked against `atlas migrate apply` on PostgreSQL and SQLite).
 func (r *runner) ensureTable(ctx context.Context) error {
 	if ok, err := r.tableExists(ctx); err != nil || ok {
 		return err
@@ -187,39 +193,127 @@ func (r *runner) ensureTable(ctx context.Context) error {
 	return nil
 }
 
-// readRevisions returns the revision rows ordered by version, without
-// Atlas's internal rows (versions starting with a dot).
-func (r *runner) readRevisions(ctx context.Context) ([]MigrationRevision, error) {
+// readRevisions returns the history, or nothing when there is no table.
+func (r *runner) readRevisions(ctx context.Context) ([]*migrate.Revision, error) {
 	if ok, err := r.tableExists(ctx); err != nil || !ok {
 		return nil, err
 	}
-	rows, err := r.conn.QueryContext(ctx, `SELECT version, description, type, applied, total, executed_at,
-	execution_time, error, error_stmt, hash, operator_version FROM `+r.table()+` ORDER BY version`)
+	return r.revisions(r.conn).ReadRevisions(ctx)
+}
+
+func (r *runner) revisions(eq schema.ExecQuerier) *revisionStore {
+	return &revisionStore{eq: eq, r: r}
+}
+
+// revisionStore is a migrate.RevisionReadWriter on Atlas's revision table.
+// (The atlas CLI's own implementation is internal to the CLI.)
+type revisionStore struct {
+	eq schema.ExecQuerier
+	r  *runner
+}
+
+var _ migrate.RevisionReadWriter = (*revisionStore)(nil)
+
+func (s *revisionStore) Ident() *migrate.TableIdent {
+	if s.r.dialect == Postgres {
+		return &migrate.TableIdent{Name: RevisionTable, Schema: s.r.opts.RevisionSchema}
+	}
+	return &migrate.TableIdent{Name: RevisionTable}
+}
+
+const revisionColumns = `version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version`
+
+// ReadRevisions returns the revisions ordered by version, without Atlas's
+// internal rows (versions starting with a dot).
+func (s *revisionStore) ReadRevisions(ctx context.Context) ([]*migrate.Revision, error) {
+	rows, err := s.eq.QueryContext(ctx, `SELECT `+revisionColumns+` FROM `+s.r.table()+` ORDER BY version`)
 	if err != nil {
 		return nil, fmt.Errorf("migrate: read revisions: %w", err)
 	}
 	defer rows.Close()
-	var out []MigrationRevision
+	var out []*migrate.Revision
 	for rows.Next() {
-		var (
-			rev            MigrationRevision
-			execNs         int64
-			errMsg, errStm sql.NullString
-			at             any
-		)
-		if err := rows.Scan(&rev.Version, &rev.Description, &rev.Type, &rev.Applied, &rev.Total, &at,
-			&execNs, &errMsg, &errStm, &rev.Hash, &rev.OperatorVersion); err != nil {
-			return nil, fmt.Errorf("migrate: read revisions: %w", err)
+		rev, err := scanRevision(rows)
+		if err != nil {
+			return nil, err
 		}
-		if strings.HasPrefix(rev.Version, ".") {
-			continue
+		if !strings.HasPrefix(rev.Version, ".") {
+			out = append(out, rev)
 		}
-		rev.ExecutedAt = parseTime(at)
-		rev.ExecutionTime = time.Duration(execNs)
-		rev.Error, rev.ErrorStmt = errMsg.String, errStm.String
-		out = append(out, rev)
 	}
 	return out, rows.Err()
+}
+
+func (s *revisionStore) ReadRevision(ctx context.Context, version string) (*migrate.Revision, error) {
+	rows, err := s.eq.QueryContext(ctx, s.r.dialect.Rebind(`SELECT `+revisionColumns+` FROM `+s.r.table()+` WHERE version = ?`), version)
+	if err != nil {
+		return nil, fmt.Errorf("migrate: read revision: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return nil, migrate.ErrRevisionNotExist
+	}
+	return scanRevision(rows)
+}
+
+func (s *revisionStore) WriteRevision(ctx context.Context, rev *migrate.Revision) error {
+	hashes, err := json.Marshal(rev.PartialHashes) // nil -> null, as Atlas stores it
+	if err != nil {
+		return err
+	}
+	ph := "?"
+	if s.r.dialect == Postgres {
+		ph = "CAST(? AS jsonb)"
+	}
+	q := s.r.dialect.Rebind(`INSERT INTO ` + s.r.table() + ` (` + revisionColumns + `)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ` + ph + `, ?)
+ON CONFLICT (version) DO UPDATE SET description = excluded.description, type = excluded.type,
+	applied = excluded.applied, total = excluded.total, executed_at = excluded.executed_at,
+	execution_time = excluded.execution_time, error = excluded.error, error_stmt = excluded.error_stmt,
+	hash = excluded.hash, partial_hashes = excluded.partial_hashes, operator_version = excluded.operator_version`)
+	_, err = s.eq.ExecContext(ctx, q, rev.Version, rev.Description, int64(rev.Type), rev.Applied, rev.Total,
+		rev.ExecutedAt, int64(rev.ExecutionTime), rev.Error, rev.ErrorStmt, rev.Hash, string(hashes), rev.OperatorVersion)
+	return err
+}
+
+func (s *revisionStore) DeleteRevision(ctx context.Context, version string) error {
+	_, err := s.eq.ExecContext(ctx, s.r.dialect.Rebind(`DELETE FROM `+s.r.table()+` WHERE version = ?`), version)
+	return err
+}
+
+func scanRevision(rows *sql.Rows) (*migrate.Revision, error) {
+	var (
+		rev            migrate.Revision
+		typ, execNs    int64
+		errMsg, errStm sql.NullString
+		hashes         sql.NullString
+		at             any
+	)
+	if err := rows.Scan(&rev.Version, &rev.Description, &typ, &rev.Applied, &rev.Total, &at,
+		&execNs, &errMsg, &errStm, &rev.Hash, &hashes, &rev.OperatorVersion); err != nil {
+		return nil, fmt.Errorf("migrate: read revisions: %w", err)
+	}
+	rev.Type = migrate.RevisionType(typ)
+	rev.ExecutedAt = parseTime(at)
+	rev.ExecutionTime = time.Duration(execNs)
+	rev.Error, rev.ErrorStmt = errMsg.String, errStm.String
+	if hashes.Valid && hashes.String != "" {
+		if err := json.Unmarshal([]byte(hashes.String), &rev.PartialHashes); err != nil {
+			return nil, fmt.Errorf("migrate: revision %s: partial_hashes: %w", rev.Version, err)
+		}
+	}
+	return &rev, nil
+}
+
+func toMigrationRevision(r *migrate.Revision) MigrationRevision {
+	return MigrationRevision{
+		Version: r.Version, Description: r.Description, Type: int(r.Type),
+		Applied: r.Applied, Total: r.Total, ExecutedAt: r.ExecutedAt, ExecutionTime: r.ExecutionTime,
+		Error: r.Error, ErrorStmt: r.ErrorStmt, Hash: r.Hash, OperatorVersion: r.OperatorVersion,
+	}
 }
 
 // parseTime accepts a time.Time (postgres, sqlite with a datetime column
@@ -238,90 +332,4 @@ func parseTime(v any) time.Time {
 		}
 	}
 	return time.Time{}
-}
-
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
-func (r *runner) insertRevision(ctx context.Context, ex execer, rev MigrationRevision) error {
-	q := r.dialect.Rebind(`INSERT INTO ` + r.table() + ` (version, description, type, applied, total, executed_at,
-	execution_time, error, error_stmt, hash, partial_hashes, operator_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'null', ?)`)
-	_, err := ex.ExecContext(ctx, q, rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
-		rev.ExecutedAt, int64(rev.ExecutionTime), rev.Error, rev.ErrorStmt, rev.Hash, rev.OperatorVersion)
-	if err != nil {
-		return fmt.Errorf("migrate: record revision %s: %w", rev.Version, err)
-	}
-	return nil
-}
-
-// apply runs one file. With txmode file (the default) its statements and
-// its revision row commit together or not at all.
-func (r *runner) apply(ctx context.Context, f MigrationFile) (time.Duration, error) {
-	start := time.Now()
-	rev := MigrationRevision{
-		Version: f.Version, Description: f.Description, Type: RevisionExecute,
-		Total: len(f.Stmts), ExecutedAt: start, Hash: f.Hash, OperatorVersion: MigrateOperator,
-	}
-	if f.TxMode == "none" {
-		for i, s := range f.Stmts {
-			if _, err := r.conn.ExecContext(ctx, s); err != nil {
-				rev.Applied, rev.Error, rev.ErrorStmt = i, err.Error(), s
-				rev.ExecutionTime = time.Since(start)
-				_ = r.insertRevision(context.WithoutCancel(ctx), r.conn, rev)
-				return 0, &MigrationError{File: f.Name, Version: f.Version, Index: i + 1, Statement: s, Err: err}
-			}
-		}
-		rev.Applied = len(f.Stmts)
-		rev.ExecutionTime = time.Since(start)
-		return rev.ExecutionTime, r.insertRevision(ctx, r.conn, rev)
-	}
-
-	tx, err := r.conn.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("migrate: %s: begin: %w", f.Name, err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	for i, s := range f.Stmts {
-		if _, err := tx.ExecContext(ctx, s); err != nil {
-			return 0, &MigrationError{File: f.Name, Version: f.Version, Index: i + 1, Statement: s, Err: err}
-		}
-	}
-	rev.Applied = len(f.Stmts)
-	rev.ExecutionTime = time.Since(start)
-	if err := r.insertRevision(ctx, tx, rev); err != nil {
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("migrate: %s: commit: %w", f.Name, err)
-	}
-	return rev.ExecutionTime, nil
-}
-
-// dirtyObject names a user table, view or schema when the database is not
-// empty, like Atlas's clean check before a first run without baseline.
-func (r *runner) dirtyObject(ctx context.Context) (string, error) {
-	var name string
-	var err error
-	if r.dialect == Postgres {
-		err = r.conn.QueryRowContext(ctx, `
-SELECT kind || ' ' || name FROM (
-	SELECT 'schema' AS kind, nspname AS name FROM pg_catalog.pg_namespace
-	WHERE nspname NOT IN ('public', 'information_schema', $1) AND nspname NOT LIKE 'pg\_%'
-	UNION ALL
-	SELECT 'table', n.nspname || '.' || c.relname FROM pg_catalog.pg_class c
-	JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-	WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-) o ORDER BY name LIMIT 1`, r.opts.RevisionSchema).Scan(&name)
-	} else {
-		err = r.conn.QueryRowContext(ctx, `SELECT type || ' ' || name FROM sqlite_master
-WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite\_%' ESCAPE '\' AND name <> ? ORDER BY name LIMIT 1`, RevisionTable).Scan(&name)
-	}
-	if err == sql.ErrNoRows {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("migrate: check database is empty: %w", err)
-	}
-	return name, nil
 }

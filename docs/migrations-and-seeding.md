@@ -54,7 +54,7 @@ This inspects the Ent schema, runs the diff calculation against the dev database
 
 ### B. Applying Migrations (`artisan migrate`)
 
-`artisan migrate` applies pending files with GoLaravel's **native runner**, so servers don't need the `atlas` binary. Atlas is still used to write migrations (`migrate:diff`, `make:migration`, `atlas migrate hash`).
+`artisan migrate` applies pending files with GoLaravel's **native runner**, so servers don't need the `atlas` binary. The runner is built on Atlas's own Go library: its `migrate.Executor` decides what's pending and executes files, and its drivers split statements, check the database is clean and take the lock. GoLaravel adds the revision-table store, one transaction per file, and loading from an `fs.FS`. Atlas is still used to write migrations (`migrate:diff`, `make:migration`, `atlas migrate hash`).
 
 ```bash
 # Uses DATABASE_URL / DB_URL from the environment, or sqlite://database.sqlite
@@ -71,7 +71,7 @@ What the runner guarantees:
 
 - **Integrity.** The directory is checked against `atlas.sum` exactly as Atlas does. If a file was edited, added without re-hashing or removed, the run is refused and the file is named.
 - **Atlas's revision table.** History lives where `atlas migrate apply` keeps it, so the two tools agree in both directions (see *Revision table* below).
-- **One transaction per file.** A file's statements and its revision row commit together. If a statement fails, the run stops with the file, the statement number and the statement text, and nothing from that file is committed. A file that starts with `-- atlas:txmode none` (for example, for `CREATE INDEX CONCURRENTLY`) runs outside a transaction.
+- **One transaction per file.** A file's statements and its revision row commit together. If a statement fails, the run stops with the file, the statement number and the statement text, and nothing from that file is committed. A file that starts with `-- atlas:txmode none` (for example, for `CREATE INDEX CONCURRENTLY`) runs outside a transaction. If such a file fails partway, the next run resumes after the last applied statement, as Atlas does.
 - **Lock.** On PostgreSQL the whole run holds Atlas's own advisory lock (`pg_try_advisory_lock(2686470616)`). Two app instances starting together, or the runner and the atlas CLI, never migrate at the same time. The second one waits (`LockTimeout`, 10 minutes by default) and then finds nothing to do.
 - **No re-runs.** A recorded version never runs again. A file that is older than the latest applied version and was never applied (an *out-of-order* file) is refused, as Atlas does by default.
 - **First run on a non-empty database.** The run is refused when the database already has tables but no history. Run `migrate:baseline` first, or pass `--allow-dirty`.

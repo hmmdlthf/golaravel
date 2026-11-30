@@ -236,10 +236,36 @@ func TestMigrateEmptyDirectory(t *testing.T) {
 	}
 }
 
-func TestComputeStateAtlasRows(t *testing.T) {
-	files := []MigrationFile{{Version: "1"}, {Version: "2"}, {Version: "3"}}
-	st := computeState(files, []MigrationRevision{{Version: "2", Type: RevisionExecute, Applied: 2, Total: 3}})
-	if st.Partial == nil || len(st.Pending) != 1 {
-		t.Fatalf("%+v", st)
+func TestMigrateTxModeNoneResumesSQLite(t *testing.T) {
+	ctx := context.Background()
+	db := sqliteDB(t)
+	files := map[string]string{
+		"20260101000001_a.sql": "-- atlas:txmode none\nCREATE TABLE a (id int);\nINSERT INTO nope VALUES (1);\nCREATE TABLE c (id int);",
+	}
+	if _, err := Migrate(ctx, db, migDir(t, files)); err == nil {
+		t.Fatal("expected failure")
+	}
+	// Outside a transaction the first statement stays, and the revision
+	// records how far it got.
+	st, err := MigrationStatus(ctx, db, migDir(t, files))
+	if err != nil || st.Partial == nil || st.Partial.Applied != 1 || st.Partial.Total != 3 || len(st.Pending) != 1 {
+		t.Fatalf("status = %+v %v", st, err)
+	}
+	// Fixing the failed statement resumes after the applied one.
+	files["20260101000001_a.sql"] = "-- atlas:txmode none\nCREATE TABLE a (id int);\nCREATE TABLE b (id int);\nCREATE TABLE c (id int);"
+	res, err := Migrate(ctx, db, migDir(t, files))
+	if err != nil || len(res.Applied) != 1 {
+		t.Fatalf("resume: %+v %v", res, err)
+	}
+	if n := count(t, db, "SELECT count(*) FROM sqlite_master WHERE name IN ('a', 'b', 'c')"); n != 3 {
+		t.Fatalf("tables = %d", n)
+	}
+	// Changing a statement that already ran is refused.
+	db2 := sqliteDB(t)
+	files["20260101000001_a.sql"] = "-- atlas:txmode none\nCREATE TABLE a (id int);\nINSERT INTO nope VALUES (1);"
+	_, _ = Migrate(ctx, db2, migDir(t, files))
+	files["20260101000001_a.sql"] = "-- atlas:txmode none\nCREATE TABLE a2 (id int);\nSELECT 1;"
+	if _, err := Migrate(ctx, db2, migDir(t, files)); !errors.Is(err, ErrPartialRevision) {
+		t.Fatalf("changed history err = %v", err)
 	}
 }

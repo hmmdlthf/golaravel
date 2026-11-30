@@ -14,17 +14,24 @@ import (
 	"time"
 
 	"ariga.io/atlas/sql/migrate"
+	"ariga.io/atlas/sql/postgres"
+	"ariga.io/atlas/sql/sqlite"
 )
 
 // This file is GoLaravel's native migration runner. It applies the versioned
 // SQL files of an Atlas migration directory (YYYYMMDDHHMMSS_name.sql plus
-// atlas.sum) without the atlas CLI, and keeps its history in Atlas's own
-// revision table, so `atlas migrate apply` and Migrate agree on what is
-// applied in both directions.
+// atlas.sum) without the atlas CLI.
 //
-// Supported: PostgreSQL (each file in its own transaction, advisory lock for
-// the whole run) and SQLite (each file in its own transaction, no lock:
-// run one migrator at a time). MySQL is not supported natively.
+// The work is done by Atlas's own Go library (ariga.io/atlas/sql/migrate):
+// its Executor decides what is pending (baseline, out-of-order files,
+// resuming a partially applied file), executes files statement by
+// statement and writes the baseline; its drivers split statements, check
+// the database is clean and take the PostgreSQL advisory lock. GoLaravel
+// adds what lives in the atlas CLI rather than the library: the revision
+// table (Atlas's exact layout, see migrate_db.go), one transaction per
+// file, and loading the directory from an fs.FS.
+//
+// Supported: PostgreSQL and SQLite. MySQL is not supported natively.
 
 // RevisionTable is the name of the table Atlas, and so Migrate, records
 // applied versions in. On PostgreSQL it lives in its own schema, by default
@@ -41,14 +48,13 @@ var MigrateOperator = "GoLaravel migrate"
 
 // Revision types, as Atlas stores them in the type column.
 const (
-	RevisionBaseline = 1 // marked applied by a baseline, never executed
-	RevisionExecute  = 2 // executed
-	RevisionResolved = 4 // marked resolved by `atlas migrate set`
+	RevisionBaseline = int(migrate.RevisionTypeBaseline) // 1: marked applied by a baseline, never executed
+	RevisionExecute  = int(migrate.RevisionTypeExecute)  // 2: executed
+	RevisionResolved = int(migrate.RevisionTypeResolved) // 4: marked resolved by `atlas migrate set`
 )
 
-// migrateLockName is the advisory lock Atlas takes around `migrate apply`;
+// migrateLockName is the lock the atlas CLI takes around `migrate apply`;
 // sharing it means the atlas CLI and Migrate never run at the same time.
-// Postgres key: fnv32("atlas_migrate_execute") = 2686470616.
 const migrateLockName = "atlas_migrate_execute"
 
 var (
@@ -61,9 +67,10 @@ var (
 	// ErrOutOfOrder reports files older than the latest applied version
 	// that were never applied (a branch merged an older migration).
 	ErrOutOfOrder = errors.New("migrate: migration files were added out of order")
-	// ErrPartialRevision reports a migration that was left half-applied
-	// (only possible with "atlas:txmode none" files).
-	ErrPartialRevision = errors.New("migrate: a migration was only partially applied")
+	// ErrPartialRevision reports a half-applied migration (only possible
+	// with "atlas:txmode none" files) that can't be resumed: its file is
+	// gone, or the statements it already ran were changed.
+	ErrPartialRevision = errors.New("migrate: a partially applied migration can't be resumed")
 	// ErrBaseline reports a baseline that can't be written: the version is
 	// not in the directory, or the database already has history.
 	ErrBaseline = errors.New("migrate: baseline")
@@ -102,6 +109,8 @@ type MigrationFile struct {
 	Hash        string // its atlas.sum hash
 	TxMode      string // "file" (default) or "none" (-- atlas:txmode none)
 	Stmts       []string
+
+	file migrate.File
 }
 
 // MigrationRevision is one row of the revision table.
@@ -140,7 +149,7 @@ type MigrationState struct {
 	Pending    []MigrationFile     // files Migrate would apply, in order
 	OutOfOrder []MigrationFile     // unapplied files older than Current (Migrate refuses these)
 	Missing    []MigrationRevision // recorded versions with no file in the directory
-	Partial    *MigrationRevision  // a half-applied revision, if any
+	Partial    *MigrationRevision  // a half-applied revision Migrate will resume, if any
 }
 
 // MigrationError reports the file and statement that failed. Nothing of
@@ -165,38 +174,74 @@ func (e *MigrationError) Unwrap() error { return e.Err }
 
 var reTxMode = regexp.MustCompile(`(?m)^--\s*atlas:txmode\s+(\w+)`)
 
+// migrationDir is a loaded, verified migration directory.
+type migrationDir struct {
+	dir   *migrate.MemDir
+	files []MigrationFile
+}
+
+func (d *migrationDir) byVersion(v string) (MigrationFile, bool) {
+	i := slices.IndexFunc(d.files, func(f MigrationFile) bool { return f.Version == v })
+	if i < 0 {
+		return MigrationFile{}, false
+	}
+	return d.files[i], true
+}
+
+// stmtScanner is the statement lexer of Atlas's driver for d.
+func stmtScanner(d Dialect) migrate.StmtScanner {
+	if d == SQLite {
+		return (*sqlite.Driver)(nil)
+	}
+	return (*postgres.Driver)(nil)
+}
+
 // LoadMigrations reads the *.sql files at the root of fsys, verifies them
-// against fsys's atlas.sum exactly as Atlas does, and splits each file into
-// statements with Atlas's PostgreSQL/SQLite lexer. Files are ordered by
-// name, which orders them by version.
+// against fsys's atlas.sum with Atlas's migrate.Validate, and splits each
+// file into statements with the lexer of Atlas's driver for dialect.
 func LoadMigrations(fsys fs.FS, dialect Dialect) ([]MigrationFile, error) {
+	d, err := loadDir(fsys, dialect)
+	if err != nil {
+		return nil, err
+	}
+	return d.files, nil
+}
+
+func loadDir(fsys fs.FS, dialect Dialect) (*migrationDir, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return nil, fmt.Errorf("migrate: read migration directory: %w", err)
 	}
-	var files []migrate.File
+	dir := &migrate.MemDir{}
 	for _, e := range entries {
-		if e.IsDir() || path.Ext(e.Name()) != ".sql" {
+		if e.IsDir() || (path.Ext(e.Name()) != ".sql" && e.Name() != migrate.HashFileName) {
 			continue
 		}
 		b, err := fs.ReadFile(fsys, e.Name())
 		if err != nil {
 			return nil, fmt.Errorf("migrate: read %s: %w", e.Name(), err)
 		}
-		files = append(files, migrate.NewLocalFile(e.Name(), b))
+		if err := dir.WriteFile(e.Name(), b); err != nil {
+			return nil, err
+		}
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].Name() < files[j].Name() })
-
-	sums, err := verifySum(fsys, files)
+	if err := validateDir(dir); err != nil {
+		return nil, err
+	}
+	files, err := dir.Files()
 	if err != nil {
 		return nil, err
 	}
-
-	out := make([]MigrationFile, 0, len(files))
+	sort.Slice(files, func(i, j int) bool { return files[i].Name() < files[j].Name() })
+	sum, err := dir.Checksum()
+	if err != nil {
+		return nil, err
+	}
+	out := &migrationDir{dir: dir}
 	seen := map[string]string{}
+	scanner := stmtScanner(dialect)
 	for _, f := range files {
-		lf := f.(*migrate.LocalFile)
-		if len(lf.Directive("checkpoint")) > 0 {
+		if c, ok := f.(migrate.CheckpointFile); ok && c.IsCheckpoint() {
 			return nil, fmt.Errorf("migrate: %s: checkpoint files are not supported by the native runner", f.Name())
 		}
 		v := f.Version()
@@ -204,7 +249,8 @@ func LoadMigrations(fsys fs.FS, dialect Dialect) ([]MigrationFile, error) {
 			return nil, fmt.Errorf("migrate: %s and %s have the same version %s", prev, f.Name(), v)
 		}
 		seen[v] = f.Name()
-		mf := MigrationFile{Name: f.Name(), Version: v, Description: f.Desc(), Hash: sums[f.Name()], TxMode: "file"}
+		hash, _ := sum.SumByName(f.Name())
+		mf := MigrationFile{Name: f.Name(), Version: v, Description: f.Desc(), Hash: hash, TxMode: "file", file: f}
 		if m := reTxMode.FindSubmatch(f.Bytes()); m != nil {
 			switch mode := string(m[1]); mode {
 			case "file", "none":
@@ -213,147 +259,170 @@ func LoadMigrations(fsys fs.FS, dialect Dialect) ([]MigrationFile, error) {
 				return nil, fmt.Errorf("migrate: %s: unsupported atlas:txmode %q (use file or none)", f.Name(), mode)
 			}
 		}
-		stmts, err := scanStmts(dialect, string(f.Bytes()))
+		stmts, err := scanner.ScanStmts(string(f.Bytes()))
 		if err != nil {
 			return nil, fmt.Errorf("migrate: %s: %w", f.Name(), err)
 		}
-		mf.Stmts = stmts
-		out = append(out, mf)
+		for _, s := range stmts {
+			mf.Stmts = append(mf.Stmts, s.Text)
+		}
+		out.files = append(out.files, mf)
 	}
 	return out, nil
 }
 
-// verifySum checks the files against atlas.sum and returns each file's hash.
-func verifySum(fsys fs.FS, files []migrate.File) (map[string]string, error) {
-	want, err := migrate.NewHashFile(files)
-	if err != nil {
-		return nil, err
-	}
-	hashes := make(map[string]string, len(want))
-	for _, h := range want {
-		hashes[h.N] = h.H
-	}
-	b, err := fs.ReadFile(fsys, migrate.HashFileName)
-	if errors.Is(err, fs.ErrNotExist) {
-		if len(files) == 0 {
-			return hashes, nil
+// validateDir runs Atlas's migrate.Validate and words its result.
+func validateDir(dir migrate.Dir) error {
+	err := migrate.Validate(dir)
+	var ce *migrate.ChecksumError
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, migrate.ErrChecksumNotFound):
+		return fmt.Errorf("%w: atlas.sum is missing (run `atlas migrate hash`)", ErrChecksum)
+	case errors.As(err, &ce):
+		switch ce.Reason {
+		case migrate.ReasonEdited:
+			return fmt.Errorf("%w: %s was changed after it was hashed", ErrChecksum, ce.File)
+		case migrate.ReasonAdded:
+			return fmt.Errorf("%w: %s is not in atlas.sum (run `atlas migrate hash`)", ErrChecksum, ce.File)
+		case migrate.ReasonRemoved:
+			return fmt.Errorf("%w: %s is listed in atlas.sum but missing from the directory", ErrChecksum, ce.File)
 		}
-		return nil, fmt.Errorf("%w: atlas.sum is missing (run `atlas migrate hash`)", ErrChecksum)
+		return fmt.Errorf("%w: %s (line %d of atlas.sum)", ErrChecksum, ce.File, ce.Line)
+	case errors.Is(err, migrate.ErrChecksumMismatch), errors.Is(err, migrate.ErrChecksumFormat):
+		return fmt.Errorf("%w: atlas.sum is corrupt (%v); re-hash with `atlas migrate hash`", ErrChecksum, err)
 	}
-	if err != nil {
-		return nil, fmt.Errorf("migrate: read atlas.sum: %w", err)
-	}
-	var got migrate.HashFile
-	if err := got.UnmarshalText(b); err != nil {
-		return nil, fmt.Errorf("%w: atlas.sum is corrupt (%v); re-hash with `atlas migrate hash`", ErrChecksum, err)
-	}
-	if got.Sum() == want.Sum() {
-		return hashes, nil
-	}
-	inSum := map[string]bool{}
-	for _, h := range got {
-		inSum[h.N] = true
-	}
-	for i, h := range got {
-		if i < len(want) && want[i] == h {
-			continue
-		}
-		if _, ok := hashes[h.N]; !ok {
-			return nil, fmt.Errorf("%w: %s is listed in atlas.sum but missing from the directory", ErrChecksum, h.N)
-		}
-		if i < len(want) && want[i].N == h.N {
-			return nil, fmt.Errorf("%w: %s was changed after it was hashed", ErrChecksum, h.N)
-		}
-		break
-	}
-	for _, h := range want {
-		if !inSum[h.N] {
-			return nil, fmt.Errorf("%w: %s is not in atlas.sum (run `atlas migrate hash`)", ErrChecksum, h.N)
-		}
-	}
-	return nil, fmt.Errorf("%w: files are in a different order than in atlas.sum", ErrChecksum)
-}
-
-func scanStmts(d Dialect, input string) ([]string, error) {
-	opts := migrate.ScannerOptions{MatchBegin: true}
-	if d != SQLite {
-		// Same options as Atlas's PostgreSQL driver.
-		opts.MatchBeginAtomic = true
-		opts.MatchDollarQuote = true
-		opts.EscapedStringExt = true
-	}
-	ss, err := (&migrate.Scanner{ScannerOptions: opts}).Scan(input)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, len(ss))
-	for i, s := range ss {
-		out[i] = s.Text
-	}
-	return out, nil
+	return fmt.Errorf("migrate: validate directory: %w", err)
 }
 
 // Migrate applies the pending migrations of fsys (a directory of Atlas
 // versioned files with atlas.sum; use os.DirFS or an embed.FS) to db.
 //
-// It refuses to run when the directory doesn't match atlas.sum, holds a
-// PostgreSQL advisory lock for the whole run (the same one the atlas CLI
-// takes), runs each file and its revision row in one transaction, never
-// re-runs a recorded version, and stops at the first failing statement
-// with a *MigrationError.
+// It refuses to run when the directory doesn't match atlas.sum, holds
+// Atlas's PostgreSQL advisory lock for the whole run (the same one the
+// atlas CLI takes), runs each file and its revision row in one transaction,
+// never re-runs a recorded version, and stops at the first failing
+// statement with a *MigrationError.
 func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS, opts ...MigrateOptions) (*MigrateResult, error) {
 	r, err := newRunner(ctx, db, opts)
 	if err != nil {
 		return nil, err
 	}
 	defer r.close()
-	files, err := LoadMigrations(fsys, r.dialect)
+	dir, err := loadDir(fsys, r.dialect)
 	if err != nil {
 		return nil, err
 	}
-	if err := r.lock(ctx); err != nil {
+	unlock, err := r.lock(ctx)
+	if err != nil {
 		return nil, err
 	}
-	defer r.unlock()
+	defer unlock()
 
+	res := &MigrateResult{}
 	revs, err := r.readRevisions(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(revs) == 0 && !r.opts.AllowDirty {
-		if obj, err := r.dirtyObject(ctx); err != nil {
-			return nil, err
-		} else if obj != "" {
-			return nil, fmt.Errorf("%w (found %s); mark the versions it already has with Baseline (artisan migrate:baseline <version>), or set AllowDirty (artisan migrate --allow-dirty)", ErrDirtyDatabase, obj)
-		}
+	if len(revs) > 0 {
+		res.Current = revs[len(revs)-1].Version
 	}
-	st := computeState(files, revs)
-	if st.Partial != nil {
-		return nil, fmt.Errorf("%w: %s (%d of %d statements, error: %s); fix the database by hand, then delete or complete its row in the revision table",
-			ErrPartialRevision, st.Partial.Version, st.Partial.Applied, st.Partial.Total, st.Partial.Error)
-	}
-	if len(st.OutOfOrder) > 0 {
-		return nil, fmt.Errorf("%w: %s not applied but older than the latest applied version %s; give them newer versions",
-			ErrOutOfOrder, fileNames(st.OutOfOrder), st.Current)
-	}
-	res := &MigrateResult{Current: st.Current}
-	if len(st.Pending) == 0 {
+	if len(dir.files) == 0 {
 		return res, nil
 	}
 	if err := r.ensureTable(ctx); err != nil {
-		return res, err
+		return nil, err
 	}
-	for _, f := range st.Pending {
-		r.logf("applying %s (%d statements)", f.Name, len(f.Stmts))
-		d, err := r.apply(ctx, f)
-		if err != nil {
-			return res, err
+	ex, err := r.executor(r.conn, dir, migrate.WithAllowDirty(r.opts.AllowDirty))
+	if err != nil {
+		return nil, err
+	}
+	pending, err := ex.Pending(ctx)
+	if errors.Is(err, migrate.ErrNoPendingFiles) {
+		return res, nil
+	}
+	if err != nil {
+		return nil, r.wrapErr(err, dir)
+	}
+	for _, f := range pending {
+		mf, _ := dir.byVersion(f.Version())
+		r.logf("applying %s (%d statements)", mf.Name, len(mf.Stmts))
+		start := time.Now()
+		if err := r.apply(ctx, dir, mf); err != nil {
+			return res, r.wrapErr(err, dir)
 		}
-		res.Applied = append(res.Applied, AppliedMigration{MigrationFile: f, Duration: d})
-		res.Current = f.Version
-		r.logf("applied %s in %s", f.Name, d.Round(time.Millisecond))
+		d := time.Since(start)
+		res.Applied = append(res.Applied, AppliedMigration{MigrationFile: mf, Duration: d})
+		res.Current = mf.Version
+		r.logf("applied %s in %s", mf.Name, d.Round(time.Millisecond))
 	}
 	return res, nil
+}
+
+// apply runs one file with Atlas's Executor.Execute. With txmode file (the
+// default) the executor works on a transaction, so the statements and the
+// revision row commit together or not at all.
+func (r *runner) apply(ctx context.Context, dir *migrationDir, f MigrationFile) error {
+	if f.TxMode == "none" {
+		ex, err := r.executor(r.conn, dir)
+		if err != nil {
+			return err
+		}
+		return ex.Execute(ctx, f.file)
+	}
+	tx, err := r.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("migrate: %s: begin: %w", f.Name, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	ex, err := r.executor(tx, dir)
+	if err != nil {
+		return err
+	}
+	if err := ex.Execute(ctx, f.file); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("migrate: %s: commit: %w", f.Name, err)
+	}
+	return nil
+}
+
+// wrapErr turns Atlas's errors into GoLaravel's.
+func (r *runner) wrapErr(err error, dir *migrationDir) error {
+	var (
+		se *migrate.StmtExecError
+		nl *migrate.HistoryNonLinearError
+		hc migrate.HistoryChangedError
+		mm *migrate.MissingMigrationError
+		nc *migrate.NotCleanError
+	)
+	switch {
+	case errors.As(err, &se):
+		me := &MigrationError{Version: se.Version, Err: se.Err}
+		if se.Stmt != nil {
+			me.Statement = se.Stmt.Text
+		}
+		if f, ok := dir.byVersion(se.Version); ok {
+			me.File = f.Name
+			me.Index = slices.Index(f.Stmts, me.Statement) + 1
+		}
+		return me
+	case errors.As(err, &nl):
+		names := make([]string, len(nl.OutOfOrder))
+		for i, f := range nl.OutOfOrder {
+			names[i] = f.Name()
+		}
+		return fmt.Errorf("%w: %s not applied but older than the latest applied version; give them newer versions",
+			ErrOutOfOrder, strings.Join(names, ", "))
+	case errors.As(err, &hc), errors.As(err, &mm):
+		return fmt.Errorf("%w: %w", ErrPartialRevision, err)
+	case errors.As(err, &nc):
+		return fmt.Errorf("%w (%s); mark the versions it already has with Baseline (artisan migrate:baseline <version>), or set AllowDirty (artisan migrate --allow-dirty)",
+			ErrDirtyDatabase, nc.Reason)
+	}
+	return err
 }
 
 // MigrationStatus reports applied, pending and missing migrations without
@@ -364,40 +433,89 @@ func MigrationStatus(ctx context.Context, db *sql.DB, fsys fs.FS, opts ...Migrat
 		return nil, err
 	}
 	defer r.close()
-	files, err := LoadMigrations(fsys, r.dialect)
+	dir, err := loadDir(fsys, r.dialect)
 	if err != nil {
 		return nil, err
 	}
+	st := &MigrationState{Files: dir.files}
 	revs, err := r.readRevisions(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return computeState(files, revs), nil
+	for _, rev := range revs {
+		mr := toMigrationRevision(rev)
+		st.Revisions = append(st.Revisions, mr)
+		if _, ok := dir.byVersion(rev.Version); !ok {
+			st.Missing = append(st.Missing, mr)
+		}
+	}
+	if len(revs) == 0 {
+		st.Pending = dir.files
+		return st, nil
+	}
+	if revs[0].Type.Has(migrate.RevisionTypeBaseline) {
+		st.Baseline = revs[0].Version
+	}
+	last := st.Revisions[len(st.Revisions)-1]
+	st.Current = last.Version
+	if last.Applied != last.Total {
+		st.Partial = &last
+	}
+	// Atlas's Executor.Pending decides. With history present it neither
+	// writes anything nor checks that the database is clean.
+	ex, err := r.executor(r.conn, dir)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := ex.Pending(ctx)
+	var nl *migrate.HistoryNonLinearError
+	switch {
+	case errors.Is(err, migrate.ErrNoPendingFiles):
+	case errors.As(err, &nl):
+		st.OutOfOrder = toFiles(dir, nl.OutOfOrder)
+		st.Pending = toFiles(dir, nl.Pending)
+	case err != nil:
+		return nil, r.wrapErr(err, dir)
+	default:
+		st.Pending = toFiles(dir, pending)
+	}
+	return st, nil
+}
+
+func toFiles(dir *migrationDir, fs []migrate.File) []MigrationFile {
+	out := make([]MigrationFile, 0, len(fs))
+	for _, f := range fs {
+		if mf, ok := dir.byVersion(f.Version()); ok {
+			out = append(out, mf)
+		}
+	}
+	return out
 }
 
 // Baseline marks every version up to and including version as applied
 // without running them, for a database whose schema was created without a
-// revision table. Like `atlas migrate apply --baseline`, it records one
-// baseline revision; later files are applied by Migrate. It refuses when
-// version is not a file of fsys or the database already has history.
+// revision table. Atlas's Executor writes the baseline revision, exactly as
+// `atlas migrate apply --baseline` does; later files are applied by
+// Migrate. It refuses when version is not a file of fsys or the database
+// already has history.
 func Baseline(ctx context.Context, db *sql.DB, fsys fs.FS, version string, opts ...MigrateOptions) error {
 	r, err := newRunner(ctx, db, opts)
 	if err != nil {
 		return err
 	}
 	defer r.close()
-	files, err := LoadMigrations(fsys, r.dialect)
+	dir, err := loadDir(fsys, r.dialect)
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(files, func(f MigrationFile) bool { return f.Version == version })
-	if i < 0 {
+	if _, ok := dir.byVersion(version); !ok {
 		return fmt.Errorf("%w: version %q is not in the migration directory", ErrBaseline, version)
 	}
-	if err := r.lock(ctx); err != nil {
+	unlock, err := r.lock(ctx)
+	if err != nil {
 		return err
 	}
-	defer r.unlock()
+	defer unlock()
 	revs, err := r.readRevisions(ctx)
 	if err != nil {
 		return err
@@ -408,57 +526,13 @@ func Baseline(ctx context.Context, db *sql.DB, fsys fs.FS, version string, opts 
 	if err := r.ensureTable(ctx); err != nil {
 		return err
 	}
-	f := files[i]
-	return r.insertRevision(ctx, r.conn, MigrationRevision{
-		Version:         f.Version,
-		Description:     f.Description,
-		Type:            RevisionBaseline,
-		ExecutedAt:      time.Now(),
-		OperatorVersion: MigrateOperator,
-	})
-}
-
-// computeState ports Atlas's Executor.Pending (linear execution order).
-func computeState(files []MigrationFile, revs []MigrationRevision) *MigrationState {
-	st := &MigrationState{Files: files, Revisions: revs}
-	inDir := map[string]bool{}
-	for _, f := range files {
-		inDir[f.Version] = true
+	ex, err := r.executor(r.conn, dir, migrate.WithBaselineVersion(version))
+	if err != nil {
+		return err
 	}
-	recorded := map[string]bool{}
-	for i := range revs {
-		recorded[revs[i].Version] = true
-		if !inDir[revs[i].Version] {
-			st.Missing = append(st.Missing, revs[i])
-		}
+	// On a database without history, Pending writes the baseline revision.
+	if _, err := ex.Pending(ctx); err != nil && !errors.Is(err, migrate.ErrNoPendingFiles) {
+		return r.wrapErr(err, dir)
 	}
-	if len(revs) == 0 {
-		st.Pending = files
-		return st
-	}
-	if revs[0].Type&RevisionBaseline != 0 {
-		st.Baseline = revs[0].Version
-	}
-	last := revs[len(revs)-1]
-	st.Current = last.Version
-	if last.Applied != last.Total {
-		st.Partial = &revs[len(revs)-1]
-	}
-	for _, f := range files {
-		switch {
-		case f.Version > last.Version:
-			st.Pending = append(st.Pending, f)
-		case f.Version >= revs[0].Version && !recorded[f.Version]:
-			st.OutOfOrder = append(st.OutOfOrder, f)
-		}
-	}
-	return st
-}
-
-func fileNames(fs []MigrationFile) string {
-	names := make([]string, len(fs))
-	for i, f := range fs {
-		names[i] = f.Name
-	}
-	return strings.Join(names, ", ")
+	return nil
 }
