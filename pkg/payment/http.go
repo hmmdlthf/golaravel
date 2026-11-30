@@ -123,12 +123,30 @@ func (m *Manager) Routes(r router.RouteRegistrar) {
 // PayoutOnboardingReturn is where a gateway sends a recipient after its
 // hosted onboarding: the account's status is read again, and the recipient
 // goes on to the return URL given to PayoutOnboardingLink.
+//
+// With no return URL (a link copied from an admin screen), it shows a short
+// page saying where the account stands.
 func (h Handlers) PayoutOnboardingReturn(c *gcontext.Context) error {
-	dest, err := h.m.handleOnboardingReturn(c.Context(), c.Param("account"))
+	dest, status, err := h.m.handleOnboardingReturn(c.Context(), c.Param("account"))
 	if err != nil {
 		return c.String(http.StatusNotFound, "Not found")
 	}
-	return c.Redirect(http.StatusSeeOther, dest)
+	if dest != "" {
+		return c.Redirect(http.StatusSeeOther, dest)
+	}
+	msg := "Thanks. We'll let you know if anything else is needed."
+	switch status {
+	case AccountActive:
+		msg = "You're all set: payouts will reach your account."
+	case AccountOnboarding, AccountRestricted:
+		msg = "A few details are still missing. Open the link you were sent again to finish."
+	case AccountVerifying:
+		msg = "Thanks. Your details are being checked; payouts start once they are verified."
+	}
+	c.Response.Header().Set("Cache-Control", "no-store")
+	return c.HTML(http.StatusOK, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payout account</title>`+
+		`<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px;color:#334155;text-align:center}</style></head>`+
+		`<body><main><h1>Payout account</h1><p>`+html.EscapeString(msg)+`</p><p>You can close this page.</p></main></body></html>`)
 }
 
 // PayoutOnboardingRefresh makes a fresh onboarding link when the gateway's

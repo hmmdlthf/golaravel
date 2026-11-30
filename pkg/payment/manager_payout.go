@@ -360,20 +360,24 @@ func (m *Manager) EnablePayoutAccount(ctx context.Context, id string) (*PayoutAc
 }
 
 // handleOnboardingReturn runs when the recipient comes back from
-// onboarding; it returns where to send them.
-func (m *Manager) handleOnboardingReturn(ctx context.Context, id string) (string, error) {
+// onboarding; it returns where to send them ("" when no return URL was
+// given: the handler shows a short page instead) and the account's status.
+func (m *Manager) handleOnboardingReturn(ctx context.Context, id string) (string, AccountStatus, error) {
 	a, err := m.payouts.PayoutAccount(ctx, id)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	ctx, err = m.recordScope(ctx, a.TenantID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if _, err := m.SyncPayoutAccount(ctx, id); err != nil {
+	status := a.Status
+	if synced, err := m.SyncPayoutAccount(ctx, id); err != nil {
 		m.log.Warn("payment: payout account sync after onboarding failed", "account", id, "error", err)
+	} else {
+		status = synced.Status
 	}
-	return Pick(a.Data["return_url"], m.URLFor(ctx, a.TenantID, "")), nil
+	return a.Data["return_url"], status, nil
 }
 
 // ---- payouts -------------------------------------------------------------------
