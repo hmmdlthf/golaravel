@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.25.2] - 2026-11-30
+
+### Fixed
+- **A recipient finishing payout onboarding from a link with no return URL landed on a 404** (a link copied from an admin screen). The return route now shows a short page saying whether the account can receive payouts.
+
 ## [v1.25.1] - 2026-11-30
 
 ### Fixed

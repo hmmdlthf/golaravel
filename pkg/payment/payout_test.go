@@ -74,6 +74,17 @@ func TestPayoutsWithTheTestGateway(t *testing.T) {
 	if acct, _ = m.PayoutAccount(ctx, acct.ID); acct.Status != payment.AccountActive {
 		t.Fatalf("after onboarding %s", acct.Status)
 	}
+	// a link copied from an admin screen has no return URL: a short page
+	other, _ := m.CreatePayoutAccount(ctx, "test", payment.PayoutAccountRequest{
+		Data: map[string]string{payment.TestScenarioKey: payment.TestScenarioOnboarding}})
+	if _, err := m.PayoutOnboardingLink(ctx, other.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	app.ServeHTTP(rec, httptest.NewRequest("GET", "/payments/payout-accounts/"+other.ID+"/return", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "all set") {
+		t.Fatalf("return without a URL: %d %s", rec.Code, rec.Body.String())
+	}
 
 	// send, idempotently
 	req := payment.PayoutRequest{AccountID: acct.ID, Amount: 1500, Currency: "usd", Key: "statement:2026-03:42", Reference: "Commission March", ApprovedBy: "admin@x.test"}
