@@ -734,9 +734,6 @@ func (m *Manager) MarkPayoutPaid(ctx context.Context, id, ref, by string) (*Payo
 		if p.Status != PayoutPending && p.Status != PayoutProcessing {
 			return fmt.Errorf("%w: a %s payout can't be marked paid", ErrPayoutStatus, p.Status)
 		}
-		if p.SubmittedAt.IsZero() {
-			p.SubmittedAt = time.Now()
-		}
 		applyPayoutUpdate(p, &PayoutUpdate{Status: PayoutPaid, GatewayRef: ref})
 		return nil
 	})
@@ -773,7 +770,13 @@ func (m *Manager) manual(ctx context.Context, id, by, source string, fn func(p *
 	if strings.TrimSpace(by) == "" {
 		return nil, errors.New("payment: say who did it")
 	}
-	return m.changePayout(ctx, id, source, by, "", func(p *Payout) (string, error) { return "", fn(p) })
+	return m.changePayout(ctx, id, source, by, "", func(p *Payout) (string, error) {
+		if p.SubmittedAt.IsZero() {
+			// in a draft batch: approving the batch sends it first
+			return "", fmt.Errorf("%w: the payout wasn't sent yet; approve its batch first", ErrPayoutStatus)
+		}
+		return "", fn(p)
+	})
 }
 
 // SyncPayout reads a payout's status from the gateway, or resends it when

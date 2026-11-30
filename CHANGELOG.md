@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.25.1] - 2026-11-30
+
+### Fixed
+- **A payout in an unapproved draft batch could be marked paid or failed**, which skipped the batch's approval. `MarkPayoutPaid`, `MarkPayoutFailed` and `MarkPayoutReturned` now refuse payouts that weren't sent yet (`ErrPayoutStatus`); approving the batch sends them first.
+
 ## [v1.25.0] - 2026-11-30
 
 ### Added
