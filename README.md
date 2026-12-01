@@ -62,6 +62,7 @@ golaravel/
 │   ├── cache/              # Tagged cache engine, atomic locks; Memory, SQL & Redis stores with TTL
 │   ├── redis/              # Small pooled Redis (RESP) client used by the session & cache stores
 │   ├── storage/            # Multi-disk cloud filesystem (S3, MinIO, Local, SigV4 Presigned URLs)
+│   ├── qrcode/             # QR codes as SVG, PNG or data: URIs (share links, pairing, TOTP)
 │   ├── mail/               # Advanced Mailables, Templ view templates, async queueing & Preview Studio
 │   ├── broadcast/          # Realtime WebSockets & SSE broadcasting with Ent hooks
 │   ├── notification/       # Multi-channel notifications (Mail, DB, Broadcast, Slack, SMS)
@@ -124,6 +125,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - 🧾 **[Invoices & Credit Notes](./docs/invoices.md)**
 - ⚡ **[Tagged Cache Engine & Atomic Locks](./docs/tagged-cache-and-locks.md)**
 - ☁️ **[Cloud Filesystem (S3, MinIO, Local Disk) & Presigned URLs](./docs/cloud-storage-and-s3.md)**
+- 🔳 **[QR Codes (SVG, PNG, data: URIs)](./docs/qr-codes.md)**
 - 🧪 **[Full-Stack HTTP Testing Harness & Assertion Toolkit](./docs/testing.md)**
 - 🌐 **[Fluent HTTP Client & Mocking Engine](./docs/fluent-http-client.md)**
 - 📊 **[Prometheus, OpenTelemetry & Health Checks](./docs/telemetry-and-health-checks.md)**
