@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.27.0] - 2026-12-01
+
+### Added
+- **QR codes (`pkg/qrcode`)** for share links, app pairing and TOTP enrolment ([docs](./docs/qr-codes.md)):
+  - `SVG`: one run-length path that scales cleanly and is safe to inline;
+  - `PNG`, `DataURI` and `PNGDataURI`;
+  - `Matrix`, for clients that draw the code themselves;
+  - options `Size`, `WithLevel` (Low, Medium, Quartile, High), `Colors` (validated CSS hex) and `NoBorder`.
+
+---
+
 ## [v1.26.1] - 2026-11-30
 
 ### Changed
