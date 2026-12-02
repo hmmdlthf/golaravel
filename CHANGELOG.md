@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Ledger balances by account prefix:** `Ledger.BalancesByPrefix(ctx, AccountQuery, asOf...)` lists the scope's accounts that match a code prefix and type with their balances, paged, in one query for the accounts and one for all their balances (`ledger.BulkSummer`, implemented by the memory and SQL stores; other stores fall back to one call per account). `ledgertest.Run` checks it.
+- **`Ledger.Tenancy()`** reports whether the ledger is kept per tenant, so a module can refuse a ledger that is not.
+- **`pkg/tenantscope`:** the tenant scope rule shared by `pkg/ledger` and `pkg/invoice` is now public (it was `internal/tenantscope`), for modules that follow it.
+- **WhatsApp notifications:** a `whatsapp` channel (`ChannelWhatsApp`, `WhatsAppNotification`, `WhatsAppMessage` with template support, `WhatsAppDriver`, `NewWhatsAppChannel`). It logs until the app registers a provider.
+
+---
+
 ## [v1.27.0] - 2026-12-01
 
 ### Added

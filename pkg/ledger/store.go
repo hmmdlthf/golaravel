@@ -249,3 +249,46 @@ func page[T any](all []T, limit, offset int) []T {
 	}
 	return all
 }
+
+// SumsFor totals many accounts at once (BulkSummer).
+func (s *MemoryStore) SumsFor(_ context.Context, ids []string, asOf time.Time) (map[string][]Balance, error) {
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	by := map[string]map[string]*Balance{}
+	for _, t := range s.txs {
+		if !asOf.IsZero() && !t.PostedAt.Before(asOf) {
+			continue
+		}
+		for _, e := range t.Entries {
+			if !want[e.AccountID] {
+				continue
+			}
+			m := by[e.AccountID]
+			if m == nil {
+				m = map[string]*Balance{}
+				by[e.AccountID] = m
+			}
+			b := m[e.Currency]
+			if b == nil {
+				b = &Balance{Currency: e.Currency}
+				m[e.Currency] = b
+			}
+			if e.Amount > 0 {
+				b.Debits += e.Amount
+			} else {
+				b.Credits -= e.Amount
+			}
+		}
+	}
+	out := make(map[string][]Balance, len(by))
+	for id, m := range by {
+		for _, b := range m {
+			out[id] = append(out[id], *b)
+		}
+	}
+	return out, nil
+}

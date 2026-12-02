@@ -1,5 +1,6 @@
 // Package tenantscope is the tenant scope rule shared by pkg/ledger and
-// pkg/invoice (pkg/payment has the same rule):
+// pkg/invoice (pkg/payment has the same rule), exported so modules built on
+// golaravel (gofilament-affiliates, gofilament-saas) can follow it too:
 //
 //   - Platform(ctx): the platform's own records (tenant "");
 //   - For(ctx, id), or privacy.WithTenantID: that tenant's records;

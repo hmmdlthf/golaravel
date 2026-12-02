@@ -14,6 +14,7 @@ const (
 	ChannelBroadcast = "broadcast"
 	ChannelSlack     = "slack"
 	ChannelSMS       = "sms"
+	ChannelWhatsApp  = "whatsapp"
 	ChannelPush      = "push"
 )
 
@@ -54,6 +55,12 @@ type SMSNotification interface {
 	ToSMS(notifiable Notifiable) (*SMSMessage, error)
 }
 
+// WhatsAppNotification is implemented by notifications delivering WhatsApp
+// messages.
+type WhatsAppNotification interface {
+	ToWhatsApp(notifiable Notifiable) (*WhatsAppMessage, error)
+}
+
 // PushNotification is implemented by notifications delivering mobile / web push alerts (FCM, APNs, WebPush).
 type PushNotification interface {
 	ToPush(notifiable Notifiable) (*PushMessage, error)
@@ -89,6 +96,19 @@ type SMSMessage struct {
 	To   string `json:"to"`
 	From string `json:"from,omitempty"`
 	Body string `json:"body"`
+}
+
+// WhatsAppMessage represents an outgoing WhatsApp message. Business-initiated
+// messages usually need a pre-approved template: set Template and Params
+// (the provider fills the template's variables in order); Body is the free
+// text for providers and conversations that allow it.
+type WhatsAppMessage struct {
+	To       string   `json:"to"`
+	From     string   `json:"from,omitempty"`
+	Body     string   `json:"body,omitempty"`
+	Template string   `json:"template,omitempty"`
+	Language string   `json:"language,omitempty"`
+	Params   []string `json:"params,omitempty"`
 }
 
 // PushMessage represents a mobile/web push notification message (e.g. Firebase Cloud Messaging / APNs).

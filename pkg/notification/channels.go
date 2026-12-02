@@ -321,6 +321,55 @@ func (c *SMSChannel) Send(ctx context.Context, notifiable Notifiable, notificati
 }
 
 // ============================================================================
+// 5b. WHATSAPP CHANNEL
+// ============================================================================
+
+// WhatsAppDriver defines an outgoing WhatsApp provider (the WhatsApp Business
+// Cloud API, Twilio, a local gateway, Log). The app supplies the provider.
+type WhatsAppDriver interface {
+	SendWhatsApp(ctx context.Context, msg *WhatsAppMessage) error
+}
+
+// LogWhatsAppDriver logs WhatsApp messages to the structured logger (ideal
+// for development).
+type LogWhatsAppDriver struct{}
+
+func (d *LogWhatsAppDriver) SendWhatsApp(ctx context.Context, msg *WhatsAppMessage) error {
+	slog.Info("WhatsApp Notification Sent", "to", msg.To, "body", msg.Body, "template", msg.Template)
+	return nil
+}
+
+// WhatsAppChannel delivers WhatsApp messages to recipient phone numbers.
+type WhatsAppChannel struct {
+	driver WhatsAppDriver
+}
+
+// NewWhatsAppChannel creates a WhatsApp delivery channel; a nil driver logs.
+func NewWhatsAppChannel(driver WhatsAppDriver) *WhatsAppChannel {
+	if driver == nil {
+		driver = &LogWhatsAppDriver{}
+	}
+	return &WhatsAppChannel{driver: driver}
+}
+
+func (c *WhatsAppChannel) Send(ctx context.Context, notifiable Notifiable, notification Notification) error {
+	n, ok := notification.(WhatsAppNotification)
+	if !ok {
+		return fmt.Errorf("notification %T does not implement WhatsAppNotification", notification)
+	}
+	msg, err := n.ToWhatsApp(notifiable)
+	if err != nil {
+		return fmt.Errorf("failed preparing WhatsApp message: %w", err)
+	}
+	if msg.To == "" {
+		if msg.To = notifiable.RouteNotificationFor(ChannelWhatsApp); msg.To == "" {
+			return nil // no WhatsApp number: skip
+		}
+	}
+	return c.driver.SendWhatsApp(ctx, msg)
+}
+
+// ============================================================================
 // 6. PUSH NOTIFICATION CHANNEL (FCM / APNS / WEB PUSH)
 // ============================================================================
 

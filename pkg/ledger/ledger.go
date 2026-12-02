@@ -28,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/internal/tenantscope"
+	"github.com/golaravel/golaravel/pkg/tenantscope"
 )
 
 var (
@@ -179,6 +179,10 @@ func New(opts Options) *Ledger {
 }
 
 const scopePkg = "ledger"
+
+// Tenancy reports whether the ledger is kept per tenant (Options.Tenancy),
+// so a module handed a ledger can check it before it posts.
+func (l *Ledger) Tenancy() bool { return l.tenancy }
 
 // ForPlatform scopes ledger calls to the platform's own books.
 func ForPlatform(ctx context.Context) context.Context { return tenantscope.Platform(ctx, scopePkg) }
@@ -583,6 +587,68 @@ func (l *Ledger) Balance(ctx context.Context, accountID, currency string, asOf .
 		}
 	}
 	return Balance{Currency: cur}, nil
+}
+
+// AccountBalance is an account with its balances in each currency.
+type AccountBalance struct {
+	Account  *Account  `json:"account"`
+	Balances []Balance `json:"balances"`
+}
+
+// BulkSummer is implemented by stores that total many accounts in one
+// query. Both stores in this package do; for others BalancesByPrefix falls
+// back to one Sums call per account.
+type BulkSummer interface {
+	// SumsFor returns the debits and credits per currency of each account,
+	// counting entries posted before asOf (all when zero). Accounts without
+	// entries are absent.
+	SumsFor(ctx context.Context, accountIDs []string, asOf time.Time) (map[string][]Balance, error)
+}
+
+// BalancesByPrefix lists the scope's accounts that match q (CodePrefix,
+// Type, Limit, Offset) with their balances, by code, and the total count of
+// matching accounts. It is one query for the accounts and one for their
+// balances, however many there are: use it for a screen of every affiliate's
+// or partner's balances ("partner:" or "affiliate:"). asOf, when given,
+// counts only entries posted before it.
+func (l *Ledger) BalancesByPrefix(ctx context.Context, q AccountQuery, asOf ...time.Time) ([]AccountBalance, int, error) {
+	accts, n, err := l.Accounts(ctx, q)
+	if err != nil {
+		return nil, 0, err
+	}
+	var at time.Time
+	if len(asOf) > 0 {
+		at = asOf[0]
+	}
+	ids := make([]string, len(accts))
+	for i, a := range accts {
+		ids[i] = a.ID
+	}
+	var sums map[string][]Balance
+	if bs, ok := l.store.(BulkSummer); ok {
+		if sums, err = bs.SumsFor(ctx, ids, at); err != nil {
+			return nil, 0, err
+		}
+	} else {
+		sums = map[string][]Balance{}
+		for _, id := range ids {
+			if sums[id], err = l.store.Sums(ctx, id, at); err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+	out := make([]AccountBalance, len(accts))
+	for i, a := range accts {
+		bals := make([]Balance, 0, len(sums[a.ID]))
+		for _, b := range sums[a.ID] {
+			b.Net = b.Debits - b.Credits
+			b.Normal = normal(a.Type, b.Net)
+			bals = append(bals, b)
+		}
+		sort.Slice(bals, func(x, y int) bool { return bals[x].Currency < bals[y].Currency })
+		out[i] = AccountBalance{Account: a, Balances: bals}
+	}
+	return out, n, nil
 }
 
 // StatementLine is one entry on a statement, with the running balance.

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/internal/tenantscope"
 	"github.com/golaravel/golaravel/pkg/events"
+	"github.com/golaravel/golaravel/pkg/tenantscope"
 )
 
 // Events dispatched after a change, with an Event payload.

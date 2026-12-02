@@ -32,3 +32,17 @@ func TestSQLiteStore(t *testing.T) {
 	}
 	ledgertest.Run(t, s)
 }
+
+// plainStore hides a store's bulk totals: BalancesByPrefix falls back to one
+// query per account.
+type plainStore struct{ ledger.Store }
+
+func TestBalancesByPrefixFallback(t *testing.T) {
+	ledgertest.Run(t, plainStore{ledger.NewMemoryStore()})
+}
+
+func TestTenancyReported(t *testing.T) {
+	if !ledger.New(ledger.Options{Tenancy: true}).Tenancy() || ledger.New(ledger.Options{}).Tenancy() {
+		t.Fatal("Tenancy() does not report Options.Tenancy")
+	}
+}

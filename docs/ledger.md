@@ -100,6 +100,20 @@ st, _ := l.Statement(ctx, owed.ID, "USD", march1, april1)
 // st.Opening, st.Lines[i].Amount / .Balance / .Description / .Ref, st.Closing
 ```
 
+### Every account under a prefix
+
+A screen of every partner's or affiliate's balances should not cost a query per account. `BalancesByPrefix` lists the accounts that match an `AccountQuery` with their balances: one query for the accounts and one for all their balances, however many there are.
+
+```go
+rows, total, _ := l.BalancesByPrefix(ctx, ledger.AccountQuery{CodePrefix: "affiliate:", Type: ledger.Liability, Limit: 50})
+for _, r := range rows {
+	r.Account.Code // "affiliate:42:payable"
+	r.Balances     // per currency, with Normal as above
+}
+```
+
+The scope rules below apply, and an optional `asOf` works as for `Balances`. Stores that implement `ledger.BulkSummer` (the memory and SQL stores do) do the totals in one query; for others it falls back to one `Sums` call per account.
+
 ## 6. Tenants
 
 With `Options{Tenancy: true}`, accounts and transactions belong to a tenant, and the platform's own books are under `""`. The scope comes from the context, as in `pkg/payment`:
@@ -112,6 +126,8 @@ With `Options{Tenancy: true}`, accounts and transactions belong to a tenant, and
 | none | `privacy.ErrTenantMissing` |
 
 Another tenant's accounts and transactions answer `ErrNotFound`, and a transaction can't mix tenants. Keys are per tenant.
+
+`l.Tenancy()` reports whether the ledger is kept per tenant, so a module handed a ledger can refuse one that is not. The scope rule itself is exported as `pkg/tenantscope` for modules that follow it.
 
 ## 7. Testing your store
 

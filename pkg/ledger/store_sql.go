@@ -465,3 +465,52 @@ func (s *SQLStore) Lines(ctx context.Context, accountID, currency string, from, 
 	}
 	return out, rows.Err()
 }
+
+// SumsFor totals many accounts in one query (BulkSummer).
+func (s *SQLStore) SumsFor(ctx context.Context, ids []string, asOf time.Time) (map[string][]Balance, error) {
+	out := map[string][]Balance{}
+	const chunk = 500
+	for from := 0; from < len(ids); from += chunk {
+		part := ids[from:min(from+chunk, len(ids))]
+		var w where
+		ph := strings.TrimSuffix(strings.Repeat("?, ", len(part)), ", ")
+		args := make([]any, len(part))
+		for i, id := range part {
+			args[i] = id
+		}
+		w.add("account_id IN ("+ph+")", args...)
+		if !asOf.IsZero() {
+			w.add("posted_at < ?", asOf.UnixNano())
+		}
+		rows, err := s.db.QueryContext(ctx, s.q(`SELECT account_id, currency,
+			SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END)
+			FROM `+s.entries+w.String()+" GROUP BY account_id, currency"), w.args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			var b Balance
+			var dr, cr sql.NullString
+			if err := rows.Scan(&id, &b.Currency, &dr, &cr); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if b.Debits, err = parseSum(dr); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if b.Credits, err = parseSum(cr); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = append(out[id], b)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
+}
