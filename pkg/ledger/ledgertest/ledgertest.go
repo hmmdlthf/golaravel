@@ -242,4 +242,55 @@ func Run(t *testing.T, store ledger.Store) {
 			t.Fatalf("support view of every tenant: %d %v", len(all), err)
 		}
 	})
+
+	t.Run("balances by account prefix", func(t *testing.T) {
+		pl := ledger.ForTenant(context.Background(), "prefix-shop")
+		other := ledger.ForTenant(context.Background(), "prefix-other")
+		exp, _ := l.EnsureAccount(pl, ledger.Account{Code: "aff:expense", Type: ledger.Expense})
+		var ids []string
+		for _, n := range []string{"1", "2", "3"} {
+			a, err := l.EnsureAccount(pl, ledger.Account{Code: "aff:" + n + ":payable", Type: ledger.Liability})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, a.ID)
+		}
+		if _, err := l.EnsureAccount(other, ledger.Account{Code: "aff:9:payable", Type: ledger.Liability}); err != nil {
+			t.Fatal(err)
+		}
+		post := func(key string, acct string, amount int64, cur string) {
+			if _, err := l.Post(pl, ledger.Transaction{Key: key, Entries: []ledger.Entry{ledger.Debit(exp.ID, amount, cur), ledger.Credit(acct, amount, cur)}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		post("p1", ids[0], 500, "USD")
+		post("p2", ids[0], 250, "USD")
+		post("p3", ids[0], 90, "EUR")
+		post("p4", ids[1], 700, "USD")
+		got, n, err := l.BalancesByPrefix(pl, ledger.AccountQuery{CodePrefix: "aff:", Type: ledger.Liability})
+		if err != nil || n != 3 || len(got) != 3 {
+			t.Fatalf("by prefix: %d %d %v", len(got), n, err)
+		}
+		if got[0].Account.Code != "aff:1:payable" || len(got[0].Balances) != 2 || got[0].Balances[0].Currency != "EUR" ||
+			got[0].Balances[0].Normal != 90 || got[0].Balances[1].Normal != 750 {
+			t.Fatalf("first account %+v", got[0])
+		}
+		if got[1].Balances[0].Normal != 700 || len(got[2].Balances) != 0 {
+			t.Fatalf("others %+v %+v", got[1], got[2])
+		}
+		// paged, another tenant's accounts never show, and the count is the total
+		page, n, err := l.BalancesByPrefix(pl, ledger.AccountQuery{CodePrefix: "aff:", Type: ledger.Liability, Limit: 1, Offset: 1})
+		if err != nil || n != 3 || len(page) != 1 || page[0].Account.Code != "aff:2:payable" {
+			t.Fatalf("page %+v %d %v", page, n, err)
+		}
+		if _, _, err := l.BalancesByPrefix(context.Background(), ledger.AccountQuery{CodePrefix: "aff:"}); !errors.Is(err, privacy.ErrTenantMissing) {
+			t.Fatalf("no scope: %v", err)
+		}
+		// as of a time before everything: no balances
+		early, _, _ := l.BalancesByPrefix(pl, ledger.AccountQuery{CodePrefix: "aff:1"}, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))
+		if len(early) != 1 || len(early[0].Balances) != 0 {
+			t.Fatalf("as of %+v", early)
+		}
+	})
+
 }

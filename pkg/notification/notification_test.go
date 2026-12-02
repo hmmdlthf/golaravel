@@ -234,3 +234,48 @@ func TestPushNotification(t *testing.T) {
 		t.Fatalf("push notification failed: %v", err)
 	}
 }
+
+type whatsAppSpy struct {
+	got []*notification.WhatsAppMessage
+}
+
+func (w *whatsAppSpy) SendWhatsApp(_ context.Context, m *notification.WhatsAppMessage) error {
+	w.got = append(w.got, m)
+	return nil
+}
+
+type WhatsAppAlert struct{ Template string }
+
+func (n *WhatsAppAlert) Via(notification.Notifiable) []string {
+	return []string{notification.ChannelWhatsApp}
+}
+func (n *WhatsAppAlert) ToWhatsApp(notification.Notifiable) (*notification.WhatsAppMessage, error) {
+	return &notification.WhatsAppMessage{Template: n.Template, Language: "en", Params: []string{"Ann", "25.00"}}, nil
+}
+
+func TestWhatsAppNotification(t *testing.T) {
+	ctx := context.Background()
+	mgr := notification.NewManager()
+	spy := &whatsAppSpy{}
+	mgr.RegisterChannel("whatsapp", notification.NewWhatsAppChannel(spy))
+
+	// routed through RouteNotificationFor, or addressed on demand
+	if err := mgr.Send(ctx, []notification.Notifiable{notification.OnDemand("whatsapp", "+94770000000")}, &WhatsAppAlert{Template: "payout_sent"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(spy.got) != 1 || spy.got[0].To != "+94770000000" || spy.got[0].Template != "payout_sent" || len(spy.got[0].Params) != 2 {
+		t.Fatalf("sent %+v", spy.got)
+	}
+	// no number: skipped, no error
+	if err := mgr.Send(ctx, []notification.Notifiable{&TestUser{ID: 1}}, &WhatsAppAlert{Template: "x"}); err != nil || len(spy.got) != 1 {
+		t.Fatalf("unrouted: %v %d", err, len(spy.got))
+	}
+	// the default driver logs
+	if err := notification.NewWhatsAppChannel(nil).Send(ctx, notification.OnDemand("whatsapp", "+1"), &WhatsAppAlert{Template: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	// a notification without ToWhatsApp is an error
+	if err := notification.NewWhatsAppChannel(spy).Send(ctx, notification.OnDemand("whatsapp", "+1"), &PushAlertNotification{}); err == nil {
+		t.Fatal("accepted a notification without ToWhatsApp")
+	}
+}
