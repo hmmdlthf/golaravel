@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **AI connector sign-in: OAuth 2.1 server (`pkg/mcp/oauth`)** ([docs](./docs/mcp.md#sign-in-oauth)):
+  - Protected resource metadata (RFC 9728) and authorization server metadata (RFC 8414) per connector; `Mount` and `MountConnector` serve them with the connector.
+  - Dynamic client registration (RFC 7591) for public clients, rate limited per IP; redirect URIs must be https or http on localhost and match exactly.
+  - Authorization code flow with PKCE S256 only; `SignIn`, `Consent`, `Brand` and `Enabled` hooks; a branded consent page with a CSRF token that cannot be framed or cached; `PasswordSignIn` (email, password and TOTP, throttled).
+  - Tokens bound to the connector URL, stored as SHA-256 hashes: access 1 hour, refresh 60 days sliding with rotation and reuse detection (a replaced refresh token revokes the connection), revocation (RFC 7009), static tokens for AI apps without OAuth.
+  - `Server.Authenticate` for `mcp.Options`; `Store` with `MemoryStore` and `SQLStore` (`mcp_clients`, `mcp_auth_codes`, `mcp_tokens`; SQLite, MySQL, Postgres; `Migrate`); `Prune`; `oauthtest.Run` for custom stores.
+
 ---
 
 ## [v1.29.0] - 2026-12-07

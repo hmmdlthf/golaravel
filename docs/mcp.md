@@ -30,6 +30,9 @@ srv.Register(products.MCP{}, reports.MCP{})
 mcp.Mount(app, "/app/mcp", srv)
 ```
 
+`Authenticate` usually comes from the connector's OAuth server
+([below](#sign-in-oauth)).
+
 ## Tools
 
 ```go
@@ -135,3 +138,72 @@ mcp.Tool{Name: "payout_request", Confirm: mcp.ConfirmInPanel, Summary: func(a mc
 - An unauthenticated request gets `401` with
   `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource<path>"`
   (RFC 9728); change it with `Options.ResourceMetadataURL`.
+
+## Sign-in (OAuth)
+
+`pkg/mcp/oauth` is the OAuth 2.1 server AI apps use to connect: the user
+adds the connector URL in the AI app, signs in on your page, allows access,
+and the app gets a token bound to that URL.
+
+```go
+import "github.com/golaravel/golaravel/pkg/mcp/oauth"
+
+store, _ := oauth.NewSQLStore(db, database.Postgres) // or oauth.NewMemoryStore()
+_ = store.Migrate(ctx)                                 // mcp_clients, mcp_auth_codes, mcp_tokens
+
+as := oauth.New(oauth.Options{
+	Store:        store,
+	ResourcePath: "/app/mcp", // tokens are bound to <origin>/app/mcp
+	Base:         "/app",     // endpoints at /app/oauth/..., issuer <origin>/app
+	Panel:        "app",
+	SignIn: oauth.PasswordSignIn(oauth.PasswordSignInOptions{
+		Secret:     appKey, // 32+ bytes, same on every instance
+		Check:      checkPassword,
+		TOTPSecret: userTOTPSecret, // "" when the user has no 2FA
+	}),
+	Brand:   func(r *http.Request) oauth.Brand { return oauth.Brand{Name: "Acme", LogoURL: logo, PrimaryColor: "#0f766e"} },
+	Enabled: func(ctx context.Context, id *oauth.Identity) error { return planAllowsConnector(ctx, id.TenantID) },
+	User:    loadActiveUser, // an error refuses calls (disabled user)
+})
+srv := mcp.NewServer(mcp.Options{Authenticate: as.Authenticate, ...})
+oauth.MountConnector(app, as, srv) // on the root router
+```
+
+| Path | What |
+|---|---|
+| `GET /.well-known/oauth-protected-resource/app/mcp` | RFC 9728 metadata (the connector's 401 points here) |
+| `GET /.well-known/oauth-authorization-server/app` | RFC 8414 metadata (also at `/app/.well-known/oauth-authorization-server`) |
+| `POST /app/oauth/register` | dynamic client registration (RFC 7591) |
+| `GET, POST /app/oauth/authorize` | sign-in, consent, code |
+| `POST /app/oauth/token` | code (PKCE) and refresh exchanges |
+| `POST /app/oauth/revoke` | revocation (RFC 7009) |
+
+- **Sign-in.** `SignIn(w, r)` returns who is signed in, or renders a
+  sign-in page (or redirects to one that comes back to `r`'s URL) and
+  returns false. `PasswordSignIn` is ready: email and password, then a TOTP
+  code with 2FA, throttled per IP and email, kept in a signed cookie for 15
+  minutes only for connecting. A panel passes its own session instead.
+- **Consent.** A branded page (replace it with `Options.Consent`) shows the
+  app, the account and "see" or "see and change". It has a CSRF token
+  (double-submit, `SameSite=Lax`), `X-Frame-Options: DENY`,
+  `frame-ancestors 'none'` and `no-store`. `Enabled` errors are shown and
+  nothing is granted.
+- **Clients** are public (PKCE, no secret). Redirect URIs must be https or
+  http on localhost and match exactly; registration is limited to
+  `RegisterLimit` (20) per IP per hour.
+- **Codes** are single use and live 5 minutes; a failed exchange still
+  uses the code.
+- **Tokens** are random (`mcpa_`, `mcpr_`, `mcps_` prefixes), stored as
+  SHA-256 hashes and bound to `<origin><ResourcePath>`: a token for
+  `/app/mcp` does not work on `/platform/mcp` or on another host. Access
+  tokens live 1 hour; refresh tokens 60 days from their last use. Each
+  refresh rotates both; presenting a replaced refresh token again revokes
+  the whole connection.
+- **Static tokens** for AI apps without OAuth (Cursor, Gemini CLI, Claude
+  Code): `as.CreateStaticToken(ctx, oauth.StaticToken{Identity, Audience, Scopes, Label, ExpiresAt})`
+  returns the secret once. No refresh.
+- **Connected apps pages** list `as.Store().Tokens(ctx, oauth.TokenFilter{UserID: id, ActiveOnly: true})`
+  and call `as.Revoke(ctx, tokenID, userID)` (admins: `Store().RevokeToken`).
+- Run `as.Prune(ctx)` daily: expired codes, connections ended 30 days ago,
+  clients unused for 30 days.
+- `oauthtest.Run(t, store)` checks a custom `Store`.
