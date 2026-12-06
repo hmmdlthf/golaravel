@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.29.0] - 2026-12-07
+
 ### Added
 - **AI connector: MCP server (`pkg/mcp`)** for AI apps (Claude, ChatGPT, Gemini, Cursor) ([docs](./docs/mcp.md)):
   - Streamable HTTP and JSON-RPC 2.0, protocol 2024-11-05 to 2025-11-25: whole-body reads with a cap, gzip and deflate bodies, batches, the request id on every error, `MCP-Protocol-Version` checks, one log line per request.
