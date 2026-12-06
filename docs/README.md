@@ -211,3 +211,8 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Issuers with gapless number sequences, tax (inclusive, exclusive, reverse charge)
    - Draft → open → paid / void / uncollectible, idempotent payments, credit notes
    - Events, templ HTML and Chrome PDF rendering, per-tenant issuers
+
+33. **[AI Connector: MCP Server (pkg/mcp)](./mcp.md)**
+   - Streamable HTTP + JSON-RPC 2.0, sessions (memory or Redis), SSE when the server must ask
+   - Tools, resources and providers; scope, ability and plan checks per caller
+   - Confirmation levels: by client, in chat (elicitation), in the panel (approval link)
