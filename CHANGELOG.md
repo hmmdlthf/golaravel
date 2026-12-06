@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`Context.Copy()`** returns a Context that stays valid after the handler returns and the Context is pooled again: it keeps the request, the container, the route parameters and a copy of the store (values set by middleware, such as the user or tenant) and writes its response nowhere. For goroutines that outlive the request, such as an AI tool call that timed out.
+
 ---
 
 ## [v1.30.0] - 2026-12-07
