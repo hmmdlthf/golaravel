@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.30.0] - 2026-12-07
+
 ### Added
 - **AI connector sign-in: OAuth 2.1 server (`pkg/mcp/oauth`)** ([docs](./docs/mcp.md#sign-in-oauth)):
   - Protected resource metadata (RFC 9728) and authorization server metadata (RFC 8414) per connector; `Mount` and `MountConnector` serve them with the connector.
