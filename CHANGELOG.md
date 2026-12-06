@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **AI connector: MCP server (`pkg/mcp`)** for AI apps (Claude, ChatGPT, Gemini, Cursor) ([docs](./docs/mcp.md)):
+  - Streamable HTTP and JSON-RPC 2.0, protocol 2024-11-05 to 2025-11-25: whole-body reads with a cap, gzip and deflate bodies, batches, the request id on every error, `MCP-Protocol-Version` checks, one log line per request.
+  - Sessions (`Mcp-Session-Id`) bound to the caller who opened them, in memory or Redis (`NewRedisSessions`, shared by several instances); SSE responses when the server must ask the client during a call; `notifications/cancelled`.
+  - `Server` hooks `Authenticate`, `Authorize`, `Enabled`, `Info`, `Audit`, `ToolTimeout`; `Tool`, `Resource`, `Provider` and `Set`; `Args` getters that accept what models send; `Text`, `JSON` (with `structuredContent`) and `Error` results. Read-only tools need the `read` scope and others `write`; `tools/list` is filtered per caller and `tools/call` checks again. Go errors, timeouts and panics become `isError` results.
+  - Confirmation levels `ConfirmNone`, `ConfirmByClient`, `ConfirmInChat` (form elicitation) and `ConfirmInPanel` (URL elicitation, or an approval link and a retry), set by `ConfirmPolicy` and per tool. Approvals (`ApprovalStore`, `MemoryApprovals`, `Server.Approve` / `Reject`) match one caller, tool and exact arguments, and run once. `Elicit` lets a handler ask its own question.
+  - `Mount` on a GoLaravel router or group.
+- **`context.ResponseWriter` has `Flush` and `Unwrap`**, so streamed responses (SSE) and `http.NewResponseController` work through GoLaravel handlers.
+
 ---
 
 ## [v1.28.0] - 2026-12-02

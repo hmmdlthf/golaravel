@@ -94,6 +94,23 @@ func (rw *ResponseWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// Flush sends buffered data to the client (writing the headers first if
+// needed), for streamed responses such as server-sent events.
+func (rw *ResponseWriter) Flush() {
+	if !rw.written {
+		rw.WriteHeader(rw.status)
+	}
+	if f, ok := rw.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap returns the underlying writer, so http.NewResponseController
+// can reach it (write deadlines, flushing).
+func (rw *ResponseWriter) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
+}
+
 // Context represents the context of the current HTTP request.
 // It is recycled via sync.Pool to achieve zero heap allocations on the hot path.
 type Context struct {
