@@ -53,15 +53,15 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			code_hash %s PRIMARY KEY, client_id %s NOT NULL, audience %s NOT NULL, tenant_id %s NOT NULL DEFAULT '',
 			user_id %s NOT NULL, scopes %s NOT NULL, code_challenge %s NOT NULL, redirect_uri %s NOT NULL,
-			expires_at BIGINT NOT NULL, used_at BIGINT NOT NULL DEFAULT 0)`, s.codes, k, k, text, k, k, k, k, text),
+			expires_at BIGINT NOT NULL, used_at BIGINT NOT NULL DEFAULT 0, areas_off %s)`, s.codes, k, k, text, k, k, k, k, text, text),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, client_id %s NOT NULL, audience %s NOT NULL, panel %s NOT NULL DEFAULT '',
 			tenant_id %s NOT NULL DEFAULT '', user_id %s NOT NULL, scopes %s NOT NULL,
 			access_hash %s NOT NULL, access_expires_at BIGINT NOT NULL DEFAULT 0,
 			refresh_hash %s, prev_refresh_hash %s, refresh_expires_at BIGINT NOT NULL DEFAULT 0,
 			label %s NOT NULL DEFAULT '', created_at BIGINT NOT NULL, last_used_at BIGINT NOT NULL DEFAULT 0,
-			last_ip %s NOT NULL DEFAULT '', revoked_at BIGINT NOT NULL DEFAULT 0)`,
-			s.toks, k, k, text, k, k, k, k, k, k, k, k, k),
+			last_ip %s NOT NULL DEFAULT '', revoked_at BIGINT NOT NULL DEFAULT 0, areas_off %s)`,
+			s.toks, k, k, text, k, k, k, k, k, k, k, k, k, text),
 	}
 	for _, q := range stmts {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
@@ -96,7 +96,43 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	// tables made before per-connection areas (v1.33.0)
+	for _, t := range []string{s.codes, s.toks} {
+		if s.hasColumn(ctx, t, "areas_off") {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s ADD COLUMN areas_off %s", t, text)); err != nil {
+			return fmt.Errorf("oauth: add areas_off to %s: %w", t, err)
+		}
+	}
 	return nil
+}
+
+func (s *SQLStore) hasColumn(ctx context.Context, table, col string) bool {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+col+" FROM "+table+" WHERE 1 = 0")
+	if err != nil {
+		return false
+	}
+	rows.Close()
+	return true
+}
+
+// areasText stores areas as a JSON array (NULL for none).
+func areasText(a []string) any {
+	if len(a) == 0 {
+		return nil
+	}
+	raw, _ := json.Marshal(a)
+	return string(raw)
+}
+
+func parseAreas(ns sql.NullString) []string {
+	if !ns.Valid || ns.String == "" {
+		return nil
+	}
+	var out []string
+	_ = json.Unmarshal([]byte(ns.String), &out)
+	return out
 }
 
 func unix(t time.Time) int64 {
@@ -153,9 +189,9 @@ func (s *SQLStore) TouchClient(ctx context.Context, id string, at time.Time) err
 
 func (s *SQLStore) CreateCode(ctx context.Context, c *AuthCode) error {
 	_, err := s.db.ExecContext(ctx, s.q(fmt.Sprintf(
-		`INSERT INTO %s (code_hash, client_id, audience, tenant_id, user_id, scopes, code_challenge, redirect_uri, expires_at, used_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`, s.codes)),
-		c.CodeHash, c.ClientID, c.Audience, c.TenantID, c.UserID, joinScopes(c.Scopes), c.CodeChallenge, c.RedirectURI, unix(c.ExpiresAt))
+		`INSERT INTO %s (code_hash, client_id, audience, tenant_id, user_id, scopes, code_challenge, redirect_uri, expires_at, used_at, areas_off)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`, s.codes)),
+		c.CodeHash, c.ClientID, c.Audience, c.TenantID, c.UserID, joinScopes(c.Scopes), c.CodeChallenge, c.RedirectURI, unix(c.ExpiresAt), areasText(c.AreasOff))
 	return err
 }
 
@@ -163,10 +199,12 @@ func (s *SQLStore) ConsumeCode(ctx context.Context, h string, at time.Time) (*Au
 	var c AuthCode
 	var scopes string
 	var exp, used int64
+	var areas sql.NullString
 	err := s.db.QueryRowContext(ctx, s.q(fmt.Sprintf(
-		`SELECT code_hash, client_id, audience, tenant_id, user_id, scopes, code_challenge, redirect_uri, expires_at, used_at
+		`SELECT code_hash, client_id, audience, tenant_id, user_id, scopes, code_challenge, redirect_uri, expires_at, used_at, areas_off
 		 FROM %s WHERE code_hash = ?`, s.codes)), h).
-		Scan(&c.CodeHash, &c.ClientID, &c.Audience, &c.TenantID, &c.UserID, &scopes, &c.CodeChallenge, &c.RedirectURI, &exp, &used)
+		Scan(&c.CodeHash, &c.ClientID, &c.Audience, &c.TenantID, &c.UserID, &scopes, &c.CodeChallenge, &c.RedirectURI, &exp, &used, &areas)
+	c.AreasOff = parseAreas(areas)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -191,7 +229,7 @@ func (s *SQLStore) ConsumeCode(ctx context.Context, h string, at time.Time) (*Au
 
 const tokenCols = `t.id, t.client_id, COALESCE(c.client_name, ''), t.audience, t.panel, t.tenant_id, t.user_id, t.scopes,
 	t.access_hash, t.access_expires_at, COALESCE(t.refresh_hash, ''), COALESCE(t.prev_refresh_hash, ''), t.refresh_expires_at,
-	t.label, t.created_at, t.last_used_at, t.last_ip, t.revoked_at`
+	t.label, t.created_at, t.last_used_at, t.last_ip, t.revoked_at, t.areas_off`
 
 func (s *SQLStore) selectTokens(where string) string {
 	return s.q(fmt.Sprintf("SELECT %s FROM %s t LEFT JOIN %s c ON c.client_id = t.client_id WHERE %s", tokenCols, s.toks, s.clients, where))
@@ -201,10 +239,12 @@ func scanToken(sc interface{ Scan(...any) error }) (*Token, error) {
 	var t Token
 	var scopes string
 	var accExp, refExp, created, last, revoked int64
+	var areas sql.NullString
 	if err := sc.Scan(&t.ID, &t.ClientID, &t.ClientName, &t.Audience, &t.Panel, &t.TenantID, &t.UserID, &scopes,
-		&t.AccessHash, &accExp, &t.RefreshHash, &t.PrevRefreshHash, &refExp, &t.Label, &created, &last, &t.LastIP, &revoked); err != nil {
+		&t.AccessHash, &accExp, &t.RefreshHash, &t.PrevRefreshHash, &refExp, &t.Label, &created, &last, &t.LastIP, &revoked, &areas); err != nil {
 		return nil, err
 	}
+	t.AreasOff = parseAreas(areas)
 	t.Scopes = splitScopes(scopes)
 	t.AccessExpiresAt, t.RefreshExpiresAt = fromUnix(accExp), fromUnix(refExp)
 	t.CreatedAt, t.LastUsedAt, t.RevokedAt = fromUnix(created), fromUnix(last), fromUnix(revoked)
@@ -225,11 +265,11 @@ func (s *SQLStore) one(ctx context.Context, where string, args ...any) (*Token, 
 func (s *SQLStore) CreateToken(ctx context.Context, t *Token) error {
 	_, err := s.db.ExecContext(ctx, s.q(fmt.Sprintf(
 		`INSERT INTO %s (id, client_id, audience, panel, tenant_id, user_id, scopes, access_hash, access_expires_at,
-		 refresh_hash, prev_refresh_hash, refresh_expires_at, label, created_at, last_used_at, last_ip, revoked_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.toks)),
+		 refresh_hash, prev_refresh_hash, refresh_expires_at, label, created_at, last_used_at, last_ip, revoked_at, areas_off)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.toks)),
 		t.ID, t.ClientID, t.Audience, t.Panel, t.TenantID, t.UserID, joinScopes(t.Scopes), t.AccessHash, unix(t.AccessExpiresAt),
 		nullStr(t.RefreshHash), nullStr(t.PrevRefreshHash), unix(t.RefreshExpiresAt), t.Label, unix(t.CreatedAt),
-		unix(t.LastUsedAt), t.LastIP, unix(t.RevokedAt))
+		unix(t.LastUsedAt), t.LastIP, unix(t.RevokedAt), areasText(t.AreasOff))
 	return err
 }
 
@@ -264,6 +304,19 @@ func (s *SQLStore) RotateToken(ctx context.Context, id, old string, r Rotation) 
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		return ErrConflict
+	}
+	return nil
+}
+
+func (s *SQLStore) SetAreasOff(ctx context.Context, id string, areasOff []string) error {
+	res, err := s.db.ExecContext(ctx, s.q(fmt.Sprintf("UPDATE %s SET areas_off = ? WHERE id = ?", s.toks)), areasText(areasOff), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := s.Token(ctx, id); err != nil { // MySQL counts changed rows only
+			return err
+		}
 	}
 	return nil
 }

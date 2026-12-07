@@ -17,7 +17,11 @@ type ConsentView struct {
 	Scopes       []string
 	CanChange    bool   // write access is asked for
 	Disabled     string // why the connector is off for this user ("" = on)
-	Error        string
+	// Areas are offered as checkboxes named "area" (value Area.Key), all
+	// ticked; Notice is shown above them.
+	Areas  []Area
+	Notice string
+	Error  string
 	// The form posts to Action with fields CSRFField=CSRFToken and
 	// decision=allow|deny.
 	Action    string
@@ -150,10 +154,13 @@ input[type=email],input[type=password],input[type=text]{width:100%;box-sizing:bo
 var consentBody = template.Must(template.New("consent").Parse(`<h1>Connect {{.ClientName}}?</h1>
 {{if .Error}}<div class="err" role="alert">{{.Error}}</div>{{end}}
 {{if .Disabled}}<div class="err" role="alert">{{.Disabled}}</div>{{end}}
-<p><strong>{{.ClientName}}</strong> wants to use {{.Brand.Name}} as <strong>{{if .Identity.Name}}{{.Identity.Name}}{{else}}{{.Identity.Email}}{{end}}</strong>. It will be able to:</p>
-<ul><li>see what you can see in {{.Brand.Name}}</li>{{if .CanChange}}<li>make changes you are allowed to make (it may ask you first for risky ones)</li>{{end}}</ul>
+<p><strong>{{.ClientName}}</strong> wants to use {{.Brand.Name}} as <strong>{{if .Identity.Name}}{{.Identity.Name}}{{else}}{{.Identity.Email}}{{end}}</strong>. {{if .Areas}}It will work only in the areas you tick, with your own access{{if .CanChange}}, and may change things where it says so (it may ask you first for risky ones){{end}}:{{else}}It will be able to:{{end}}</p>
+{{if .Notice}}<p>{{.Notice}}</p>{{end}}
+{{if .Areas}}<fieldset style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;margin:0 0 14px"><legend style="font-size:.85rem;font-weight:600;padding:0 4px">Where it may work</legend>
+{{range .Areas}}<label style="display:flex;gap:8px;align-items:center;margin:6px 0;font-weight:400"><input type="checkbox" name="area" value="{{.Key}}" checked form="consent-form"> {{.Label}}{{if .Change}} <span style="color:#64748b;font-size:.8rem">(see and change)</span>{{end}}</label>{{end}}
+</fieldset>{{else}}<ul><li>see what you can see in {{.Brand.Name}}</li>{{if .CanChange}}<li>make changes you are allowed to make (it may ask you first for risky ones)</li>{{end}}</ul>{{end}}
 <p>It receives access at <strong>{{.RedirectHost}}</strong>. You can disconnect it at any time in your profile.</p>
-<form method="post" action="{{.Action}}">
+<form method="post" action="{{.Action}}" id="consent-form">
 <input type="hidden" name="{{.CSRFField}}" value="{{.CSRFToken}}">
 <div class="actions"><button type="submit" name="decision" value="deny" class="secondary">Cancel</button>
 {{if not .Disabled}}<button type="submit" name="decision" value="allow" class="primary">Allow</button>{{end}}</div>

@@ -50,6 +50,14 @@ type Brand struct {
 	PoweredBy    string
 }
 
+// Area is a part of the app an AI connection may be given, e.g. a menu
+// group ("sales", "Sales") or a module ("themes", "Themes").
+type Area struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Change bool   `json:"change,omitempty"` // the AI may also change things here
+}
+
 // Options configures a Server: the OAuth 2.1 authorization server for one
 // connector URL.
 type Options struct {
@@ -80,6 +88,11 @@ type Options struct {
 	// Enabled is checked when the user signs in to connect: an error (the
 	// AI connector is not in the plan) is shown and nothing is granted.
 	Enabled func(ctx context.Context, id *Identity) error
+	// Areas lists the areas the signed-in user's AI could use, offered as
+	// checkboxes on the consent page (all ticked; the unticked ones are
+	// stored on the connection as AreasOff), and an optional notice shown
+	// above them (e.g. "AI is switched off for your role"). nil: no areas.
+	Areas func(r *http.Request, id *Identity) (areas []Area, notice string)
 	// User loads the token's user for mcp.Caller; an error refuses the
 	// call (disabled user). nil uses auth.SimpleUser{ID: UserID}.
 	User func(ctx context.Context, t *Token) (auth.Authenticatable, error)
@@ -485,6 +498,14 @@ func (s *Server) ServeAuthorize(w http.ResponseWriter, r *http.Request) {
 			view.Disabled = err.Error()
 		}
 	}
+	if s.o.Areas != nil && view.Disabled == "" {
+		view.Areas, view.Notice = s.o.Areas(r, id)
+		if !view.CanChange {
+			for i := range view.Areas {
+				view.Areas[i].Change = false
+			}
+		}
+	}
 
 	if r.Method == http.MethodGet || r.PostFormValue("decision") == "" {
 		view.CSRFToken = setCSRF(w, r, s.cookiePath())
@@ -506,10 +527,22 @@ func (s *Server) ServeAuthorize(w http.ResponseWriter, r *http.Request) {
 		s.redirectError(w, r, a, "access_denied", view.Disabled)
 		return
 	}
+	// The areas the user unticked (only those offered count).
+	var areasOff []string
+	ticked := map[string]bool{}
+	for _, k := range r.PostForm["area"] {
+		ticked[k] = true
+	}
+	for _, ar := range view.Areas {
+		if !ticked[ar.Key] {
+			areasOff = append(areasOff, ar.Key)
+		}
+	}
 	code := randomString(codePrefix, 32)
 	if err := s.o.Store.CreateCode(r.Context(), &AuthCode{
 		CodeHash: Hash(code), ClientID: a.client.ClientID, Audience: a.audience, TenantID: id.TenantID, UserID: id.UserID,
 		Scopes: a.scopes, CodeChallenge: a.challenge, RedirectURI: a.redirectURI, ExpiresAt: time.Now().Add(s.o.CodeTTL),
+		AreasOff: areasOff,
 	}); err != nil {
 		s.logger().Error("mcp oauth: saving code", "error", err)
 		s.redirectError(w, r, a, "server_error", "")
@@ -626,7 +659,7 @@ func (s *Server) exchangeCode(w http.ResponseWriter, r *http.Request, f url.Valu
 		access, refresh := randomString(accessPrefix, 32), randomString(refreshPrefix, 32)
 		t := &Token{
 			ID: randomString("", 16), ClientID: code.ClientID, Audience: code.Audience, Panel: s.o.Panel,
-			TenantID: code.TenantID, UserID: code.UserID, Scopes: code.Scopes,
+			TenantID: code.TenantID, UserID: code.UserID, Scopes: code.Scopes, AreasOff: code.AreasOff,
 			AccessHash: Hash(access), AccessExpiresAt: now.Add(s.o.AccessTTL),
 			RefreshHash: Hash(refresh), RefreshExpiresAt: now.Add(s.o.RefreshTTL),
 			CreatedAt: now, LastUsedAt: now, LastIP: s.clientIP(r),
@@ -790,7 +823,7 @@ func (s *Server) Authenticate(r *http.Request) (*mcp.Caller, error) {
 	return &mcp.Caller{
 		User: user, TenantID: t.TenantID, Audience: t.Audience, Scopes: t.Scopes,
 		ClientID: t.ClientID, ClientName: t.ClientName, TokenID: t.ID,
-		Values: map[string]any{"panel": t.Panel, "token": t},
+		Values: map[string]any{"panel": t.Panel, "token": t, "areas_off": t.AreasOff},
 	}, nil
 }
 
@@ -801,6 +834,7 @@ type StaticToken struct {
 	Audience  string // the connector URL; Server.Audience(r) for the current host
 	Scopes    []string
 	Label     string    // shown as the app's name, e.g. "Cursor on my laptop"
+	AreasOff  []string  // areas this token may not use
 	ExpiresAt time.Time // zero = never; prefer an expiry
 }
 
@@ -826,7 +860,7 @@ func (s *Server) CreateStaticToken(ctx context.Context, st StaticToken) (secret 
 	now := time.Now()
 	t = &Token{
 		ID: randomString("", 16), ClientID: StaticClientID, Audience: st.Audience, Panel: s.o.Panel,
-		TenantID: st.Identity.TenantID, UserID: st.Identity.UserID, Scopes: st.Scopes,
+		TenantID: st.Identity.TenantID, UserID: st.Identity.UserID, Scopes: st.Scopes, AreasOff: st.AreasOff,
 		AccessHash: Hash(secret), AccessExpiresAt: st.ExpiresAt, Label: label, CreatedAt: now,
 	}
 	if err := s.o.Store.CreateToken(ctx, t); err != nil {
@@ -847,6 +881,28 @@ func (s *Server) Revoke(ctx context.Context, id, userID string) error {
 		return ErrNotFound
 	}
 	return s.o.Store.RevokeToken(ctx, id, time.Now())
+}
+
+// SetAreasOff changes the areas connection id of userID may not use
+// (Connected apps page). An admin page uses Store().SetAreasOff.
+func (s *Server) SetAreasOff(ctx context.Context, id, userID string, areasOff []string) error {
+	t, err := s.o.Store.Token(ctx, id)
+	if err != nil {
+		return err
+	}
+	if t.UserID != userID {
+		return ErrNotFound
+	}
+	return s.o.Store.SetAreasOff(ctx, id, areasOff)
+}
+
+// AreasOff returns the areas the caller's connection may not use.
+func AreasOff(c *mcp.Caller) []string {
+	if c == nil || c.Values == nil {
+		return nil
+	}
+	a, _ := c.Values["areas_off"].([]string)
+	return a
 }
 
 // Prune deletes expired codes, connections that ended more than 30 days

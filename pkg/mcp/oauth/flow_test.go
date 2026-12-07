@@ -13,6 +13,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -769,5 +770,84 @@ func TestAliasPath(t *testing.T) {
 	// The platform connector has no alias.
 	if r, _ := http.Get(e.base + "/.well-known/oauth-protected-resource/platform/mcp"); r.StatusCode != 200 {
 		t.Fatalf("platform prm %d", r.StatusCode)
+	}
+}
+
+func TestConsentAreas(t *testing.T) {
+	e := newEnv(t, func(o *oauth.Options) {
+		o.Areas = func(r *http.Request, id *oauth.Identity) ([]oauth.Area, string) {
+			if id.UserID == "bob" {
+				return nil, "AI is switched off for your role."
+			}
+			return []oauth.Area{{Key: "sales", Label: "Sales", Change: true}, {Key: "finance", Label: "Finance"}}, ""
+		}
+	})
+	cid, _ := e.register("app")
+	v, ch := pkce()
+	b := e.browser()
+	au := authorizeURL(e.base, "app", cid, ch, nil)
+	consent := e.signIn(b, au, "alice@x.test", "pw-alice")
+	for _, want := range []string{`name="area" value="sales"`, `name="area" value="finance"`, "Sales <span", "(see and change)", "only in the areas you tick"} {
+		if !strings.Contains(consent, want) {
+			t.Fatalf("consent lacks %q: %.1200s", want, consent)
+		}
+	}
+	// Untick Finance.
+	res, err := b.PostForm(au, url.Values{"csrf_token": {csrfOf(t, consent)}, "decision": {"allow"}, "area": {"sales"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, res)
+	loc, _ := url.Parse(res.Header.Get("Location"))
+	access, refresh, _, st := e.exchange("app", cid, loc.Query().Get("code"), v)
+	if st != 200 {
+		t.Fatalf("exchange %d", st)
+	}
+	tok, _ := e.store.TokenByAccess(context.Background(), oauth.Hash(access))
+	if !reflect.DeepEqual(tok.AreasOff, []string{"finance"}) {
+		t.Fatalf("areas off %v", tok.AreasOff)
+	}
+	req := httptest.NewRequest(http.MethodPost, e.base+"/app/mcp", nil)
+	req.Host = strings.TrimPrefix(e.base, "http://")
+	req.Header.Set("Authorization", "Bearer "+access)
+	c, err := e.app.Authenticate(req)
+	if err != nil || !reflect.DeepEqual(oauth.AreasOff(c), []string{"finance"}) {
+		t.Fatalf("caller areas %v %v", c, err)
+	}
+	// Refreshing keeps them; the user can change them later, others cannot.
+	if _, st := e.token("app", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}}); st != 200 {
+		t.Fatalf("refresh %d", st)
+	}
+	if err := e.app.SetAreasOff(context.Background(), tok.ID, "mallory", nil); !errors.Is(err, oauth.ErrNotFound) {
+		t.Fatalf("other user: %v", err)
+	}
+	if err := e.app.SetAreasOff(context.Background(), tok.ID, "alice", nil); err != nil {
+		t.Fatal(err)
+	}
+	if tok, _ := e.store.Token(context.Background(), tok.ID); tok.AreasOff != nil {
+		t.Fatalf("after set %v", tok.AreasOff)
+	}
+
+	// Read-only connections offer no changes; a notice replaces the areas.
+	ro := authorizeURL(e.base, "app", cid, ch, url.Values{"scope": {"read"}})
+	res, _ = b.Get(ro)
+	if page := read(t, res); strings.Contains(page, "(see and change)") {
+		t.Fatal("read-only consent offers changes")
+	}
+	nb := e.browser()
+	if page := e.signIn(nb, ro, "bob@x.test", "pw-bob"); strings.Contains(page, "Connect Claude?") {
+		t.Fatalf("bob has 2FA, expected the code step: %.300s", page)
+	}
+}
+
+func TestStaticTokenAreas(t *testing.T) {
+	e := newEnv(t, nil)
+	_, tok, err := e.app.CreateStaticToken(context.Background(), oauth.StaticToken{Identity: oauth.Identity{UserID: "alice"},
+		Audience: e.base + "/app/mcp", AreasOff: []string{"finance"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.store.Token(context.Background(), tok.ID); !reflect.DeepEqual(got.AreasOff, []string{"finance"}) {
+		t.Fatalf("%v", got.AreasOff)
 	}
 }

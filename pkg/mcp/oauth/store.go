@@ -43,22 +43,28 @@ type AuthCode struct {
 	Scopes        []string
 	CodeChallenge string
 	RedirectURI   string
-	ExpiresAt     time.Time
-	UsedAt        time.Time
+	// AreasOff are the areas the user unticked on the consent page.
+	AreasOff  []string
+	ExpiresAt time.Time
+	UsedAt    time.Time
 }
 
 // Token is one connection: an AI app's access (and refresh) token for one
 // user, tenant and connector URL. Secrets are stored as SHA-256 hashes.
 // Refreshing rotates the secrets but keeps the row (ID).
 type Token struct {
-	ID               string
-	ClientID         string // StaticClientID for static tokens
-	ClientName       string // filled by stores from the client (or Label for static tokens)
-	Audience         string
-	Panel            string
-	TenantID         string
-	UserID           string
-	Scopes           []string
+	ID         string
+	ClientID   string // StaticClientID for static tokens
+	ClientName string // filled by stores from the client (or Label for static tokens)
+	Audience   string
+	Panel      string
+	TenantID   string
+	UserID     string
+	Scopes     []string
+	// AreasOff are the areas this connection may not use (unticked when
+	// connecting or on a Connected apps page); nil = every area, so areas
+	// added later are included.
+	AreasOff         []string
 	AccessHash       string
 	AccessExpiresAt  time.Time // zero = never (static tokens only)
 	RefreshHash      string    // "" for static tokens
@@ -137,6 +143,8 @@ type Store interface {
 	// oldRefreshHash and the token is not revoked (ErrConflict otherwise).
 	RotateToken(ctx context.Context, id, oldRefreshHash string, r Rotation) error
 	TouchToken(ctx context.Context, id string, at time.Time, ip string) error
+	// SetAreasOff replaces the areas the connection may not use.
+	SetAreasOff(ctx context.Context, id string, areasOff []string) error
 	RevokeToken(ctx context.Context, id string, at time.Time) error
 	Tokens(ctx context.Context, f TokenFilter) ([]*Token, error) // newest first
 
