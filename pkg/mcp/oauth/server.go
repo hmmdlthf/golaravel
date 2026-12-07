@@ -64,6 +64,10 @@ type Options struct {
 	Panel string
 	// Scopes the connector offers; default ["read", "write"].
 	Scopes []string
+	// AliasPaths are more paths the same connector is served at (e.g.
+	// "/mcp" for a host's main panel). A token is issued for the URL the
+	// AI app connected to and works at every path of the connector.
+	AliasPaths []string
 
 	// SignIn returns who is signed in, or renders a sign-in page (or a
 	// redirect to one that comes back to r's URL) and returns false.
@@ -137,6 +141,27 @@ func (s *Server) logger() *slog.Logger {
 // Audience is the connector URL tokens are bound to, for r's host.
 func (s *Server) Audience(r *http.Request) string { return mcp.RequestOrigin(r) + s.o.ResourcePath }
 
+// Audiences are every URL of the connector on r's host: Audience and the
+// alias paths.
+func (s *Server) Audiences(r *http.Request) []string {
+	origin := mcp.RequestOrigin(r)
+	out := []string{origin + s.o.ResourcePath}
+	for _, a := range s.o.AliasPaths {
+		out = append(out, origin+a)
+	}
+	return out
+}
+
+// AliasPaths are the connector's alias paths.
+func (s *Server) AliasPaths() []string { return slices.Clone(s.o.AliasPaths) }
+
+func (s *Server) isAudience(r *http.Request, aud string) bool {
+	return slices.Contains(s.Audiences(r), strings.TrimSuffix(aud, "/"))
+}
+
+// prmPathFor is the protected resource metadata path of connector path p.
+func prmPathFor(p string) string { return "/.well-known/oauth-protected-resource" + p }
+
 // Issuer is the authorization server's identifier, for r's host.
 func (s *Server) Issuer(r *http.Request) string { return mcp.RequestOrigin(r) + s.o.Base }
 
@@ -207,8 +232,14 @@ func oauthError(w http.ResponseWriter, status int, code, desc string) {
 // ServeProtectedResource serves RFC 9728 metadata for the connector.
 func (s *Server) ServeProtectedResource(w http.ResponseWriter, r *http.Request) {
 	b := s.brand(r)
+	resource := s.Audience(r)
+	for _, a := range s.o.AliasPaths {
+		if r.URL.Path == prmPathFor(a) {
+			resource = mcp.RequestOrigin(r) + a
+		}
+	}
 	meta := map[string]any{
-		"resource":                 s.Audience(r),
+		"resource":                 resource,
 		"authorization_servers":    []string{s.Issuer(r)},
 		"bearer_methods_supported": []string{"header"},
 		"scopes_supported":         s.o.Scopes,
@@ -349,6 +380,7 @@ func (s *Server) ServeRegister(w http.ResponseWriter, r *http.Request) {
 // ---- authorize ----
 
 type authRequest struct {
+	audience    string
 	client      *Client
 	redirectURI string
 	state       string
@@ -385,8 +417,12 @@ func (s *Server) parseAuthorize(w http.ResponseWriter, r *http.Request) (*authRe
 	if q.Get("code_challenge_method") != "S256" || len(a.challenge) < 43 || len(a.challenge) > 128 {
 		return fail("invalid_request", "PKCE with code_challenge_method=S256 is required")
 	}
-	if res := q.Get("resource"); res != "" && strings.TrimSuffix(res, "/") != s.Audience(r) {
-		return fail("invalid_target", "resource must be "+s.Audience(r))
+	a.audience = s.Audience(r)
+	if res := q.Get("resource"); res != "" {
+		if !s.isAudience(r, res) {
+			return fail("invalid_target", "resource must be "+s.Audience(r))
+		}
+		a.audience = strings.TrimSuffix(res, "/")
 	}
 	if scope := strings.TrimSpace(q.Get("scope")); scope == "" {
 		a.scopes = slices.Clone(s.o.Scopes)
@@ -472,7 +508,7 @@ func (s *Server) ServeAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	code := randomString(codePrefix, 32)
 	if err := s.o.Store.CreateCode(r.Context(), &AuthCode{
-		CodeHash: Hash(code), ClientID: a.client.ClientID, Audience: s.Audience(r), TenantID: id.TenantID, UserID: id.UserID,
+		CodeHash: Hash(code), ClientID: a.client.ClientID, Audience: a.audience, TenantID: id.TenantID, UserID: id.UserID,
 		Scopes: a.scopes, CodeChallenge: a.challenge, RedirectURI: a.redirectURI, ExpiresAt: time.Now().Add(s.o.CodeTTL),
 	}); err != nil {
 		s.logger().Error("mcp oauth: saving code", "error", err)
@@ -582,7 +618,7 @@ func (s *Server) exchangeCode(w http.ResponseWriter, r *http.Request, f url.Valu
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "redirect_uri does not match the authorization request")
 	case !verifyPKCE(f.Get("code_verifier"), code.CodeChallenge):
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "PKCE verification failed")
-	case code.Audience != s.Audience(r):
+	case !s.isAudience(r, code.Audience):
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the code was issued for another connector")
 	case f.Get("resource") != "" && strings.TrimSuffix(f.Get("resource"), "/") != code.Audience:
 		oauthError(w, http.StatusBadRequest, "invalid_target", "resource must be "+code.Audience)
@@ -642,7 +678,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request, f url.Values) {
 	case f.Get("client_id") != "" && f.Get("client_id") != t.ClientID:
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "client_id does not match the token")
 		return
-	case t.Audience != s.Audience(r):
+	case !s.isAudience(r, t.Audience):
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the token was issued for another connector")
 		return
 	}
@@ -739,7 +775,7 @@ func (s *Server) Authenticate(r *http.Request) (*mcp.Caller, error) {
 		return nil, ErrTokenRevoked
 	case !t.AccessExpiresAt.IsZero() && !now.Before(t.AccessExpiresAt):
 		return nil, ErrTokenExpired
-	case t.Audience != s.Audience(r):
+	case !s.isAudience(r, t.Audience):
 		return nil, ErrWrongAudience
 	}
 	var user auth.Authenticatable = &auth.SimpleUser{ID: t.UserID}

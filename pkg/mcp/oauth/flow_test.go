@@ -707,3 +707,67 @@ func TestNewPanicsWithoutRequiredOptions(t *testing.T) {
 	}()
 	oauth.New(oauth.Options{})
 }
+
+func TestAliasPath(t *testing.T) {
+	e := newEnv(t, func(o *oauth.Options) {
+		if o.Panel == "app" {
+			o.AliasPaths = []string{"/mcp"}
+		}
+	})
+	prm := e.getJSON("/.well-known/oauth-protected-resource/mcp")
+	if prm["resource"] != e.base+"/mcp" || prm["authorization_servers"].([]any)[0] != e.base+"/app" {
+		t.Fatalf("alias prm %v", prm)
+	}
+	if as := e.getJSON("/.well-known/oauth-authorization-server"); as["issuer"] != e.base+"/app" {
+		t.Fatalf("root metadata %v", as)
+	}
+	// The challenge at the alias points at the alias's metadata.
+	req, _ := http.NewRequest(http.MethodPost, e.base+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	res, _ := http.DefaultClient.Do(req)
+	read(t, res)
+	if res.StatusCode != 401 || !strings.Contains(res.Header.Get("WWW-Authenticate"), e.base+"/.well-known/oauth-protected-resource/mcp") {
+		t.Fatalf("alias challenge %d %q", res.StatusCode, res.Header.Get("WWW-Authenticate"))
+	}
+
+	// An app that connected to /mcp gets a token for /mcp that works at
+	// both paths of the connector, and nowhere else.
+	cid, _ := e.register("app")
+	v, ch := pkce()
+	b := e.browser()
+	au := authorizeURL(e.base, "app", cid, ch, url.Values{"resource": {e.base + "/mcp"}})
+	u := e.decide(b, au, e.signIn(b, au, "alice@x.test", "pw-alice"), "allow")
+	m, st := e.token("app", url.Values{"grant_type": {"authorization_code"}, "code": {u.Query().Get("code")}, "client_id": {cid},
+		"code_verifier": {v}, "resource": {e.base + "/mcp"}})
+	access, _ := m["access_token"].(string)
+	if st != 200 || access == "" {
+		t.Fatalf("token %d %v", st, m)
+	}
+	toks, _ := e.store.Tokens(context.Background(), oauth.TokenFilter{UserID: "alice"})
+	if len(toks) != 1 || toks[0].Audience != e.base+"/mcp" {
+		t.Fatalf("audience %+v", toks)
+	}
+	for _, path := range []string{"/mcp", "/app/mcp"} {
+		req, _ := http.NewRequest(http.MethodPost, e.base+path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami"}}`))
+		req.Header.Set("Authorization", "Bearer "+access)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body := read(t, res); res.StatusCode != 200 || !strings.Contains(body, "alice@t1") {
+			t.Fatalf("%s: %d %s", path, res.StatusCode, body)
+		}
+	}
+	if _, st, _ := e.whoami("platform", access); st != 401 {
+		t.Fatalf("platform accepted an app token: %d", st)
+	}
+	// A resource that is neither the connector nor its alias is refused.
+	res, _ = b.Get(authorizeURL(e.base, "app", cid, ch, url.Values{"resource": {e.base + "/other"}}))
+	read(t, res)
+	if loc, _ := url.Parse(res.Header.Get("Location")); loc.Query().Get("error") != "invalid_target" {
+		t.Fatalf("other resource: %s", loc)
+	}
+	// The platform connector has no alias.
+	if r, _ := http.Get(e.base + "/.well-known/oauth-protected-resource/platform/mcp"); r.StatusCode != 200 {
+		t.Fatalf("platform prm %d", r.StatusCode)
+	}
+}
