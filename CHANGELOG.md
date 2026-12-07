@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.33.0] - 2026-12-07
+
 ### Added
 - **Areas per AI connection** (`pkg/mcp/oauth`): `Options.Areas` offers the areas a user's AI could use on the consent page (checkboxes, all ticked, with an optional notice); the unticked ones are stored on the connection (`AuthCode.AreasOff`, `Token.AreasOff`, nil = all, so later areas are included), kept across refreshes, and exposed to tools as `oauth.AreasOff(caller)`. `Server.SetAreasOff` changes them (owner only); `StaticToken.AreasOff`. `SQLStore` stores them in a new `areas_off` column, which `Migrate` adds to existing tables.
 - **`mcp.Tool.Group`**: the area a tool belongs to, for permission screens and per-connection areas (not sent to clients).
