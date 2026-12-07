@@ -170,6 +170,37 @@ func (c *Context) Reset(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Copy returns a Context that stays valid after the handler returns and
+// this Context goes back to the pool: for goroutines that outlive the
+// request (a background job, an AI tool call that timed out). It shares the
+// Request and Container, has its own copy of the route parameters and of
+// the store (values set by middleware, such as the user or tenant), and
+// writes its response nowhere. It runs no handlers.
+func (c *Context) Copy() *Context {
+	cp := &Context{
+		Request:    c.Request,
+		params:     c.params,
+		paramCount: c.paramCount,
+		index:      -1,
+		Container:  c.Container,
+	}
+	cp.Response.Reset(discardWriter{h: http.Header{}})
+	if len(c.store) > 0 {
+		cp.store = make(map[string]any, len(c.store))
+		for k, v := range c.store {
+			cp.store[k] = v
+		}
+	}
+	return cp
+}
+
+// discardWriter is the response of a copied Context.
+type discardWriter struct{ h http.Header }
+
+func (d discardWriter) Header() http.Header         { return d.h }
+func (d discardWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (d discardWriter) WriteHeader(int)             {}
+
 // SetHandlers assigns the middleware and handler execution chain.
 func (c *Context) SetHandlers(handlers []HandlerFunc) {
 	c.handlers = handlers

@@ -130,3 +130,29 @@ func TestHandlerChainLongerThan127(t *testing.T) {
 		t.Fatalf("ran %d of 300 handlers", calls)
 	}
 }
+
+func TestCopyOutlivesReset(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	rec := httptest.NewRecorder()
+	c := context.NewContext()
+	c.Reset(rec, req)
+	c.AddParam("id", "7")
+	c.Set("tenant", "t1")
+
+	cp := c.Copy()
+	cp.Set("only_copy", true)
+	c.Reset(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/other", nil)) // back to the pool, reused
+
+	if v, _ := cp.Get("tenant"); v != "t1" || cp.Param("id") != "7" || cp.Request != req {
+		t.Fatalf("copy lost its values: %v %q", v, cp.Param("id"))
+	}
+	if _, ok := c.Get("only_copy"); ok {
+		t.Fatal("copy shares its store")
+	}
+	if err := cp.String(http.StatusOK, "ignored"); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Body.Len() != 0 {
+		t.Fatal("copy wrote to the original response")
+	}
+}
