@@ -38,6 +38,7 @@ mcp.Mount(app, "/app/mcp", srv)
 ```go
 mcp.Tool{
 	Name:        "products_list",            // <area>_<verb>[_<object>]
+	Group:       "Inventory",                 // for permission screens and areas; not sent to clients
 	Title:       "List products",
 	Description: "List products, newest first. Changes nothing.",
 	Input: mcp.Object(map[string]mcp.Schema{
@@ -203,6 +204,12 @@ oauth.MountConnector(app, as, srv) // on the root router
   main panel). Each alias gets its own protected resource metadata, `MountConnector` mounts the MCP server
   there, and the authorization server metadata is also served at the host root. A token is issued for the
   URL the AI app connected to (its `resource`) and works at every path of the connector.
+- **Areas per connection.** `Options.Areas(r, identity)` returns the areas the user's AI could use (e.g.
+  menu groups and modules, each with whether the AI may also change things there) and an optional notice. The
+  consent page shows them as checkboxes, all ticked; the unticked ones are stored on the connection
+  (`Token.AreasOff`, so areas added later are included) and reach tools as `oauth.AreasOff(caller)`. A
+  Connected apps page changes them with `Server.SetAreasOff(ctx, tokenID, userID, areasOff)`; personal tokens
+  take `StaticToken.AreasOff`. The app decides what an area covers.
 - **Static tokens** for AI apps without OAuth (Cursor, Gemini CLI, Claude
   Code): `as.CreateStaticToken(ctx, oauth.StaticToken{Identity, Audience, Scopes, Label, ExpiresAt})`
   returns the secret once. No refresh.

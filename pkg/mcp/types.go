@@ -129,8 +129,11 @@ func prim(typ, description string) Schema {
 // Tool is something the AI can do. Handle runs it; everything else
 // describes it to the AI app and decides who may call it.
 type Tool struct {
-	Name        string // <area>_<verb>[_<object>], lower snake case, unique per server
-	Title       string
+	Name  string // <area>_<verb>[_<object>], lower snake case, unique per server
+	Title string
+	// Group names the area the tool belongs to ("Themes", "Reports"), for
+	// permission screens and per-connection areas. Not sent to clients.
+	Group       string
 	Description string // say what changes and where
 	Input       Schema // nil = no arguments
 	Output      Schema // optional; results then also carry structuredContent

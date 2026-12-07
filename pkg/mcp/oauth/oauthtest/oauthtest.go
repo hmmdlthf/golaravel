@@ -37,7 +37,8 @@ func Run(t *testing.T, st oauth.Store) {
 
 	t.Run("codes are single use", func(t *testing.T) {
 		code := &oauth.AuthCode{CodeHash: "h1", ClientID: "c1", Audience: "https://x/app/mcp", TenantID: "t1", UserID: "u1",
-			Scopes: []string{"read", "write"}, CodeChallenge: "ch", RedirectURI: "https://claude.ai/cb", ExpiresAt: now.Add(5 * time.Minute)}
+			Scopes: []string{"read", "write"}, CodeChallenge: "ch", RedirectURI: "https://claude.ai/cb", ExpiresAt: now.Add(5 * time.Minute),
+			AreasOff: []string{"finance", "customers"}}
 		if err := st.CreateCode(ctx, code); err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +54,8 @@ func Run(t *testing.T, st oauth.Store) {
 					mu.Lock()
 					wins++
 					mu.Unlock()
-					if got.UserID != "u1" || !reflect.DeepEqual(got.Scopes, []string{"read", "write"}) || got.Audience != code.Audience {
+					if got.UserID != "u1" || !reflect.DeepEqual(got.Scopes, []string{"read", "write"}) || got.Audience != code.Audience ||
+						!reflect.DeepEqual(got.AreasOff, []string{"finance", "customers"}) {
 						t.Errorf("code %+v", got)
 					}
 				} else if !errors.Is(err, oauth.ErrCodeUsed) {
@@ -87,6 +89,18 @@ func Run(t *testing.T, st oauth.Store) {
 		if got, reused, err := st.TokenByRefresh(ctx, "r1"); err != nil || reused || got.ID != "t1" {
 			t.Fatalf("by refresh %+v %v %v", got, reused, err)
 		}
+		if got.AreasOff != nil {
+			t.Fatalf("new token has areas off: %v", got.AreasOff)
+		}
+		if err := st.SetAreasOff(ctx, "t1", []string{"finance"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetAreasOff(ctx, "t1", []string{"finance"}); err != nil {
+			t.Fatalf("unchanged areas: %v", err)
+		}
+		if err := st.SetAreasOff(ctx, "nope", nil); !errors.Is(err, oauth.ErrNotFound) {
+			t.Fatalf("areas of a missing token: %v", err)
+		}
 		if _, _, err := st.TokenByRefresh(ctx, ""); !errors.Is(err, oauth.ErrNotFound) {
 			t.Fatalf("empty refresh: %v", err)
 		}
@@ -102,7 +116,8 @@ func Run(t *testing.T, st oauth.Store) {
 			t.Fatalf("old refresh %+v %v %v", got, reused, err)
 		}
 		got, _ = st.Token(ctx, "t1")
-		if got.AccessHash != "a2" || got.RefreshHash != "r2" || got.PrevRefreshHash != "r1" || !got.RefreshExpiresAt.Equal(rot.RefreshExpiresAt) || !got.LastUsedAt.Equal(rot.At) {
+		if got.AccessHash != "a2" || got.RefreshHash != "r2" || got.PrevRefreshHash != "r1" || !got.RefreshExpiresAt.Equal(rot.RefreshExpiresAt) || !got.LastUsedAt.Equal(rot.At) ||
+			!reflect.DeepEqual(got.AreasOff, []string{"finance"}) {
 			t.Fatalf("rotated %+v", got)
 		}
 		if _, err := st.TokenByAccess(ctx, "a1"); !errors.Is(err, oauth.ErrNotFound) {

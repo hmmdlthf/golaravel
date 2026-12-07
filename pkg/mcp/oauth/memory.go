@@ -31,6 +31,7 @@ func cloneClient(c *Client) *Client {
 func (m *MemoryStore) cloneToken(t *Token) *Token {
 	cp := *t
 	cp.Scopes = slices.Clone(t.Scopes)
+	cp.AreasOff = slices.Clone(t.AreasOff)
 	if c, ok := m.clients[t.ClientID]; ok {
 		cp.ClientName = c.ClientName
 	} else if t.Static() {
@@ -70,6 +71,7 @@ func (m *MemoryStore) CreateCode(_ context.Context, c *AuthCode) error {
 	defer m.mu.Unlock()
 	cp := *c
 	cp.Scopes = slices.Clone(c.Scopes)
+	cp.AreasOff = slices.Clone(c.AreasOff)
 	m.codes[c.CodeHash] = &cp
 	return nil
 }
@@ -95,6 +97,7 @@ func (m *MemoryStore) CreateToken(_ context.Context, t *Token) error {
 	defer m.mu.Unlock()
 	cp := *t
 	cp.Scopes = slices.Clone(t.Scopes)
+	cp.AreasOff = slices.Clone(t.AreasOff)
 	cp.ClientName = ""
 	m.tokens[t.ID] = &cp
 	return nil
@@ -158,6 +161,17 @@ func (m *MemoryStore) TouchToken(_ context.Context, id string, at time.Time, ip 
 	if t, ok := m.tokens[id]; ok {
 		t.LastUsedAt, t.LastIP = at, ip
 	}
+	return nil
+}
+
+func (m *MemoryStore) SetAreasOff(_ context.Context, id string, areasOff []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tokens[id]
+	if !ok {
+		return ErrNotFound
+	}
+	t.AreasOff = slices.Clone(areasOff)
 	return nil
 }
 
