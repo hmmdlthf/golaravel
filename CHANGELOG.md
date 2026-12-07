@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.32.0] - 2026-12-07
+
 ### Added
 - **AI connector alias paths** (`oauth.Options.AliasPaths`): serve one connector at a short URL as well, e.g. `/mcp` for a host's main panel. Each alias has its own protected resource metadata (`resource` is the alias URL), `MountConnector` mounts the MCP server there, the authorization server metadata is also served at the host root, and a token issued for any of the connector's URLs works at all of them. `Server.Audiences` and `Server.AliasPaths` list them.
 
