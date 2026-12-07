@@ -61,6 +61,8 @@ mcp.Tool{
   tool `write`. Then the tool's own `Allow`, then `Options.Authorize`.
   `tools/list` shows only tools the caller may call, and `tools/call`
   checks again, so a role or plan change applies on the next call.
+  A refused call says why; `Options.Refusal(ctx, caller, tool)` can replace
+  the default "you do not have permission" with what the user can change.
 - **Results.** `mcp.Text(s)`, `mcp.JSON(v)` (compact JSON; also
   `structuredContent` when the tool has an `Output` schema) and
   `mcp.Error(msg, hints...)`. A returned Go error, a timeout

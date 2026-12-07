@@ -62,6 +62,28 @@ func TestToolFilteringByScopeAbilityAndAllow(t *testing.T) {
 	}
 }
 
+// Refusal explains a refusal; "" falls back to the default text.
+func TestToolRefusalReason(t *testing.T) {
+	srv := newTestServer(Options{
+		Authorize: func(ctx context.Context, c *Caller, t *Tool) bool { return false },
+		Refusal: func(ctx context.Context, c *Caller, t *Tool) string {
+			if t.Name == "themes_publish" {
+				return "AI change is off for themes on your role"
+			}
+			return ""
+		},
+	},
+		Tool{Name: "themes_publish", Ability: "themes.update", Handle: noop},
+		Tool{Name: "notes_add", Ability: "notes.create", Handle: noop},
+	)
+	if out := call(t, srv, rw, "themes_publish", nil); !out.Result.IsError || out.text() != "AI change is off for themes on your role" {
+		t.Fatalf("refusal: %+v", out)
+	}
+	if out := call(t, srv, rw, "notes_add", nil); !strings.Contains(out.text(), "do not have permission to use notes_add") {
+		t.Fatalf("default refusal: %+v", out)
+	}
+}
+
 func TestToolSpecs(t *testing.T) {
 	srv := newTestServer(Options{},
 		Tool{Name: "a", Title: "A tool", Description: "does a", Annotations: Annotations{ReadOnly: true}, Handle: noop},
