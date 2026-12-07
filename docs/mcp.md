@@ -199,6 +199,10 @@ oauth.MountConnector(app, as, srv) // on the root router
   tokens live 1 hour; refresh tokens 60 days from their last use. Each
   refresh rotates both; presenting a replaced refresh token again revokes
   the whole connection.
+- **Alias paths.** `AliasPaths: []string{"/mcp"}` serves the same connector at a short URL too (a host's
+  main panel). Each alias gets its own protected resource metadata, `MountConnector` mounts the MCP server
+  there, and the authorization server metadata is also served at the host root. A token is issued for the
+  URL the AI app connected to (its `resource`) and works at every path of the connector.
 - **Static tokens** for AI apps without OAuth (Cursor, Gemini CLI, Claude
   Code): `as.CreateStaticToken(ctx, oauth.StaticToken{Identity, Audience, Scopes, Label, ExpiresAt})`
   returns the secret once. No refresh.
