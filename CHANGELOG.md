@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Refusal reasons** (`pkg/mcp`): `Options.Refusal` says why `Authorize` refused a tool (e.g. "AI change is off for themes on your role"), returned to the AI app instead of the generic "you do not have permission".
+
 ---
 
 ## [v1.33.0] - 2026-12-07

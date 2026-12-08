@@ -34,6 +34,10 @@ type Options struct {
 	// Authorize decides whether c may see and call t (t.Ability is the
 	// usual input). nil allows every tool the caller's scopes allow.
 	Authorize func(ctx context.Context, c *Caller, t *Tool) bool
+	// Refusal says why Authorize refused t for c, so the AI app can tell the
+	// user what to change ("AI change is off for themes on your role").
+	// nil or "" keeps the default "you do not have permission to use <tool>".
+	Refusal func(ctx context.Context, c *Caller, t *Tool) string
 	// Enabled is checked on every request: an error (e.g. "the AI connector
 	// is not in your plan") hides all tools and is returned by every call.
 	Enabled func(ctx context.Context, c *Caller) error
@@ -584,6 +588,11 @@ func (s *Server) toolDenial(ctx context.Context, x *exchange, t *Tool) string {
 		return t.Name + " is not available to you here"
 	}
 	if s.opts.Authorize != nil && !s.opts.Authorize(ctx, c, t) {
+		if s.opts.Refusal != nil {
+			if why := s.opts.Refusal(ctx, c, t); why != "" {
+				return why
+			}
+		}
 		return "you do not have permission to use " + t.Name
 	}
 	return ""
