@@ -303,3 +303,55 @@ Things to know:
   (`kid`), and a token is only checked against the key it names. `JWKS()` lists every accepted key.
 - The ES256 signature format is checked against the example in RFC 7515, so tokens work with other
   JWT libraries.
+
+## Verification codes and links (`pkg/auth/verify`)
+
+One broker proves that someone controls an email address, a phone number or an installed app, whatever
+flow needs it. The **purpose** tells the flows apart:
+
+- `VerifyContact`: checks the address on an account.
+- `SignIn`: passwordless sign-in.
+- `ResetPassword`: proves ownership before a password is replaced.
+- `ChangeContact`: confirms a new email address or phone number.
+
+A code issued for one purpose is never accepted for another.
+
+```go
+b := verify.New(verify.Options{
+	Secret:  os.Getenv("APP_KEY"),
+	Store:   verify.CacheStore(cache.DefaultStore()), // shared across instances
+	LinkTTL: 24 * time.Hour,                          // links can outlive codes
+}).
+	Sender(verify.Email, verify.MailSender{Driver: mailer, From: "shop@example.com"}).
+	Sender(verify.SMS, verify.SMSSender{Driver: smsDriver}).
+	Sender(verify.WhatsApp, verify.WhatsAppSender{Driver: waDriver, Template: "auth_code", Language: "en"}).
+	Sender(verify.App, verify.AppSender{Driver: pushDriver, Devices: deviceStore})
+
+ch, err := b.Start(ctx, verify.Request{
+	Purpose: verify.VerifyContact, Channel: verify.Email, Address: user.Email, Subject: user.ID,
+	LinkURL: "https://shop.example.com/account/verify", Data: map[string]string{"app": "Demo Store"},
+})
+// ch.Masked = "j•••@example.com", ch.RetryAt = when "Send again" may be pressed
+
+res, err := b.CheckCode(ctx, verify.VerifyContact, verify.Email, user.Email, form.Code)
+// or from the link: res, err := b.CheckLink(ctx, r.URL.Query().Get("token"))
+if err == nil && res.Matches(user.Email) {
+	markVerified(user) // the proof is for the address the code went to
+}
+```
+
+- **Codes** are 6 digits by default. They're stored only as HMACs, work for 10 minutes, and allow 5 wrong
+  guesses. Spaces, dashes and full-width digits typed or pasted into a code are ignored.
+- **Starting again** replaces the earlier code and link. A new code can be sent after 60 seconds, and at
+  most 5 an hour go to one address. The limits return a `*ThrottleError` with `RetryAt`.
+- **Links** are single use and signed. `PeekLink` reads one without using it up, so a GET can ask
+  "Continue as j•••@example.com?" and the POST that follows calls `CheckLink`. Mail scanners open links,
+  so a GET alone should never sign anyone in.
+- **Phone numbers** must be E.164 (`+94771234567`; `0094…` is accepted). Local numbers are refused rather
+  than guessed.
+- **Senders** wrap `mail.Driver` and the notification `SMSDriver`, `WhatsAppDriver` and `PushDriver`. The
+  provider (an SMS gateway, the WhatsApp Business API, FCM) is the driver the app passes in. For
+  development, use the `Log*` drivers. `Broker.Channels()` lists the channels that have a sender, so a
+  sign-in screen offers only those.
+- `MemoryStore` serves a single process. With several instances, use `CacheStore` over Redis or the SQL
+  cache.

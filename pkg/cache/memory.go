@@ -134,6 +134,7 @@ func (s *MemoryStore) Increment(key string, value ...int64) (int64, error) {
 
 	item, exists := s.items[key]
 	var current int64
+	var exp time.Time
 
 	if exists && !item.IsExpired() {
 		switch v := item.Value.(type) {
@@ -142,10 +143,13 @@ func (s *MemoryStore) Increment(key string, value ...int64) (int64, error) {
 		case int64:
 			current = v
 		}
+		// keep the key's expiry, as Redis INCRBY does (counters made with
+		// Add or Put for a window must still run out)
+		exp = item.ExpiresAt
 	}
 
 	current += by
-	s.items[key] = &Item{Value: current}
+	s.items[key] = &Item{Value: current, ExpiresAt: exp}
 	return current, nil
 }
 

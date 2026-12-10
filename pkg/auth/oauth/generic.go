@@ -100,13 +100,14 @@ func (p *GenericOAuth2Provider) UserFromToken(token string) (*User, error) {
 	}
 
 	return &User{
-		ID:       id,
-		Nickname: nickname,
-		Name:     name,
-		Email:    email,
-		Avatar:   avatar,
-		Token:    token,
-		Raw:      raw,
-		Provider: p.name,
+		EmailVerified: claimBool(raw, "email_verified"),
+		ID:            id,
+		Nickname:      nickname,
+		Name:          name,
+		Email:         email,
+		Avatar:        avatar,
+		Token:         token,
+		Raw:           raw,
+		Provider:      p.name,
 	}, nil
 }

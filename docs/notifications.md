@@ -174,3 +174,39 @@ err = store.MarkAllAsRead(ctx, fmt.Sprintf("user_%d", user.ID))
 4. **Slack Channel (`slack`)**: Posts rich JSON webhooks with customizable sender usernames and markdown formatting.
 5. **SMS Channel (`sms`)**: Dispatches text messages via Twilio API driver or local log driver.
 5b. **WhatsApp Channel (`whatsapp`)**: Dispatches WhatsApp messages through a `WhatsAppDriver` the app supplies (the WhatsApp Business Cloud API, Twilio, a local gateway); the default driver logs. A notification implements `ToWhatsApp(notifiable) (*WhatsAppMessage, error)`, and the number comes from the message or `RouteNotificationFor("whatsapp")` (no number: skipped). Business-initiated messages usually need an approved template: set `Template`, `Language` and `Params`. Register it with `mgr.RegisterChannel("whatsapp", notification.NewWhatsAppChannel(driver))`.
+
+## 7. Devices for push (`DeviceStore`)
+
+Pushes go to the apps a person is signed in on: native Android and iOS apps (FCM or APNs tokens) and
+installed web apps (a Web Push subscription stored as JSON in `Token`). `notification.DeviceStore`
+records them:
+
+- `Register` adds or refreshes a device, and moves its token when another account signs in on it.
+- `Remove` forgets a token, on sign-out or when the provider reports it dead.
+- `Devices` lists an account's devices.
+
+Back it with a table in the app. `NewMemoryDeviceStore()` is for tests. `verify.AppSender` uses it to
+push sign-in codes.
+
+## 8. Firebase Cloud Messaging (HTTP v1)
+
+```go
+sa, _ := os.ReadFile("firebase-service-account.json") // Project settings › Service accounts › Generate new private key
+fcm, err := notification.NewFCMDriver(sa)
+fcm.RemoveInvalidFrom(deviceStore) // forget tokens FCM says are gone
+manager.Channel("push", notification.NewPushChannel(fcm))
+```
+
+- **One Firebase project reaches every installed app.** It covers Android apps, iOS apps (upload the APNs
+  key in the Firebase console and FCM forwards to Apple) and web apps that use the Firebase JS SDK.
+- **Each message goes to its `Token`, each of its `Tokens` (a few at a time) or its `Topic`.**
+  - `Title` and `Body` become the notification.
+  - `Data` values are turned into strings, as FCM requires.
+  - `Sound` and `Badge` go to Android and APNs.
+  - An `https://` `ClickAction` becomes the Web Push link.
+- **Failures are handled for you.**
+  - The access token is cached and refreshed after a 401.
+  - A 429 or 5xx is retried once.
+  - Unregistered or invalid tokens go to `OnInvalidToken` and don't fail the send.
+
+The old `FCMPushDriver` used the legacy API, which Google shut down in 2024. It is deprecated.

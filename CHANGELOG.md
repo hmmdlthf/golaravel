@@ -9,6 +9,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`pkg/auth/verify`**: one broker for verification codes and signed links, used by every sign-in flow.
+  - Purposes: `VerifyContact`, `SignIn`, `ResetPassword` and `ChangeContact`.
+  - Channels: email, SMS, WhatsApp and app push. The senders wrap `mail.Driver` and the notification
+    SMS, WhatsApp and push drivers.
+  - Codes are stored as HMACs and have a TTL, an attempt limit, a resend wait and an hourly send cap.
+  - Links are single use. `PeekLink` reads one without using it up, so a GET doesn't sign anyone in.
+  - Phone numbers are normalized to E.164, and addresses are masked for display.
+  - Stores: `MemoryStore`, and `CacheStore` over any golaravel cache.
+- **`oauth.AppleProvider`**: Sign in with Apple. It covers the web flow (form_post callback with a
+  `SameSite=None` state cookie and an ES256 client secret), ID tokens from native iOS, and
+  `ExchangeNativeCode`.
+- **`oauth.IDTokenVerifier`**, with `GoogleIDTokens` and `AppleIDTokens`. It checks OpenID Connect ID
+  tokens against the provider's JWKS (cached, and fetched again on rotation), plus expiry, issuer,
+  audience and nonce. `GoogleProvider.UserFromIDToken` uses it for native Google Sign-In.
+- **`oauth.User.EmailVerified`**, set by the Google, GitHub (emails API), Discord, generic and Apple
+  providers.
+- **`auth.JWTManager.VerifySigned`**: checks only the signature, for tokens from other issuers.
+- **`notification.FCMDriver`** (`NewFCMDriver(serviceAccountJSON)`): pushes through FCM's HTTP v1 API.
+  - It reaches Android, iOS (through APNs) and web apps from one Firebase project.
+  - It signs in with a service account and caches the access token.
+  - It sends to each token concurrently, with Android, APNs and Web Push options. Data values are turned
+    into strings.
+  - It retries once on 401, 429 or 5xx.
+  - It reports dead tokens to `OnInvalidToken`, or removes them with `RemoveInvalidFrom(store)`, instead
+    of failing the send.
+- **`notification.Device` and `DeviceStore`**, with `NewMemoryDeviceStore`: the apps an account is
+  signed in on, for pushes.
+
+### Fixed
+
+- `cache.MemoryStore.Increment` dropped the key's expiry, so counters made with `Add(key, 0, window)`
+  never ran out. It now keeps the expiry, as Redis `INCRBY` does.
+
+### Deprecated
+
+- `notification.FCMPushDriver` uses FCM's legacy API, which Google shut down in 2024. Use
+  `NewFCMDriver` instead.
+
 ---
 
 ## [v1.36.0] - 2026-12-10

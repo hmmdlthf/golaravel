@@ -1,12 +1,16 @@
 package oauth
 
 import (
+	"sync"
+
 	"github.com/golaravel/golaravel/pkg/context"
 )
 
 // GoogleProvider implements OAuth2 authentication for Google.
 type GoogleProvider struct {
 	BaseProvider
+	idOnce sync.Once
+	ids    *IDTokenVerifier
 }
 
 // NewGoogleProvider creates a new Google OAuth2 provider.
@@ -81,13 +85,14 @@ func (p *GoogleProvider) UserFromToken(token string) (*User, error) {
 	}
 
 	return &User{
-		ID:       id,
-		Nickname: nickname,
-		Name:     name,
-		Email:    email,
-		Avatar:   avatar,
-		Token:    token,
-		Raw:      raw,
-		Provider: p.name,
+		EmailVerified: claimBool(raw, "email_verified"),
+		ID:            id,
+		Nickname:      nickname,
+		Name:          name,
+		Email:         email,
+		Avatar:        avatar,
+		Token:         token,
+		Raw:           raw,
+		Provider:      p.name,
 	}, nil
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/goccy/go-json"
 	"github.com/golaravel/golaravel/pkg/context"
@@ -57,10 +58,16 @@ func (p *GitHubProvider) UserFromToken(token string) (*User, error) {
 
 	user := p.mapUser(raw, token)
 
-	// GitHub user profile email can be private; fetch from emails endpoint if missing
-	if user.Email == "" {
-		if email, err := p.fetchPrimaryEmail(token); err == nil && email != "" {
-			user.Email = email
+	// The profile email can be private and carries no verified flag; the
+	// emails endpoint (user:email scope) has both.
+	if emails, err := p.fetchEmails(token); err == nil {
+		if user.Email == "" {
+			user.Email = primaryEmail(emails)
+		}
+		for _, e := range emails {
+			if strings.EqualFold(e.Email, user.Email) {
+				user.EmailVerified = e.Verified
+			}
 		}
 	}
 
@@ -107,10 +114,37 @@ func (p *GitHubProvider) mapUser(raw map[string]any, token string) *User {
 	}
 }
 
+type githubEmail struct {
+	Email    string `json:"email"`
+	Primary  bool   `json:"primary"`
+	Verified bool   `json:"verified"`
+}
+
 func (p *GitHubProvider) fetchPrimaryEmail(token string) (string, error) {
-	req, err := http.NewRequest("GET", p.emailsURL, nil)
+	emails, err := p.fetchEmails(token)
 	if err != nil {
 		return "", err
+	}
+	return primaryEmail(emails), nil
+}
+
+// primaryEmail picks the primary verified address, else the first one.
+func primaryEmail(emails []githubEmail) string {
+	for _, e := range emails {
+		if e.Primary && e.Verified {
+			return e.Email
+		}
+	}
+	if len(emails) > 0 {
+		return emails[0].Email
+	}
+	return ""
+}
+
+func (p *GitHubProvider) fetchEmails(token string) ([]githubEmail, error) {
+	req, err := http.NewRequest("GET", p.emailsURL, nil)
+	if err != nil {
+		return nil, err
 	}
 
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -119,39 +153,22 @@ func (p *GitHubProvider) fetchPrimaryEmail(token string) (string, error) {
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("failed to fetch emails: status %d", resp.StatusCode)
+		return nil, fmt.Errorf("failed to fetch emails: status %d", resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", err
-	}
-
-	type githubEmail struct {
-		Email    string `json:"email"`
-		Primary  bool   `json:"primary"`
-		Verified bool   `json:"verified"`
+		return nil, err
 	}
 
 	var emails []githubEmail
 	if err := json.Unmarshal(body, &emails); err != nil {
-		return "", err
+		return nil, err
 	}
-
-	for _, e := range emails {
-		if e.Primary && e.Verified {
-			return e.Email, nil
-		}
-	}
-
-	if len(emails) > 0 {
-		return emails[0].Email, nil
-	}
-
-	return "", nil
+	return emails, nil
 }

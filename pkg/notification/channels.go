@@ -392,7 +392,11 @@ func (d *LogPushDriver) SendPush(ctx context.Context, msg *PushMessage) error {
 	return nil
 }
 
-// FCMPushDriver delivers push notifications via Firebase Cloud Messaging HTTP API.
+// FCMPushDriver delivers push notifications via Firebase Cloud Messaging's
+// legacy HTTP API (server key).
+//
+// Deprecated: Google shut the legacy API down in 2024, so this driver no
+// longer delivers. Use NewFCMDriver (HTTP v1, service account) instead.
 type FCMPushDriver struct {
 	serverKey  string
 	projectID  string
