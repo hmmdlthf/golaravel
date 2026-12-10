@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.35.0] - 2026-12-10
+
 ### Added
 - **Images with sizes** (`pkg/imaging`, `pkg/storage`): `storage.PutImage` stores an upload as sent plus WebP sizes beside it (`<name>@thumb.webp`; `imaging.DefaultSizes` 160/480/960/1600 px wide, `imaging.IconSizes` 64/192/512 px squares), with `ImageSizePath`, `ImageSizes`, `ImageSizeURL`, `SrcSet`, `DeleteImage` and `RebuildImageSizes` (after the sizes change); `UploadedFile.PutImage`. `pkg/imaging` decodes JPEG, PNG, GIF and WebP from their bytes with byte and pixel limits checked before decoding, applies EXIF orientation, resizes (`Fit`, `Cover`, never enlarging) and encodes WebP (pure Go, `github.com/gen2brain/webp`), JPEG or PNG. See [docs/cloud-storage-and-s3.md](docs/cloud-storage-and-s3.md).
 - The local file handler serves files with random names (`HashName`, `PutImage`) as `immutable` for a year.
