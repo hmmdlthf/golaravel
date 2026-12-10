@@ -241,9 +241,14 @@ func serveFile(w http.ResponseWriter, r *http.Request, d *LocalDriver, rel strin
 	h.Set("Content-Type", contentTypeHeader(ct))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox")
-	if signed {
+	switch {
+	case signed:
 		h.Set("Cache-Control", "private, no-cache")
-	} else {
+	case immutableName(path.Base(filepath.ToSlash(rel))):
+		// a random name (UploadedFile.HashName, PutImage) never gets other
+		// contents, so browsers and CDNs may keep it
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	default:
 		h.Set("Cache-Control", "public, max-age=3600")
 	}
 
@@ -277,4 +282,28 @@ func contentTypeHeader(ct string) string {
 		return ct + "; charset=utf-8"
 	}
 	return ct
+}
+
+// immutableName: a 40-character random name, optionally with an image size
+// ("<name>@thumb"), and an extension.
+func immutableName(base string) bool {
+	stem, _, ok := strings.Cut(base, ".")
+	if !ok {
+		return false
+	}
+	name, size, _ := strings.Cut(stem, "@")
+	if len(name) != 40 {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	for _, c := range size {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
 }

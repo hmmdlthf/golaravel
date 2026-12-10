@@ -289,6 +289,38 @@ func TestAvatarUpload(t *testing.T) {
 
 ---
 
+## 🖼️ Images and their sizes (`pkg/imaging`)
+
+`storage.PutImage` keeps an uploaded image as sent and saves a few smaller WebP copies beside it, so lists,
+apps and shop pages load small files:
+
+```go
+st, err := storage.PutImage("public", "t/"+tenantID+"/products", data, storage.ImageOptions{})
+// st.Path            "t/acme/products/Xk3…9a.jpg"   (keep this in the record)
+// st.Sizes[0].Path   "t/acme/products/Xk3…9a@thumb.webp"
+```
+
+- **Formats:** JPEG, PNG, GIF (first frame) and WebP, recognised from the bytes, never the file name; anything
+  else (SVG, PDF, a script named `.jpg`) returns `imaging.ErrUnsupported`.
+- **Safety:** files over `Limits.MaxBytes` (20 MB) and images over `Limits.MaxPixels` (50 MP) are refused
+  before decoding, so a decompression bomb is never expanded; at most 2 images are decoded at once per process
+  (`imaging.SetConcurrency`).
+- **Upright:** a JPEG's EXIF orientation is applied, so phone photos aren't sideways. The sizes carry no
+  metadata (no GPS position).
+- **Sizes:** `imaging.DefaultSizes` are 160, 480, 960 and 1600 px wide (`thumb`, `small`, `medium`, `large`);
+  `imaging.IconSizes` are 64, 192 and 512 px squares. A size wider than the original is not made. WebP quality
+  80, lossless for small images with transparency. The WebP encoder is libwebp transpiled to Go (no cgo); build
+  with `-tags nodynamic` so it never loads a system `libwebp`.
+- **Paths and URLs:** `storage.ImageSizePath(path, "thumb")`, `storage.ImageSizeURL(disk, path, "small")` (the
+  original's URL when that size wasn't made), `storage.SrcSet(disk, path, sizes, width)` for `<img srcset>`.
+- **Deleting:** `storage.DeleteImage(disk, path)` removes the original and every size.
+- **Changing sizes:** `storage.RebuildImageSizes(disk, path, sizes)` rewrites the sizes of a stored image and deletes the ones no longer in the set.
+- **Caching:** the local file handler serves random names (`HashName`, `PutImage`) with
+  `Cache-Control: public, max-age=31536000, immutable`; other public files for an hour.
+
+The lower-level `imaging.Decode`, `Resize` (`Fit` or `Cover`, never enlarges), `Encode` and `Render` are
+there for other uses (avatars, generated images).
+
 ## 🧪 Comprehensive Unit & Mock Tests
 
 Run the storage test suite verifying both local and mock S3 servers with SigV4 verification:
