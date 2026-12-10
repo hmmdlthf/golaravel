@@ -396,9 +396,7 @@ func (d *LogPushDriver) SendPush(ctx context.Context, msg *PushMessage) error {
 // legacy HTTP API (server key).
 //
 // Deprecated: Google shut the legacy API down in 2024, so this driver no
-// longer delivers. Apps that push to installed apps need an FCM HTTP v1
-// driver (service-account OAuth); until one is added, pass your own
-// PushDriver or use LogPushDriver in development.
+// longer delivers. Use NewFCMDriver (HTTP v1, service account) instead.
 type FCMPushDriver struct {
 	serverKey  string
 	projectID  string

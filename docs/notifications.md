@@ -188,5 +188,25 @@ records them:
 Back it with a table in the app. `NewMemoryDeviceStore()` is for tests. `verify.AppSender` uses it to
 push sign-in codes.
 
-`FCMPushDriver` uses FCM's legacy API, which Google shut down in 2024. It is deprecated until an HTTP v1
-driver lands, so use your own `PushDriver` or `LogPushDriver` meanwhile.
+## 8. Firebase Cloud Messaging (HTTP v1)
+
+```go
+sa, _ := os.ReadFile("firebase-service-account.json") // Project settings › Service accounts › Generate new private key
+fcm, err := notification.NewFCMDriver(sa)
+fcm.RemoveInvalidFrom(deviceStore) // forget tokens FCM says are gone
+manager.Channel("push", notification.NewPushChannel(fcm))
+```
+
+- **One Firebase project reaches every installed app.** It covers Android apps, iOS apps (upload the APNs
+  key in the Firebase console and FCM forwards to Apple) and web apps that use the Firebase JS SDK.
+- **Each message goes to its `Token`, each of its `Tokens` (a few at a time) or its `Topic`.**
+  - `Title` and `Body` become the notification.
+  - `Data` values are turned into strings, as FCM requires.
+  - `Sound` and `Badge` go to Android and APNs.
+  - An `https://` `ClickAction` becomes the Web Push link.
+- **Failures are handled for you.**
+  - The access token is cached and refreshed after a 401.
+  - A 429 or 5xx is retried once.
+  - Unregistered or invalid tokens go to `OnInvalidToken` and don't fail the send.
+
+The old `FCMPushDriver` used the legacy API, which Google shut down in 2024. It is deprecated.

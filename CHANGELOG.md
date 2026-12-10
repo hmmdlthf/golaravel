@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`oauth.User.EmailVerified`**, set by the Google, GitHub (emails API), Discord, generic and Apple
   providers.
 - **`auth.JWTManager.VerifySigned`**: checks only the signature, for tokens from other issuers.
+- **`notification.FCMDriver`** (`NewFCMDriver(serviceAccountJSON)`): pushes through FCM's HTTP v1 API.
+  - It reaches Android, iOS (through APNs) and web apps from one Firebase project.
+  - It signs in with a service account and caches the access token.
+  - It sends to each token concurrently, with Android, APNs and Web Push options. Data values are turned
+    into strings.
+  - It retries once on 401, 429 or 5xx.
+  - It reports dead tokens to `OnInvalidToken`, or removes them with `RemoveInvalidFrom(store)`, instead
+    of failing the send.
 - **`notification.Device` and `DeviceStore`**, with `NewMemoryDeviceStore`: the apps an account is
   signed in on, for pushes.
 
@@ -38,7 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
-- `notification.FCMPushDriver` uses FCM's legacy API, which Google shut down in 2024.
+- `notification.FCMPushDriver` uses FCM's legacy API, which Google shut down in 2024. Use
+  `NewFCMDriver` instead.
 
 ---
 
