@@ -314,6 +314,7 @@ st, err := storage.PutImage("public", "t/"+tenantID+"/products", data, storage.I
 - **Paths and URLs:** `storage.ImageSizePath(path, "thumb")`, `storage.ImageSizeURL(disk, path, "small")` (the
   original's URL when that size wasn't made), `storage.SrcSet(disk, path, sizes, width)` for `<img srcset>`.
 - **Deleting:** `storage.DeleteImage(disk, path)` removes the original and every size.
+- **Changing sizes:** `storage.RebuildImageSizes(disk, path, sizes)` rewrites the sizes of a stored image and deletes the ones no longer in the set.
 - **Caching:** the local file handler serves random names (`HashName`, `PutImage`) with
   `Cache-Control: public, max-age=31536000, immutable`; other public files for an hour.
 

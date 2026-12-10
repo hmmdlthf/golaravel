@@ -67,6 +67,17 @@ func TestPutImage(t *testing.T) {
 		t.Fatalf("srcset: %s", ss)
 	}
 
+	// rebuild with other sizes: icons replace the photo sizes
+	if err := storage.RebuildImageSizes("img-mem", st.Path, imaging.IconSizes); err != nil {
+		t.Fatal(err)
+	}
+	if got := storage.ImageSizes("img-mem", st.Path, imaging.DefaultSizes); strings.Join(got, ",") != "thumb,small,large" {
+		t.Fatalf("after rebuild: %v (medium is not an icon size)", got)
+	}
+	if err := storage.RebuildImageSizes("img-mem", st.Path, imaging.DefaultSizes); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := storage.DeleteImage("img-mem", st.Path); err != nil {
 		t.Fatal(err)
 	}

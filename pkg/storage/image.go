@@ -90,6 +90,51 @@ func PutImage(disk, dir string, data []byte, opts ImageOptions) (*StoredImage, e
 	return out, nil
 }
 
+// RebuildImageSizes makes the sizes of the image already stored at
+// original again, for when the sizes change: every size of sizes is
+// rewritten, and sizes of the original that are no longer in the set are
+// deleted. Not an image (an SVG): nothing is done.
+func RebuildImageSizes(disk, original string, sizes imaging.Sizes, opts ...ImageOptions) error {
+	d := Disk(diskName(disk)...)
+	if d == nil {
+		return ErrDiskNotFound
+	}
+	data, err := d.Get(original)
+	if err != nil {
+		return err
+	}
+	var o ImageOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	img, err := imaging.DecodeBytes(data, o.Limits)
+	if errors.Is(err, imaging.ErrUnsupported) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	rendered, err := imaging.Render(img, sizes, o.Quality)
+	if err != nil {
+		return err
+	}
+	made := map[string]bool{}
+	for _, r := range rendered {
+		if err := d.Put(ImageSizePath(original, r.Size.Name), r.Data); err != nil {
+			return err
+		}
+		made[r.Size.Name] = true
+	}
+	for _, name := range knownSizeNames(imaging.DefaultSizes, imaging.IconSizes, sizes) {
+		if p := ImageSizePath(original, name); !made[name] && d.Exists(p) {
+			if err := d.Delete(p); err != nil && !errors.Is(err, ErrFileNotFound) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // ImageSizePath is where PutImage keeps size of the image at original:
 // "p/abc.jpg" → "p/abc@thumb.webp".
 func ImageSizePath(original, size string) string {
