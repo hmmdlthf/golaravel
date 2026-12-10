@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.37.0] - 2026-12-11
+
 ### Added
 
 - **`pkg/auth/verify`**: one broker for verification codes and signed links, used by every sign-in flow.
