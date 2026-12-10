@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.37.1] - 2026-12-11
+
+### Fixed
+
+- **Website**: the docs for the newest release were missing (`/docs/latest/` returned 404) when its
+  tag was made just after local midnight. Page dates come from the tag in the committer's time zone,
+  so they could be ahead of the build machine's UTC clock, and Hugo skipped them as future pages.
+  The site now builds them (`buildFuture = true`).
+
+---
+
 ## [v1.37.0] - 2026-12-11
 
 ### Added
