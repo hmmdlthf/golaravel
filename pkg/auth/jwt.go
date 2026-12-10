@@ -224,6 +224,40 @@ func (m *JWTManager) VerifyToken(tokenString string) (*JWTClaims, error) {
 	return &claims, nil
 }
 
+// VerifySigned checks only a token's signature, with the manager's keys,
+// and returns the decoded payload. It is for tokens from other issuers (an
+// OpenID Connect ID token from Google or Apple) whose claims do not fit
+// JWTClaims: the caller must check exp, iss and aud itself.
+func (m *JWTManager) VerifySigned(tokenString string) ([]byte, error) {
+	if !m.keyed && len(m.secret) == 0 {
+		return nil, ErrEmptySecret
+	}
+	parts := strings.Split(tokenString, ".")
+	if len(parts) != 3 {
+		return nil, ErrTokenInvalid
+	}
+	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, ErrTokenInvalid
+	}
+	var header JWTHeader
+	if err := json.Unmarshal(headerBytes, &header); err != nil {
+		return nil, ErrTokenInvalid
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return nil, ErrTokenInvalid
+	}
+	if !m.signatureValid(header, parts[0]+"."+parts[1], sig) {
+		return nil, ErrTokenInvalid
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil, ErrTokenInvalid
+	}
+	return payload, nil
+}
+
 func (m *JWTManager) signatureValid(header JWTHeader, message string, sig []byte) bool {
 	if !m.keyed {
 		if header.Alg != "HS256" {

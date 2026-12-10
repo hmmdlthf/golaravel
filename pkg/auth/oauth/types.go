@@ -44,6 +44,22 @@ type User struct {
 	ExpiresIn    int64          `json:"expires_in,omitempty"`
 	Raw          map[string]any `json:"raw"`
 	Provider     string         `json:"provider"`
+	// EmailVerified reports that the provider says the person controls
+	// Email. Only link a sign-in to an existing account by email when it is
+	// true: an unverified provider email proves nothing.
+	EmailVerified bool `json:"email_verified"`
+}
+
+// claimBool reads a boolean claim that providers send as a JSON boolean or
+// as the string "true" (Apple).
+func claimBool(raw map[string]any, key string) bool {
+	switch v := raw[key].(type) {
+	case bool:
+		return v
+	case string:
+		return v == "true"
+	}
+	return false
 }
 
 // GetAuthIdentifier implements auth.Authenticatable.

@@ -264,3 +264,47 @@ Mount it in `main.go`:
 ```go
 handlers.NewGitHubOAuthController().RegisterRoutes(app)
 ```
+
+## Verified emails
+
+`User.EmailVerified` reports whether the provider says the person controls `User.Email`:
+
+- Google and generic OIDC: the `email_verified` claim.
+- GitHub: the emails API (the `user:email` scope).
+- Discord: `verified`.
+- Apple: always verified, including relay addresses.
+
+Link a social sign-in to an existing account by email only when it is true.
+
+## Sign in with Apple
+
+```go
+apple, err := oauth.NewAppleProvider(oauth.AppleConfig{
+	ClientID:       "com.example.shop.web", // the Services ID
+	TeamID:         "ABCDE12345",
+	KeyID:          "KEY1234567",
+	PrivateKey:     p8Bytes, // the downloaded .p8 key
+	RedirectURL:    "https://shop.example.com/auth/apple/callback",
+	ExtraClientIDs: []string{"com.example.shop"}, // iOS bundle ID, for native sign-in
+})
+r.GET("/auth/apple", apple.Redirect)
+r.POST("/auth/apple/callback", func(c *context.Context) error { u, err := apple.User(c); /* ... */ })
+```
+
+- Apple posts the callback from `appleid.apple.com`. That is a cross-site POST, so the state cookie is
+  `SameSite=None; Secure`, and the site must use HTTPS (Apple requires that anyway).
+- The client secret is an ES256 JWT that `ClientSecret` signs with the key. The ID token is checked
+  against Apple's published keys, the audience and the nonce.
+- Apple sends the person's name only on their **first** sign-in (`User.Name`), so store it then.
+
+## ID tokens from native apps
+
+Apps that sign in with the platform SDK send the ID token to the server:
+
+- `GoogleProvider.UserFromIDToken(ctx, idToken, nonce, androidClientID, iosClientID)`
+- `AppleProvider.UserFromIDToken(ctx, idToken, nonce)`
+
+Both check the signature against the provider's JWKS (cached for an hour and fetched again when a new key
+id appears), the expiry, the issuer, the audience and the nonce. For any other OIDC provider, use
+`oauth.NewIDTokenVerifier(jwksURL, issuers, audiences...)`. `auth.JWTManager.VerifySigned` is the
+signature-only check underneath.

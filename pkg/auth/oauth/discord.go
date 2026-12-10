@@ -81,13 +81,15 @@ func (p *DiscordProvider) UserFromToken(token string) (*User, error) {
 	}
 
 	return &User{
-		ID:       id,
-		Nickname: username,
-		Name:     name,
-		Email:    email,
-		Avatar:   avatar,
-		Token:    token,
-		Raw:      raw,
-		Provider: p.name,
+		// Discord's "verified" is whether the account's email is verified
+		EmailVerified: claimBool(raw, "verified"),
+		ID:            id,
+		Nickname:      username,
+		Name:          name,
+		Email:         email,
+		Avatar:        avatar,
+		Token:         token,
+		Raw:           raw,
+		Provider:      p.name,
 	}, nil
 }
