@@ -130,6 +130,20 @@ func (dm *DiskManager) Disk(name ...string) Driver {
 	return d
 }
 
+// HasDisk reports whether a disk of that name is registered ("" is the
+// default disk). Disk falls back to the local disk for unknown names;
+// code that removes files checks HasDisk first.
+func HasDisk(name string) bool {
+	dm := defaultDiskManager()
+	dm.mu.RLock()
+	defer dm.mu.RUnlock()
+	if name == "" {
+		name = dm.defaultDisk
+	}
+	_, ok := dm.disks[name]
+	return ok
+}
+
 // RegisterDisk registers a custom storage disk driver.
 func RegisterDisk(name string, d Driver) {
 	defaultDiskManager().RegisterDisk(name, d)
