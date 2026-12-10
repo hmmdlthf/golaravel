@@ -321,6 +321,38 @@ st, err := storage.PutImage("public", "t/"+tenantID+"/products", data, storage.I
 The lower-level `imaging.Decode`, `Resize` (`Fit` or `Cover`, never enlarges), `Encode` and `Render` are
 there for other uses (avatars, generated images).
 
+### Listing, usage and cleanup
+
+Local, memory and S3 disks can list their files (`storage.Lister`; S3 uses `ListObjectsV2`):
+
+```go
+files, _ := storage.List("public", "t/42")      // every file under t/42, with size and time
+rows, _ := storage.Usage("public", "t", 2)       // bytes and files per t/<tenant>
+res, _ := storage.PruneImages("public", "t", storage.PruneOptions{
+    Keep: func(original string) bool { return used[original] }, // what your rows still refer to
+})
+```
+
+`PruneImages` removes originals `Keep` refuses, along with their sizes. It also removes sizes whose original
+is gone. Files newer than `OlderThan` (24 hours by default) and `tmp-uploads/` are never touched.
+`storage.HasDisk` tells a configured disk from the local fallback that `Disk` returns for unknown names.
+
+#### Commands (`pkg/storage/storagecmd`)
+
+Register the commands with an `ImageSource`: a function that yields every stored image your app uses, with
+its sizes.
+
+```go
+for _, c := range storagecmd.Commands(storagecmd.Config{Disk: "public", Dir: "t", Images: myImages}) {
+    registry.Register(c) // or call c.Run(args) from your own CLI
+}
+```
+
+- `storage:usage [-disk public] [-dir t] [-depth 2]` shows the space used per folder.
+- `images:rebuild [-dir t/42] [-dry-run]` remakes the sizes after `Sizes` change.
+- `images:prune [-dir t] [-older-than 24h] [-dry-run] [-force]` removes images nothing uses. If the source
+  reports no images at all, it refuses to sweep unless you pass `-force`.
+
 ## 🧪 Comprehensive Unit & Mock Tests
 
 Run the storage test suite verifying both local and mock S3 servers with SigV4 verification:
