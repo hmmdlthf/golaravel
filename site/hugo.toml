@@ -4,6 +4,10 @@ title = "GoLaravel"
 theme = "godocs"
 enableRobotsTXT = true
 disableKinds = ["taxonomy", "term", "rss"]
+# Page dates are release-tag dates in the committer's time zone (git %cs), so
+# a tag made just after local midnight is "tomorrow" in UTC on the CI runner.
+# They label releases, they don't schedule pages: never skip them as future.
+buildFuture = true
 
 [params]
   description = "A full-stack web framework for Go with Laravel's ergonomics: zero-allocation routing, Templ views, Ent ORM, queues, auth and Flutter clients in one compiled binary."
