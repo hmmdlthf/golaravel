@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.36.0] - 2026-12-10
+
 ### Added
 - **Listing and cleanup** (`pkg/storage`): `storage.Lister` (local, memory, S3 `ListObjectsV2`), `storage.List`, `storage.Usage` (bytes per folder), `storage.PruneImages` (removes images nothing uses, with their sizes; recent files and `tmp-uploads/` are left alone) and `storage.HasDisk`.
 - **Storage commands** (`pkg/storage/storagecmd`): `storage:usage`, `images:rebuild` and `images:prune` for an app's `ImageSource`. Prune refuses to run when the source reports no images, unless forced.
