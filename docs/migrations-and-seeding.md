@@ -54,7 +54,7 @@ This inspects the Ent schema, runs the diff calculation against the dev database
 
 ### B. Applying Migrations (`artisan migrate`)
 
-`artisan migrate` applies pending files with GoLaravel's **native runner**, so servers don't need the `atlas` binary. The runner is built on Atlas's own Go library: its `migrate.Executor` decides what's pending and executes files, and its drivers split statements, check the database is clean and take the lock. GoLaravel adds the revision-table store, one transaction per file, and loading from an `fs.FS`. Atlas is still used to write migrations (`migrate:diff`, `make:migration`, `atlas migrate hash`).
+`artisan migrate` applies pending files with GoLaravel's **native runner**, so servers don't need the `atlas` binary. The runner is built on Atlas's own Go library: its `migrate.Executor` decides what's pending and executes files, and its drivers split statements, check the database is clean and take the lock. GoLaravel adds the revision-table store, one transaction per file, and loading from an `fs.FS`. Atlas is still used to write migrations from Ent schemas (`migrate:diff`). A migration written by hand needs no atlas binary: `artisan make:migration <name>` creates the file and `artisan migrate:hash` rewrites `atlas.sum` after you edit it (`database.HashMigrations(dir)` in code).
 
 ```bash
 # Uses DATABASE_URL / DB_URL from the environment, or sqlite://database.sqlite

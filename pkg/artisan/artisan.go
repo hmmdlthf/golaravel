@@ -215,6 +215,12 @@ func (r *Registry) registerDefaults() {
 	})
 
 	r.Register(&Command{
+		Name:        "migrate:hash",
+		Description: "Rewrite atlas.sum after editing migration files by hand (no atlas binary needed) [dir]",
+		Run:         runMigrateHash,
+	})
+
+	r.Register(&Command{
 		Name:        "migrate:diff",
 		Description: "Compute Ent schema diff against DB and generate versioned migration",
 		Run:         runMigrateDiff,
