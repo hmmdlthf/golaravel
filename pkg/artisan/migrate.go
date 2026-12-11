@@ -268,3 +268,15 @@ func hasFlag(args []string, flag string) bool {
 	}
 	return false
 }
+
+func runMigrateHash(args []string) error {
+	dir := filepath.Join("database", "migrations")
+	if len(args) > 0 && args[0] != "" {
+		dir = args[0]
+	}
+	if err := database.HashMigrations(dir); err != nil {
+		return err
+	}
+	fmt.Printf("\033[32mINFO\033[0m atlas.sum updated for [%s].\n", dir)
+	return nil
+}

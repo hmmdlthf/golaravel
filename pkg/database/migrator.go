@@ -178,11 +178,12 @@ func (m *Migrator) Rollback(ctx context.Context, count int) (string, error) {
 	return strings.TrimSpace(stdout.String()), nil
 }
 
-// Hash recalculates the migration directory atlas.sum hash.
+// Hash recalculates the migration directory atlas.sum hash. It uses the
+// atlas binary when there is one, and HashMigrations otherwise.
 func (m *Migrator) Hash(ctx context.Context) error {
 	bin, err := m.FindAtlasBin()
 	if err != nil {
-		return err
+		return HashMigrations(m.cfg.Dir)
 	}
 
 	dirURL := "file://" + m.cfg.Dir

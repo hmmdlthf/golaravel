@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`artisan migrate:hash`** and **`database.HashMigrations(dir)`** rewrite `atlas.sum` without the atlas
+  binary, so projects that write their SQL migrations by hand don't need atlas at all.
+  `make:migration` now updates `atlas.sum` this way when atlas isn't installed; before, it left the
+  sum stale and `artisan migrate` refused the directory.
+
 ---
 
 ## [v1.37.1] - 2026-12-11
