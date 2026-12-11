@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.38.0] - 2026-12-11
+
 ### Added
 
 - **`artisan migrate:hash`** and **`database.HashMigrations(dir)`** rewrite `atlas.sum` without the atlas
