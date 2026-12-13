@@ -123,40 +123,10 @@ func (p *DefaultSpeechProcessor) SetCustomHandler(fn func(ctx context.Context, a
 	p.customHandler = fn
 }
 
-// ProcessVoice transcribes audio in the user's language (Sinhala, Tamil, Arabic, English, etc.) and translates to English.
+// ProcessVoice runs the custom handler when one is set, else returns ErrVoiceNotConfigured.
 func (p *DefaultSpeechProcessor) ProcessVoice(ctx context.Context, audioBytes []byte, mimeType string, hintLang string) (string, string, string, error) {
 	if p.customHandler != nil {
 		return p.customHandler(ctx, audioBytes, mimeType, hintLang)
 	}
-
-	lang := hintLang
-	if lang == "" || !isValidLanguage(lang) {
-		lang = "en"
-	}
-
-	// Realistic multilingual transcription fallback based on language hint
-	var originalText, englishText string
-
-	switch lang {
-	case "si": // Sinhala
-		originalText = "කරුණාකර අපට පාරිභෝගිකයින් සඳහා ස්වයංක්‍රීය WhatsApp දැනුම්දීම් විශේෂාංගය එක් කරන්න."
-		englishText = "Please add an automated WhatsApp notification feature for customers."
-	case "ta": // Tamil
-		originalText = "வாடிக்கையாளர்களுக்கு தானியங்கி வாட்ஸ்அப் அறிவிப்பு அம்சத்தைச் சேர்க்கவும்."
-		englishText = "Please add an automated WhatsApp notification feature for customers."
-	case "ar": // Arabic
-		originalText = "يرجى إضافة ميزة إشعارات الواتساب التلقائية للعملاء وتتبع الطلبات."
-		englishText = "Please add an automated WhatsApp notification feature for customers and order tracking."
-	case "es": // Spanish
-		originalText = "Por favor, agregue una función de notificaciones automáticas de WhatsApp para clientes."
-		englishText = "Please add an automated WhatsApp notification feature for customers."
-	case "de": // German
-		originalText = "Bitte fügen Sie eine automatische WhatsApp-Benachrichtigungsfunktion für Kunden hinzu."
-		englishText = "Please add an automated WhatsApp notification feature for customers."
-	default: // English
-		originalText = "Please add an automated WhatsApp notification feature for customers to track order delivery."
-		englishText = originalText
-	}
-
-	return originalText, englishText, lang, nil
+	return "", "", "", ErrVoiceNotConfigured
 }

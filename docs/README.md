@@ -216,3 +216,13 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Streamable HTTP + JSON-RPC 2.0, sessions (memory or Redis), SSE when the server must ask
    - Tools, resources and providers; scope, ability and plan checks per caller
    - Confirmation levels: by client, in chat (elicitation), in the panel (approval link)
+
+34. **[AI Providers & Token Budgets (pkg/ai)](./ai.md)**
+   - One `Provider` interface, a registry, and an Anthropic (Claude) driver
+   - Tool calling, opaque provider blocks, and a scripted `Fake` for tests
+   - Daily token budgets per tenant (memory and SQL), 200,000 tokens by default
+
+35. **[AI Support Chat (pkg/support)](./support-chat.md)**
+   - AI replies that record bugs and feature requests, or hand the chat to staff
+   - SQL store, HTTP routes with live updates (`support.Mount`), chat widget (`support.Widget`)
+   - Voice messages with an HTTP speech driver, limits, events and the knowledge base

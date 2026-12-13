@@ -1,0 +1,110 @@
+package support
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/golaravel/golaravel/pkg/middleware"
+)
+
+func renderWidget(t *testing.T, p WidgetProps) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := Widget(p).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+func TestWidgetRender(t *testing.T) {
+	out := renderWidget(t, WidgetProps{Endpoint: "/support", Lang: "ar"})
+	for _, want := range []string{
+		`id="gl-support"`, `data-endpoint="/support"`, `data-lang="ar"`, `dir="rtl"`,
+		`src="/support/widget.js"`, `href="/support/widget.css"`, `aria-live="polite"`, `role="log"`,
+		`gl-support-launcher`, `gl-support-human`, `gl-support-mic`, `data-labels=`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("render lacks %s\n%s", want, out)
+		}
+	}
+
+	en := renderWidget(t, WidgetProps{Endpoint: "/support", Lang: "en"})
+	if !strings.Contains(en, `dir="ltr"`) {
+		t.Errorf("en is not ltr: %s", en)
+	}
+	def := renderWidget(t, WidgetProps{Endpoint: "/support"})
+	if !strings.Contains(def, `data-lang="en"`) {
+		t.Errorf("empty lang is not en: %s", def)
+	}
+	custom := renderWidget(t, WidgetProps{Endpoint: "/support", Title: "Help desk"})
+	if !strings.Contains(custom, "Help desk") {
+		t.Errorf("custom title missing")
+	}
+
+	evil := renderWidget(t, WidgetProps{Endpoint: `"><script>alert(1)</script>`})
+	if strings.Contains(evil, "<script>alert") {
+		t.Errorf("endpoint was not escaped: %s", evil)
+	}
+}
+
+func TestWidgetLabels(t *testing.T) {
+	keys := []string{"title", "placeholder", "send", "record", "stop", "human", "typing", "ai", "staff", "system", "you", "error"}
+	for lang := range SupportedLanguages {
+		labels := widgetLabels(lang)
+		for _, k := range keys {
+			if labels[k] == "" {
+				t.Errorf("language %s lacks label %s", lang, k)
+			}
+		}
+		if len(labels) != len(keys) {
+			t.Errorf("language %s has %d labels, want %d", lang, len(labels), len(keys))
+		}
+	}
+	unknown, en := widgetLabels("xx"), widgetLabels("en")
+	for _, k := range keys {
+		if unknown[k] != en[k] {
+			t.Errorf("unknown language label %s = %q, want English %q", k, unknown[k], en[k])
+		}
+	}
+}
+
+func TestWidgetAssetsServed(t *testing.T) {
+	a := newApp(t)
+	for path, ctype := range map[string]string{"/support/widget.js": "javascript", "/support/widget.css": "text/css"} {
+		w := a.do(http.MethodGet, path, nil, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", path, w.Code)
+		}
+		if !strings.Contains(w.Header().Get("Content-Type"), ctype) {
+			t.Errorf("%s: content type %q", path, w.Header().Get("Content-Type"))
+		}
+		if w.Header().Get("Cache-Control") != "public, max-age=3600" {
+			t.Errorf("%s: cache control %q", path, w.Header().Get("Cache-Control"))
+		}
+		if w.Body.Len() == 0 {
+			t.Errorf("%s: empty body", path)
+		}
+	}
+	src, err := os.ReadFile("widget.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(src, []byte("innerHTML")) {
+		t.Error("widget.js must not use innerHTML")
+	}
+}
+
+// The widget must send the CSRF token where pkg/middleware's CSRF looks for
+// it: the meta tag's token or the XSRF-TOKEN cookie, in the X-XSRF-TOKEN header.
+func TestWidgetCSRFMatchesMiddleware(t *testing.T) {
+	js := string(widgetJS)
+	for _, want := range []string{middleware.CSRFCookieName, middleware.CSRFHeaderName, `meta[name="csrf-token"]`} {
+		if !strings.Contains(js, `"`+want+`"`) && !strings.Contains(js, `'`+want+`'`) {
+			t.Errorf("widget.js does not use %q", want)
+		}
+	}
+}

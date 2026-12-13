@@ -2,32 +2,44 @@ package support
 
 import (
 	"context"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/golaravel/golaravel/pkg/ai"
 )
 
 func TestSupport_AIChatAndEscalation(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemorySupportStore()
 	service := NewService(store)
+	fake := ai.NewFake(
+		&ai.Response{Text: "Open Settings, then Users."},
+		&ai.Response{ToolCalls: []ai.ToolCall{{ID: "c1", Name: "hand_to_human", Args: map[string]any{"reason": "user asked for a person"}}}},
+		&ai.Response{Text: "A person will reply here soon."},
+	)
+	service.SetProvider(fake)
 
 	var dispatchedEvent any
 	service.SetEventDispatcher(func(event any) {
-		dispatchedEvent = event
+		if _, ok := event.(*TicketEscalatedEvent); ok {
+			dispatchedEvent = event
+		}
 	})
 
-	// 1. Initial general inquiry
-	userMsg, aiReply, err := service.SendUserMessage(ctx, "TKT-100", "user_1", "Kasun Perera", "Hello, how does the system work?", "en")
+	// 1. An answered question
+	userMsg, aiReply, err := service.SendUserMessage(ctx, "TKT-100", "user_1", "Kasun Perera", "How do I add a user?", "en")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if userMsg == nil || aiReply == nil {
 		t.Fatalf("expected both userMsg and aiReply")
 	}
-	if aiReply.SenderType != "ai" {
-		t.Errorf("expected sender ai, got %s", aiReply.SenderType)
+	if aiReply.SenderType != "ai" || aiReply.Content != "Open Settings, then Users." {
+		t.Errorf("unexpected reply %+v", aiReply)
 	}
 
 	ticket, err := store.GetTicket(ctx, "TKT-100")
@@ -38,28 +50,22 @@ func TestSupport_AIChatAndEscalation(t *testing.T) {
 		t.Errorf("expected ModeAI and StatusOpen, got mode=%s status=%s", ticket.Mode, ticket.Status)
 	}
 
-	// 2. User gets stuck or asks to speak to live agent
-	userMsg2, sysEscalate, err := service.SendUserMessage(ctx, "TKT-100", "user_1", "Kasun Perera", "This didn't help. I need to speak to human support agent please!", "en")
+	// 2. The AI hands the conversation to a person
+	userMsg2, reply2, err := service.SendUserMessage(ctx, "TKT-100", "user_1", "Kasun Perera", "I need to speak to a person please.", "en")
 	if err != nil {
 		t.Fatalf("unexpected error on escalation: %v", err)
 	}
-	if userMsg2 == nil || sysEscalate == nil {
-		t.Fatalf("expected user message and escalation notice")
-	}
-	if sysEscalate.SenderType != "system" {
-		t.Errorf("expected system sender for escalation notice")
+	if userMsg2 == nil || reply2 == nil || reply2.Content != "A person will reply here soon." {
+		t.Fatalf("expected user message and AI hand-off reply, got %+v", reply2)
 	}
 
-	// Check ticket escalated state
 	ticketAfter, _ := store.GetTicket(ctx, "TKT-100")
 	if ticketAfter.Mode != ModeLive || ticketAfter.Status != StatusEscalated {
 		t.Errorf("expected ModeLive and StatusEscalated, got mode=%s status=%s", ticketAfter.Mode, ticketAfter.Status)
 	}
-	if ticketAfter.EscalatedAt == nil {
-		t.Errorf("expected EscalatedAt timestamp to be set")
+	if ticketAfter.EscalatedAt == nil || ticketAfter.EscalatedReason != "user asked for a person" {
+		t.Errorf("expected EscalatedAt and reason to be set, got %v %q", ticketAfter.EscalatedAt, ticketAfter.EscalatedReason)
 	}
-
-	// Verify event was dispatched
 	if _, ok := dispatchedEvent.(*TicketEscalatedEvent); !ok {
 		t.Errorf("expected TicketEscalatedEvent to be dispatched")
 	}
@@ -81,112 +87,89 @@ func TestSupport_AIChatAndEscalation(t *testing.T) {
 	if resolvedTicket.Status != StatusResolved || resolvedTicket.ResolvedAt == nil {
 		t.Errorf("expected StatusResolved and ResolvedAt set")
 	}
+	if n := len(fake.Requests()); n != 3 {
+		t.Errorf("expected 3 provider calls, got %d", n)
+	}
 }
 
 func TestSupport_VoiceFeatureRequest_MultilingualAndKnowledge(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemorySupportStore()
-	service := NewService(store)
+	service := NewService(store, NewKnowledgeBase())
+	fake := ai.NewFake()
+	service.SetProvider(fake)
 
-	var lastEvent any
+	var lastFeature *FeatureRequestLoggedEvent
 	service.SetEventDispatcher(func(e any) {
-		lastEvent = e
+		if ev, ok := e.(*FeatureRequestLoggedEvent); ok {
+			lastFeature = ev
+		}
 	})
 
-	// 1. Sinhala Voice Request for a simple new feature
-	sinhalaReq := VoiceFeatureRequest{
-		AudioBytes:      []byte("fake_sinhala_audio_bytes_data"),
-		MimeType:        "audio/webm",
-		DurationSeconds: 6.4,
-		Language:        "si",
-		UserKey:         "user_si_1",
-		UserName:        "Nimal Bandara",
-		UserEmail:       "nimal@colombo.lk",
-		TenantID:        "tenant_colombo",
-		PanelID:         "client",
+	sp := NewDefaultSpeechProcessor()
+	service.SetSpeechProcessor(sp)
+	speak := func(text, english, lang string) {
+		sp.SetCustomHandler(func(context.Context, []byte, string, string) (string, string, string, error) {
+			return text, english, lang, nil
+		})
+	}
+	req := func(id, lang string) VoiceFeatureRequest {
+		return VoiceFeatureRequest{
+			TicketID: id, AudioBytes: []byte("audio-" + id), MimeType: "audio/webm", DurationSeconds: 5,
+			Language: lang, UserKey: "user_" + id, UserName: "Test User", TenantID: "tenant_" + id, PanelID: "client",
+		}
 	}
 
-	ticketSI, aiReplySI, err := service.SubmitVoiceFeatureRequest(ctx, sinhalaReq)
+	// 1. Sinhala request for a small new feature.
+	speak("කරුණාකර WhatsApp දැනුම්දීම් එක් කරන්න", "Please add WhatsApp notifications", "si")
+	fake.Push(call("request_feature", map[string]any{"summary": "WhatsApp notifications", "details": "notify customers", "size": "small"})).
+		Push(text("ස්තූතියි"))
+	tk, reply, err := service.SubmitVoiceFeatureRequest(ctx, req("SI", "si"))
 	if err != nil {
-		t.Fatalf("failed submitting sinhala voice request: %v", err)
+		t.Fatalf("sinhala voice request: %v", err)
 	}
-	if ticketSI.Category != CategoryFeatureRequest {
-		t.Errorf("expected CategoryFeatureRequest, got %s", ticketSI.Category)
+	if tk.Category != CategoryFeatureRequest || tk.Feasibility != FeasibilitySimple || tk.Language != "si" {
+		t.Errorf("ticket = %s %s %s", tk.Category, tk.Feasibility, tk.Language)
 	}
-	if ticketSI.Voice == nil || len(ticketSI.Voice.AudioData) == 0 {
-		t.Errorf("expected voice recording and raw audio bytes to be preserved")
+	if tk.Voice == nil || string(tk.Voice.AudioData) != "audio-SI" || tk.Voice.Language != "si" || tk.Voice.TranslatedEnglish != "Please add WhatsApp notifications" {
+		t.Errorf("voice = %+v", tk.Voice)
 	}
-	if ticketSI.Voice.Language != "si" {
-		t.Errorf("expected voice language 'si', got %s", ticketSI.Voice.Language)
+	if reply == nil || reply.Content != "ස්තූතියි" {
+		t.Errorf("reply = %+v", reply)
 	}
-	if ticketSI.Feasibility != FeasibilitySimple {
-		t.Errorf("expected FeasibilitySimple for whatsapp notification request, got %s", ticketSI.Feasibility)
-	}
-	if !strings.Contains(aiReplySI.Content, "ස්තූතියි") {
-		t.Errorf("expected Sinhala reply acknowledging feature request, got: %s", aiReplySI.Content)
+	if lastFeature == nil || lastFeature.OriginalLanguage != "si" {
+		t.Errorf("FeatureRequestLoggedEvent = %+v", lastFeature)
 	}
 
-	// Check event
-	if ev, ok := lastEvent.(*FeatureRequestLoggedEvent); !ok || ev.OriginalLanguage != "si" {
-		t.Errorf("expected FeatureRequestLoggedEvent with lang si")
-	}
-
-	// 2. Arabic Voice Request for an ALREADY EXISTING feature (Soft Deletes / Recycle bin)
-	mockSP := NewDefaultSpeechProcessor()
-	mockSP.SetCustomHandler(func(ctx context.Context, audioBytes []byte, mimeType string, hintLang string) (string, string, string, error) {
-		return "نحتاج إلى سلة محذوفات لاستعادة السجلات المحذوفة", "We need a recycle bin and soft delete to restore deleted records", "ar", nil
-	})
-	service.SetSpeechProcessor(mockSP)
-
-	arabicReq := VoiceFeatureRequest{
-		AudioBytes:      []byte("fake_arabic_audio_data"),
-		MimeType:        "audio/wav",
-		DurationSeconds: 4.8,
-		Language:        "ar",
-		UserKey:         "user_ar_1",
-		UserName:        "Tariq Al-Mansoor",
-		UserEmail:       "tariq@riyadh.sa",
-		TenantID:        "tenant_riyadh",
-		PanelID:         "admin",
-	}
-
-	ticketAR, aiReplyAR, err := service.SubmitVoiceFeatureRequest(ctx, arabicReq)
+	// 2. Arabic request for a feature the application already has.
+	speak("نحتاج إلى سلة محذوفات", "We need a recycle bin", "ar")
+	fake.Push(call("search_knowledge", map[string]any{"query": "soft delete"})).
+		Push(call("request_feature", map[string]any{"summary": "recycle bin", "details": "restore deleted records", "size": "medium", "already_exists": true})).
+		Push(text("متوفرة بالفعل"))
+	tk, reply, err = service.SubmitVoiceFeatureRequest(ctx, req("AR", "ar"))
 	if err != nil {
-		t.Fatalf("failed submitting arabic voice request: %v", err)
+		t.Fatalf("arabic voice request: %v", err)
 	}
-	if ticketAR.Feasibility != FeasibilityExisting {
-		t.Errorf("expected FeasibilityExisting since soft deletes already exist in system, got %s", ticketAR.Feasibility)
+	if tk.Feasibility != FeasibilityExisting || tk.Language != "ar" || reply == nil || reply.Content != "متوفرة بالفعل" {
+		t.Errorf("ticket = %s %s, reply = %+v", tk.Feasibility, tk.Language, reply)
 	}
-	if !strings.Contains(aiReplyAR.Content, "متوفرة بالفعل") {
-		t.Errorf("expected Arabic reply informing feature already exists, got: %s", aiReplyAR.Content)
-	}
-
-	// 3. Complex Feature Request (e.g. Distributed P2P Mesh with Custom Neural Model)
-	mockSP.SetCustomHandler(func(ctx context.Context, audioBytes []byte, mimeType string, hintLang string) (string, string, string, error) {
-		return "We need offline P2P mesh replication and custom neural network sync", "We need offline P2P mesh replication and custom neural network sync", "en", nil
-	})
-
-	complexReq := VoiceFeatureRequest{
-		AudioBytes:      []byte("fake_complex_audio"),
-		MimeType:        "audio/ogg",
-		DurationSeconds: 8.2,
-		Language:        "en",
-		UserKey:         "user_eng_1",
-		UserName:        "Dr. Robert Ford",
-		UserEmail:       "ford@delos.com",
-		TenantID:        "tenant_global",
-		PanelID:         "admin",
+	if got := intakes(t, store, "AR"); len(got) != 0 {
+		t.Errorf("an intake was stored for an existing feature: %d", len(got))
 	}
 
-	ticketComplex, aiReplyComplex, err := service.SubmitVoiceFeatureRequest(ctx, complexReq)
+	// 3. English request for a large feature.
+	speak("We need offline P2P mesh replication", "", "en")
+	fake.Push(call("request_feature", map[string]any{"summary": "P2P mesh", "details": "offline replication", "size": "large"})).
+		Push(text("We will review it."))
+	tk, _, err = service.SubmitVoiceFeatureRequest(ctx, req("EN", "en"))
 	if err != nil {
-		t.Fatalf("failed submitting complex voice request: %v", err)
+		t.Fatalf("english voice request: %v", err)
 	}
-	if ticketComplex.Feasibility != FeasibilityComplex {
-		t.Errorf("expected FeasibilityComplex, got %s", ticketComplex.Feasibility)
+	if tk.Feasibility != FeasibilityComplex {
+		t.Errorf("feasibility = %s", tk.Feasibility)
 	}
-	if !strings.Contains(aiReplyComplex.Content, "engineering team will discuss and review") {
-		t.Errorf("expected review message for complex request, got: %s", aiReplyComplex.Content)
+	if got := intakes(t, store, "EN"); len(got) != 1 || got[0].Kind != IntakeFeature || got[0].Original != "We need offline P2P mesh replication" {
+		t.Errorf("intakes = %+v", got)
 	}
 }
 
@@ -273,5 +256,46 @@ func TestTicketIDsAreUnguessable(t *testing.T) {
 	}
 	if GenerateTicketID() == id {
 		t.Fatal("ticket IDs repeat")
+	}
+}
+
+func TestMessageAndIntakeIDsCarry128Bits(t *testing.T) {
+	for _, tc := range []struct {
+		prefix string
+		gen    func() string
+	}{
+		{"MSG-", GenerateMessageID},
+		{"INT-", GenerateIntakeID},
+	} {
+		id := tc.gen()
+		hexPart, ok := strings.CutPrefix(id, tc.prefix)
+		if !ok || len(hexPart) != 32 {
+			t.Fatalf("%s IDs must carry 128 bits: %q", tc.prefix, id)
+		}
+		if _, err := hex.DecodeString(hexPart); err != nil {
+			t.Fatalf("%q is not hex: %v", id, err)
+		}
+		if tc.gen() == id {
+			t.Fatalf("%s IDs repeat", tc.prefix)
+		}
+	}
+}
+
+func TestTruncationKeepsUTF8Valid(t *testing.T) {
+	// 60 Sinhala characters: each is 3 bytes in UTF-8.
+	msg := strings.Repeat("ස", 60)
+	subject := deriveSubject(msg)
+	if !utf8.ValidString(subject) {
+		t.Fatalf("subject is not valid UTF-8: %q", subject)
+	}
+	if n := utf8.RuneCountInString(subject); n != 50 {
+		t.Fatalf("subject runes: %d", n)
+	}
+	sum := summarizeText(msg, 45)
+	if !utf8.ValidString(sum) || utf8.RuneCountInString(sum) != 45 {
+		t.Fatalf("summary: %q", sum)
+	}
+	if got := summarizeText("short", 45); got != "short" {
+		t.Fatalf("short summary: %q", got)
 	}
 }

@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -33,6 +36,12 @@ const (
 	StatusClosed    = "closed"
 )
 
+// ErrTicketNotFound is returned (wrapped) by stores when a ticket does not exist.
+var ErrTicketNotFound = errors.New("support: ticket not found")
+
+// DefaultTargetPanel is the panel that receives hand-offs when no parent panel is configured.
+const DefaultTargetPanel = "super_admin"
+
 // Ticket Priority enums
 const (
 	PriorityLow    = "low"
@@ -52,16 +61,17 @@ const (
 
 // VoiceRecording stores preserved original voice audio and multilingual transcripts.
 type VoiceRecording struct {
-	ID                   string    `json:"id"`
-	URL                  string    `json:"url,omitempty"`
-	MimeType             string    `json:"mime_type"`
-	DurationSeconds      float64   `json:"duration_seconds"`
-	Language             string    `json:"language"`              // e.g. "si", "ta", "ar", "en", "es", "de"
-	AudioData            []byte    `json:"audio_data,omitempty"`  // Raw audio buffer (preserved)
-	AudioBase64          string    `json:"audio_base64,omitempty"` // For web audio playback
-	OriginalText         string    `json:"original_text"`
-	TranslatedEnglish    string    `json:"translated_english"`
-	CreatedAt            time.Time `json:"created_at"`
+	ID                string    `json:"id"`
+	URL               string    `json:"url,omitempty"`
+	MimeType          string    `json:"mime_type"`
+	DurationSeconds   float64   `json:"duration_seconds"`
+	Language          string    `json:"language"`               // e.g. "si", "ta", "ar", "en", "es", "de"
+	AudioData         []byte    `json:"audio_data,omitempty"`   // Raw audio buffer (preserved)
+	AudioBase64       string    `json:"audio_base64,omitempty"` // For web audio playback
+	Path              string    `json:"-"`                      // Disk path; empty when audio is inline
+	OriginalText      string    `json:"original_text"`
+	TranslatedEnglish string    `json:"translated_english"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // SupportMessage represents a message exchanged in a support or feature request session.
@@ -75,36 +85,37 @@ type SupportMessage struct {
 	OriginalLanguage  string    `json:"original_language,omitempty"`
 	TranslatedEnglish string    `json:"translated_english,omitempty"`
 	AudioURL          string    `json:"audio_url,omitempty"`
+	RecordingID       string    `json:"recording_id,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
 }
 
 // Ticket represents a customer support inquiry, live chat, or voice feature request.
 type Ticket struct {
-	ID                 string           `json:"id"`
-	TenantID           string           `json:"tenant_id,omitempty"`           // Tenant / workspace scope
-	PanelID            string           `json:"panel_id,omitempty"`            // Originating panel (e.g. "client", "admin", "super_admin")
-	ParentTicketID     string           `json:"parent_ticket_id,omitempty"`     // Hierarchical link (e.g. tenant ticket escalated to super admin)
-	UserKey            string           `json:"user_key"`
-	UserName           string           `json:"user_name"`
-	UserEmail          string           `json:"user_email,omitempty"`
-	Subject            string           `json:"subject"`
-	Category           string           `json:"category"`                      // "support", "feature_request", "bug"
-	Mode               string           `json:"mode"`                          // "ai" or "live"
-	Status             string           `json:"status"`                        // "open", "pending", "escalated", "resolved", "closed"
-	Priority           string           `json:"priority"`                      // "low", "normal", "high", "urgent"
-	Department         string           `json:"department"`
-	Language           string           `json:"language"`                      // e.g. "si", "ta", "ar", "en"
-	Voice              *VoiceRecording  `json:"voice,omitempty"`              // Preserved voice file & transcripts
-	Feasibility        string           `json:"feasibility,omitempty"`         // "simple", "complex", "existing_feature", "under_review"
-	ComplexityNotes    string           `json:"complexity_notes,omitempty"`
-	Messages           []SupportMessage `json:"messages"`
-	EscalatedAt        *time.Time       `json:"escalated_at,omitempty"`
-	EscalatedReason    string           `json:"escalated_reason,omitempty"`
-	EscalatedBy        string           `json:"escalated_by,omitempty"`
-	TargetPanel        string           `json:"target_panel,omitempty"`        // Panel handling escalation (e.g. "super_admin")
-	CreatedAt          time.Time        `json:"created_at"`
-	UpdatedAt          time.Time        `json:"updated_at"`
-	ResolvedAt         *time.Time       `json:"resolved_at,omitempty"`
+	ID              string           `json:"id"`
+	TenantID        string           `json:"tenant_id,omitempty"`        // Tenant / workspace scope
+	PanelID         string           `json:"panel_id,omitempty"`         // Originating panel (e.g. "client", "admin", "super_admin")
+	ParentTicketID  string           `json:"parent_ticket_id,omitempty"` // Hierarchical link (e.g. tenant ticket escalated to super admin)
+	UserKey         string           `json:"user_key"`
+	UserName        string           `json:"user_name"`
+	UserEmail       string           `json:"user_email,omitempty"`
+	Subject         string           `json:"subject"`
+	Category        string           `json:"category"` // "support", "feature_request", "bug"
+	Mode            string           `json:"mode"`     // "ai" or "live"
+	Status          string           `json:"status"`   // "open", "pending", "escalated", "resolved", "closed"
+	Priority        string           `json:"priority"` // "low", "normal", "high", "urgent"
+	Department      string           `json:"department"`
+	Language        string           `json:"language"`              // e.g. "si", "ta", "ar", "en"
+	Voice           *VoiceRecording  `json:"voice,omitempty"`       // Preserved voice file & transcripts
+	Feasibility     string           `json:"feasibility,omitempty"` // "simple", "complex", "existing_feature", "under_review"
+	ComplexityNotes string           `json:"complexity_notes,omitempty"`
+	Messages        []SupportMessage `json:"messages"`
+	EscalatedAt     *time.Time       `json:"escalated_at,omitempty"`
+	EscalatedReason string           `json:"escalated_reason,omitempty"`
+	EscalatedBy     string           `json:"escalated_by,omitempty"`
+	TargetPanel     string           `json:"target_panel,omitempty"` // Panel handling escalation (e.g. "super_admin")
+	CreatedAt       time.Time        `json:"created_at"`
+	UpdatedAt       time.Time        `json:"updated_at"`
+	ResolvedAt      *time.Time       `json:"resolved_at,omitempty"`
 }
 
 // TimeAgo returns a human-friendly duration since ticket creation.
@@ -154,6 +165,10 @@ type TicketFilter struct {
 	Search     string
 	UserKey    string
 	Department string
+	// TargetPanel keeps tickets handed off to this panel.
+	TargetPanel string
+	// IncludeEmptyTarget also keeps tickets whose TargetPanel is empty.
+	IncludeEmptyTarget bool
 }
 
 // Store defines repository storage for support tickets, chat transcripts, and voice feature requests.
@@ -172,6 +187,9 @@ type Store interface {
 type MemorySupportStore struct {
 	mu      sync.RWMutex
 	tickets map[string]*Ticket
+
+	intakes    []*Intake
+	recordings map[string]recordingEntry
 }
 
 var (
@@ -224,7 +242,7 @@ func (s *MemorySupportStore) GetTicket(ctx context.Context, id string) (*Ticket,
 
 	t, exists := s.tickets[id]
 	if !exists {
-		return nil, fmt.Errorf("ticket %s not found", id)
+		return nil, fmt.Errorf("ticket %s not found: %w", id, ErrTicketNotFound)
 	}
 	return t, nil
 }
@@ -235,10 +253,10 @@ func (s *MemorySupportStore) ListTickets(ctx context.Context, filter TicketFilte
 
 	list := make([]*Ticket, 0, len(s.tickets))
 	for _, t := range s.tickets {
-		if filter.TenantID != "" && t.TenantID != "" && t.TenantID != filter.TenantID {
+		if filter.TenantID != "" && t.TenantID != filter.TenantID {
 			continue
 		}
-		if filter.PanelID != "" && t.PanelID != "" && t.PanelID != filter.PanelID {
+		if filter.PanelID != "" && t.PanelID != filter.PanelID {
 			continue
 		}
 		if filter.Category != "" && t.Category != filter.Category {
@@ -256,8 +274,27 @@ func (s *MemorySupportStore) ListTickets(ctx context.Context, filter TicketFilte
 		if filter.Department != "" && t.Department != filter.Department {
 			continue
 		}
+		if filter.TargetPanel != "" && t.TargetPanel != filter.TargetPanel &&
+			!(filter.IncludeEmptyTarget && t.TargetPanel == "") {
+			continue
+		}
+		if q := strings.ToLower(filter.Search); q != "" &&
+			!strings.Contains(strings.ToLower(t.Subject), q) && !strings.Contains(strings.ToLower(t.UserName), q) {
+			continue
+		}
 		list = append(list, t)
 	}
+	// Most recently updated first, like the SQL store.
+	sort.Slice(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if !a.UpdatedAt.Equal(b.UpdatedAt) {
+			return a.UpdatedAt.After(b.UpdatedAt)
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.After(b.CreatedAt)
+		}
+		return a.ID < b.ID
+	})
 	return list, nil
 }
 
@@ -267,7 +304,7 @@ func (s *MemorySupportStore) AddMessage(ctx context.Context, ticketID string, ms
 
 	t, exists := s.tickets[ticketID]
 	if !exists {
-		return fmt.Errorf("ticket %s not found", ticketID)
+		return fmt.Errorf("ticket %s not found: %w", ticketID, ErrTicketNotFound)
 	}
 	if msg.ID == "" {
 		msg.ID = GenerateMessageID()
@@ -275,6 +312,7 @@ func (s *MemorySupportStore) AddMessage(ctx context.Context, ticketID string, ms
 	if msg.CreatedAt.IsZero() {
 		msg.CreatedAt = time.Now()
 	}
+	msg.TicketID = ticketID
 	t.Messages = append(t.Messages, *msg)
 	t.UpdatedAt = time.Now()
 	return nil
@@ -284,8 +322,17 @@ func (s *MemorySupportStore) UpdateTicket(ctx context.Context, t *Ticket) error 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.tickets[t.ID]; !exists {
-		return fmt.Errorf("ticket %s not found", t.ID)
+	cur, exists := s.tickets[t.ID]
+	if !exists {
+		return fmt.Errorf("ticket %s not found: %w", t.ID, ErrTicketNotFound)
+	}
+	// Messages are changed only by AddMessage, and a ticket without a Voice
+	// keeps its recording, as in the SQL store.
+	if cur != t {
+		t.Messages = cur.Messages
+		if t.Voice == nil {
+			t.Voice = cur.Voice
+		}
 	}
 	t.UpdatedAt = time.Now()
 	s.tickets[t.ID] = t
@@ -298,7 +345,7 @@ func (s *MemorySupportStore) UpdateTicketStatus(ctx context.Context, id string, 
 
 	t, exists := s.tickets[id]
 	if !exists {
-		return fmt.Errorf("ticket %s not found", id)
+		return fmt.Errorf("ticket %s not found: %w", id, ErrTicketNotFound)
 	}
 	t.Status = status
 	t.UpdatedAt = time.Now()
@@ -315,7 +362,7 @@ func (s *MemorySupportStore) UpdateTicketMode(ctx context.Context, id string, mo
 
 	t, exists := s.tickets[id]
 	if !exists {
-		return fmt.Errorf("ticket %s not found", id)
+		return fmt.Errorf("ticket %s not found: %w", id, ErrTicketNotFound)
 	}
 	t.Mode = mode
 	t.UpdatedAt = time.Now()
@@ -328,7 +375,7 @@ func (s *MemorySupportStore) EscalateTicket(ctx context.Context, id string, targ
 
 	t, exists := s.tickets[id]
 	if !exists {
-		return fmt.Errorf("ticket %s not found", id)
+		return fmt.Errorf("ticket %s not found: %w", id, ErrTicketNotFound)
 	}
 	now := time.Now()
 	t.Status = StatusEscalated
@@ -350,9 +397,10 @@ func GenerateTicketID() string {
 	return fmt.Sprintf("TKT-%s", hex.EncodeToString(b))
 }
 
-// GenerateMessageID returns a unique random message ID.
+// GenerateMessageID returns a random message ID with 128 bits of entropy.
+// Message IDs are a global primary key in SQL, so they must not collide.
 func GenerateMessageID() string {
-	b := make([]byte, 4)
+	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	return fmt.Sprintf("MSG-%s", hex.EncodeToString(b))
 }
