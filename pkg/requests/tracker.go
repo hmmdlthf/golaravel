@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -66,7 +67,7 @@ const (
 	maxTitleRunes = 200
 	maxBodyRunes  = 60000
 	maxMetaRunes  = 200 // app name and version
-	zeroWidth     = '​'
+	zeroWidth     = '\u200b'
 )
 
 // Marker is the hidden line that ties an issue to an item.
@@ -79,10 +80,20 @@ func neutralise(s string) string {
 		s = strings.ReplaceAll(strings.ReplaceAll(s, "<!--", ""), "-->", "")
 	}
 	rs := []rune(s)
+	lower := func(i int) rune { return unicode.ToLower(rs[i]) }
 	var sb strings.Builder
 	for i, r := range rs {
 		sb.WriteRune(r)
-		if r == '@' || (r == '#' && i+1 < len(rs) && rs[i+1] >= '0' && rs[i+1] <= '9') {
+		next := i + 1
+		digitNext := next < len(rs) && rs[next] >= '0' && rs[next] <= '9'
+		switch {
+		case r == '@', r == '#' && digitNext:
+			sb.WriteRune(zeroWidth)
+		case r == '-' && digitNext && i >= 2 && lower(i-2) == 'g' && lower(i-1) == 'h': // GH-12
+			sb.WriteRune(zeroWidth)
+		case r == '/' && i >= 2 && rs[i-1] == '/' && rs[i-2] == ':': // a URL
+			sb.WriteRune(zeroWidth)
+		case unicode.ToLower(r) == 'w' && i >= 2 && lower(i-1) == 'w' && lower(i-2) == 'w' && next < len(rs) && rs[next] == '.': // www.
 			sb.WriteRune(zeroWidth)
 		}
 	}
@@ -103,7 +114,10 @@ func truncRunes(s string, n int) string {
 // IssueTitle is the title of the item's issue: its summary, at most 200 runes.
 func IssueTitle(i *Item) string {
 	t := strings.NewReplacer("\r", " ", "\n", " ").Replace(neutralise(i.Summary))
-	return truncRunes(t, maxTitleRunes)
+	if t = truncRunes(t, maxTitleRunes); strings.TrimSpace(t) == "" {
+		return "Request"
+	}
+	return t
 }
 
 // IssueBody is the body of the item's issue: the details, the facts about the
@@ -152,7 +166,10 @@ func Resolve(i *Item, is *Issue, pricing bool, acceptedLabel string) (to State, 
 		return keep()
 	}
 	if i.State == StateMerged {
-		return i.State, i.Quote, noteMerged
+		if is.Open {
+			return i.State, i.Quote, noteMerged
+		}
+		return keep() // a real merge closed the issue and already commented on it
 	}
 	if !i.AtDeveloper() && i.State != StateDone && !(i.State == StateRejected && i.RejectedBy == StageDeveloper) {
 		return keep()
@@ -256,7 +273,8 @@ func (q *Queue) syncIssue(ctx context.Context, number int) (bool, error) {
 				return err
 			}
 		}
-		if (to == cur.State && !quoteChanged(cur, to, quote)) || !q.syncMayMove(cur, to) {
+		priced := to == StateQuoted || to == StateAgreed
+		if to == cur.State && !quoteChanged(cur, to, quote) && (priced || cur.Quote == nil) {
 			return nil
 		}
 		reason := ""
@@ -266,8 +284,11 @@ func (q *Queue) syncIssue(ctx context.Context, number int) (bool, error) {
 				reason += " " + r
 			}
 		}
-		if to == StateQuoted {
+		switch {
+		case to == StateQuoted:
 			cur.Quote = quote
+		case !priced:
+			cur.Quote = nil
 		}
 		if err := q.applyMove(ctx, tx, cur, to, "github", reason, now); err != nil {
 			return err
@@ -296,19 +317,6 @@ func quoteChanged(i *Item, to State, quote *int64) bool {
 		return false
 	}
 	return i.State != StateQuoted || i.Quote == nil || *i.Quote != *quote
-}
-
-// syncMayMove reports whether the tracker may move the item to the state. The
-// tracker is the truth for an item that was done or rejected (Resolve only
-// gives it a state that fits the issue); otherwise the usual moves apply.
-func (q *Queue) syncMayMove(i *Item, to State) bool {
-	if to == i.State {
-		return true
-	}
-	if i.State == StateDone || i.State == StateRejected {
-		return true
-	}
-	return CanMove(i.Kind, i.State, to, q.cfg.Pricing.Enabled)
 }
 
 // enqueueNote adds the one comment job a note stands for.

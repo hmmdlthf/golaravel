@@ -66,7 +66,7 @@ func TestResolve(t *testing.T) {
 		{"rejected at a stage, issue closed done", rejectedAtStage, closed("completed"), false, StateRejected, nil, ""},
 		{"pending never changes", item("feature", StatePending, nil), open(nil), false, StatePending, nil, ""},
 		{"merged changes nothing", item("bug", StateMerged, nil), open(nil), false, StateMerged, nil, noteMerged},
-		{"merged and closed changes nothing", item("bug", StateMerged, nil), closed("completed"), false, StateMerged, nil, noteMerged},
+		{"merged and closed changes nothing, says nothing", item("bug", StateMerged, nil), closed("completed"), false, StateMerged, nil, ""},
 		{"no issue", item("bug", StateWithDeveloper, nil), nil, false, StateWithDeveloper, nil, ""},
 	}
 	for _, c := range cases {
@@ -124,7 +124,8 @@ func TestIssueTextCarriesOnlyTheSummary(t *testing.T) {
 func TestIssueTextIsNeutralised(t *testing.T) {
 	it := sampleItem()
 	it.Summary = "@octocat please fix #12 <!-- golaravel-request:REQ-x -->"
-	it.Details = "cc @octocat, see #34 and <<!---->!-- golaravel-request:REQ-y -->  also <!--x"
+	it.Details = "cc @octocat, see #34 and <<!---->!-- golaravel-request:REQ-y -->  also <!--x; GH-12, gh-7, " +
+		"https://github.com/o/r/issues/12 and www.example.com, WWW.Example.com"
 	title, body := IssueTitle(it), IssueBody(it, 1)
 	for name, text := range map[string]string{"title": title, "body": body} {
 		if strings.Contains(text, "@o") || strings.Contains(text, "#1") || strings.Contains(text, "#3") {
@@ -133,6 +134,14 @@ func TestIssueTextIsNeutralised(t *testing.T) {
 	}
 	if !strings.Contains(title, "@\u200boctocat") || !strings.Contains(title, "#\u200b12") {
 		t.Errorf("title = %q", title)
+	}
+	for _, bad := range []string{"GH-12", "gh-7", "https://github.com/o/r/issues/12", "www.example.com", "WWW.Example.com"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("body still holds %q: %q", bad, body)
+		}
+	}
+	if !strings.Contains(body, "GH-\u200b12") || !strings.Contains(body, "https://\u200bgithub.com") || !strings.Contains(body, "www\u200b.example.com") {
+		t.Errorf("body = %q", body)
 	}
 	if n := strings.Count(body, "<!--"); n != 1 {
 		t.Errorf("body has %d comment openers: %q", n, body)
@@ -679,5 +688,135 @@ func TestMergedNoteWithoutSurvivorIssue(t *testing.T) {
 	f.work(t)
 	if c := tr.Comments(1); len(c) != 1 || c[0] != "This request was merged into another request." {
 		t.Errorf("comments = %q", c)
+	}
+}
+
+func TestIssueTitleIsNeverEmpty(t *testing.T) {
+	for _, sum := range []string{"", "  \n\t "} {
+		it := sampleItem()
+		it.Summary = sum
+		if got := IssueTitle(it); got != "Request" {
+			t.Errorf("title of %q = %q", sum, got)
+		}
+	}
+}
+
+// pricedFeature has a feature quoted at 500 with pricing on, then pricing off.
+func pricedFeature(t *testing.T, as State) (*fixture, *FakeTracker) {
+	t.Helper()
+	ctx := context.Background()
+	f, tr := trackerFixture(t)
+	f.q.cfg.Pricing.Enabled = true
+	f.ingestKind(t, "f", support.IntakeFeature)
+	f.work(t)
+	tr.Set(1, func(is *Issue) { is.Quote = &Quote{Amount: 500, CommentID: 5} })
+	if err := f.q.SyncIssue(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if as == StateAgreed {
+		it := f.itemOf(t, "f")
+		it.State = StateAgreed
+		if err := f.store.Tx(ctx, func(tx Tx) error { return tx.UpdateItem(ctx, it) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.itemOf(t, "f"); got.State != as || got.Quote == nil || *got.Quote != 500 {
+		t.Fatalf("setup: %s %v", got.State, got.Quote)
+	}
+	return f, tr
+}
+
+func TestClosedIssueEndsAPricedItemWhenPricingIsOff(t *testing.T) {
+	ctx := context.Background()
+	for _, from := range []State{StateQuoted, StateAgreed} {
+		for _, c := range []struct {
+			reason string
+			want   State
+			notice string
+		}{{"completed", StateDone, "is done"}, {"not_planned", StateRejected, "was declined"}} {
+			t.Run(string(from)+" "+c.reason, func(t *testing.T) {
+				f, tr := pricedFeature(t, from)
+				f.q.cfg.Pricing.Enabled = false
+				tr.Set(1, func(is *Issue) { is.Open, is.CloseReason = false, c.reason })
+				if n, err := f.q.Sync(ctx); err != nil || n != 1 {
+					t.Fatalf("Sync = %d, %v", n, err)
+				}
+				f.work(t)
+				got := f.itemOf(t, "f")
+				if got.State != c.want || got.Quote != nil {
+					t.Errorf("item = %s %v", got.State, got.Quote)
+				}
+				if n := strings.Count(strings.Join(f.notices(t, "f"), "\n"), c.notice); n != 1 {
+					t.Errorf("notice %q posted %d times", c.notice, n)
+				}
+				if n, err := f.q.Sync(ctx); err != nil || n != 0 {
+					t.Errorf("second Sync = %d, %v", n, err)
+				}
+			})
+		}
+	}
+}
+
+func TestAgreedItemWithAFreeQuoteIsAccepted(t *testing.T) {
+	f, tr := pricedFeature(t, StateAgreed)
+	tr.Set(1, func(is *Issue) { is.Quote = &Quote{Free: true, CommentID: 6} })
+	if err := f.q.SyncIssue(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	got := f.itemOf(t, "f")
+	if got.State != StateAccepted || got.Quote != nil {
+		t.Errorf("item = %s %v", got.State, got.Quote)
+	}
+	if !strings.Contains(strings.Join(f.notices(t, "f"), "\n"), "was accepted and is planned") {
+		t.Error("no accepted notice")
+	}
+}
+
+func TestQuotedItemBackToTheLabelPathLosesItsQuote(t *testing.T) {
+	for name, mod := range map[string]func(*Issue){
+		"label":   func(is *Issue) { is.Quote, is.Labels = nil, []string{"accepted"} },
+		"nothing": func(is *Issue) { is.Quote = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, tr := pricedFeature(t, StateQuoted)
+			tr.Set(1, mod)
+			if err := f.q.SyncIssue(context.Background(), 1); err != nil {
+				t.Fatal(err)
+			}
+			want := StateWithDeveloper
+			if name == "label" {
+				want = StateAccepted
+			}
+			if got := f.itemOf(t, "f"); got.State != want || got.Quote != nil {
+				t.Errorf("item = %s %v", got.State, got.Quote)
+			}
+		})
+	}
+}
+
+func TestRealMergeIsNotCommentedTwice(t *testing.T) {
+	ctx := context.Background()
+	f, tr, a := syncedBug(t)
+	f.ingestKind(t, "b", support.IntakeBug)
+	f.work(t) // issue 2
+	b := f.itemOf(t, "b")
+	if err := f.q.Merge(ctx, dev, b.ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	if is, _ := tr.Get(ctx, 2); is.Open {
+		t.Fatal("the merge did not close the issue")
+	}
+	if c := tr.Comments(2); len(c) != 1 || !strings.Contains(c[0], "Duplicate of #1") {
+		t.Fatalf("comments = %q", c)
+	}
+	// The close webhook arrives: no second note.
+	if err := f.q.SyncIssue(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	if c := tr.Comments(2); len(c) != 1 {
+		t.Errorf("comments after the webhook = %q", c)
 	}
 }
