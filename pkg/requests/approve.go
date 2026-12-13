@@ -13,7 +13,8 @@ type Approver struct {
 	Developer                 bool
 }
 
-// ItemView is one item as an approver sees it.
+// ItemView is one item as an approver sees it: Item and History are already
+// cut to what that approver may see (see Open).
 type ItemView struct {
 	Item    *Item
 	Count   int // sources that were not dropped
@@ -85,7 +86,62 @@ func (a *Approver) mayOpenPriced(i *Item, hist []*History, sources []*Source) bo
 	return a != nil && (i.State == StateQuoted || i.State == StateAgreed) && a.onLadder(sources)
 }
 
-// Waiting lists the pending items the approver may decide now.
+// itemFor is the item as the viewer may see it. The developer gets it whole;
+// anyone else gets a copy without the quote and the issue (a stage learns a
+// price from PriceFor and its requesters' offers).
+func itemFor(a *Approver, i *Item) *Item {
+	if a != nil && a.Developer {
+		return i
+	}
+	c := *i
+	c.Quote, c.IssueNumber, c.IssueURL = nil, 0, ""
+	return &c
+}
+
+// itemsFor applies itemFor to a list.
+func itemsFor(a *Approver, items []*Item) []*Item {
+	for n, i := range items {
+		items[n] = itemFor(a, i)
+	}
+	return items
+}
+
+// isPriceDecision reports whether a history row is a stage's or a requester's
+// answer to a price (what DecidePrice and RequesterAnswer write), as opposed
+// to the developer setting a quote again.
+func isPriceDecision(x *History) bool {
+	if x.From != StateQuoted || x.To != StateQuoted {
+		return false
+	}
+	return x.By == payerRequester || (x.Stage.Name != "" && x.Stage.Name != StageDeveloper)
+}
+
+// historyFor is the one place that cuts an item's history for a viewer. A
+// level sees only its own price decisions, and who acted at other stages and
+// why is not told: those rows keep their states and time only. The developer
+// sees every row but the levels' price decisions. The rows are copies.
+func historyFor(a *Approver, rows []*History) []*History {
+	out := make([]*History, 0, len(rows))
+	for _, x := range rows {
+		own := a.stageMatches(x.Stage)
+		switch {
+		case a.Developer && isPriceDecision(x):
+			continue
+		case a.Developer || own:
+		case isPriceDecision(x):
+			continue
+		default:
+			out = append(out, &History{ID: x.ID, ItemID: x.ItemID, From: x.From, To: x.To, At: x.At})
+			continue
+		}
+		c := *x
+		out = append(out, &c)
+	}
+	return out
+}
+
+// Waiting lists the pending items the approver may decide now. As in Open,
+// only the developer gets the quote and the issue on them.
 func (q *Queue) Waiting(ctx context.Context, a *Approver) ([]*Item, error) {
 	if a == nil || a.Stage == "" {
 		return nil, nil
@@ -100,10 +156,11 @@ func (q *Queue) Waiting(ctx context.Context, a *Approver) ([]*Item, error) {
 			out = append(out, i)
 		}
 	}
-	return out, nil
+	return itemsFor(a, out), nil
 }
 
-// Decided lists the items the approver's stage has decided on, read only.
+// Decided lists the items the approver's stage has decided on, read only. As
+// in Open, only the developer gets the quote and the issue on them.
 func (q *Queue) Decided(ctx context.Context, a *Approver) ([]*Item, error) {
 	if a == nil || a.Stage == "" || a.Stage == StageDeveloper {
 		return nil, nil
@@ -126,7 +183,7 @@ func (q *Queue) Decided(ctx context.Context, a *Approver) ([]*Item, error) {
 			out = append(out, i)
 		}
 	}
-	return out, nil
+	return itemsFor(a, out), nil
 }
 
 // DeveloperItems lists the items that reached the developer, filtered by
@@ -152,11 +209,16 @@ func (q *Queue) DeveloperItems(ctx context.Context, a *Approver, states []State)
 			out = append(out, i)
 		}
 	}
-	return out, nil
+	return itemsFor(a, out), nil
 }
 
-// Open returns an item with its history and sources. It answers ErrNotFound
-// for an unknown item and for one the approver may not open, alike.
+// Open returns an item with its history and sources, as the approver may see
+// them: the history is cut by historyFor (a level sees its own rows whole and
+// bare rows for the others; the developer all but the levels' price
+// decisions), and anyone but the developer gets an item copy without the
+// quote, the issue number and the issue URL. The HTTP routes show exactly
+// this. It answers ErrNotFound for an unknown item and for one the approver
+// may not open, alike.
 func (q *Queue) Open(ctx context.Context, a *Approver, id string) (*ItemView, error) {
 	item, err := q.cfg.Store.Item(ctx, id)
 	if err != nil {
@@ -173,7 +235,7 @@ func (q *Queue) Open(ctx context.Context, a *Approver, id string) (*ItemView, er
 	if !a.mayOpenPriced(item, hist, sources) {
 		return nil, ErrNotFound
 	}
-	v := &ItemView{Item: item, History: hist, CanAct: a.mayAct(item)}
+	v := &ItemView{Item: itemFor(a, item), History: historyFor(a, hist), CanAct: a.mayAct(item)}
 	for _, s := range sources {
 		if s.Dropped {
 			continue

@@ -429,7 +429,8 @@ func (q *Queue) SetQuote(ctx context.Context, a *Approver, id string, amount int
 // ---- approvers: the price ----
 
 // AwaitingPrice lists the quoted items where at least one requester waits at
-// a stage the approver stands at.
+// a stage the approver stands at. As in Open, only the developer gets the
+// quote and the issue on them.
 func (q *Queue) AwaitingPrice(ctx context.Context, a *Approver) ([]*Item, error) {
 	if !q.cfg.Pricing.Enabled {
 		return nil, ErrPricingOff
@@ -451,7 +452,7 @@ func (q *Queue) AwaitingPrice(ctx context.Context, a *Approver) ([]*Item, error)
 			out = append(out, i)
 		}
 	}
-	return out, nil
+	return itemsFor(a, out), nil
 }
 
 func (q *Queue) walkData(ctx context.Context, r Reader, id string) ([]*Source, []*Decision, error) {

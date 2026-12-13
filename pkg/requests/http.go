@@ -247,7 +247,9 @@ type itemJSON struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
-func (h *handlers) itemJSON(a *Approver, i *Item) itemJSON {
+// itemJSON writes an item already cut for the viewer (by Open or the lists):
+// the quote and the issue are there for the developer only.
+func (h *handlers) itemJSON(i *Item) itemJSON {
 	out := itemJSON{
 		ID: i.ID, Kind: i.Kind, Summary: i.Summary, Details: i.Details, Level: i.Level,
 		AppName: i.AppName, AppVersion: i.AppVersion, State: i.State,
@@ -259,9 +261,7 @@ func (h *handlers) itemJSON(a *Approver, i *Item) itemJSON {
 	}
 	if h.q.cfg.Pricing.Enabled {
 		out.Currency = h.q.cfg.Pricing.Currency
-		if a != nil && a.Developer {
-			out.Quote = i.Quote // everyone else learns a price from the price route and their sources
-		}
+		out.Quote = i.Quote
 	}
 	return out
 }
@@ -275,34 +275,10 @@ type historyJSON struct {
 	At     time.Time `json:"at"`
 }
 
-// isPriceDecision reports whether a history row is a stage's or a requester's
-// answer to a price (what DecidePrice and RequesterAnswer write), as opposed
-// to the developer setting a quote again.
-func isPriceDecision(x *History) bool {
-	if x.From != StateQuoted || x.To != StateQuoted {
-		return false
-	}
-	return x.By == payerRequester || (x.Stage.Name != "" && x.Stage.Name != StageDeveloper)
-}
-
-// historyFor is the one place that turns an item's history rows into JSON for
-// a viewer. A level sees only its own price decisions, and who acted at other
-// stages and why is not told: those rows keep their states and time. The
-// developer sees every row but the levels' price decisions.
-func historyFor(a *Approver, rows []*History) []historyJSON {
+// historyJSONs turns history rows, already cut for the viewer by Open, into JSON.
+func historyJSONs(rows []*History) []historyJSON {
 	out := make([]historyJSON, 0, len(rows))
 	for _, x := range rows {
-		own := a.stageMatches(x.Stage)
-		switch {
-		case a.Developer && isPriceDecision(x):
-			continue
-		case a.Developer || own:
-		case isPriceDecision(x):
-			continue
-		default:
-			out = append(out, historyJSON{From: x.From, To: x.To, At: x.At})
-			continue
-		}
 		out = append(out, historyJSON{From: x.From, To: x.To, Stage: x.Stage.Name, By: x.By, Reason: x.Reason, At: x.At})
 	}
 	return out
@@ -324,7 +300,7 @@ type listItemJSON struct {
 	Count int `json:"count"`
 }
 
-func (h *handlers) itemsJSON(ctx context.Context, a *Approver, items []*Item) ([]listItemJSON, error) {
+func (h *handlers) itemsJSON(ctx context.Context, items []*Item) ([]listItemJSON, error) {
 	out := make([]listItemJSON, 0, len(items))
 	for _, i := range items {
 		if len(out) == maxListItems {
@@ -340,7 +316,7 @@ func (h *handlers) itemsJSON(ctx context.Context, a *Approver, items []*Item) ([
 				n++
 			}
 		}
-		out = append(out, listItemJSON{itemJSON: h.itemJSON(a, i), Count: n})
+		out = append(out, listItemJSON{itemJSON: h.itemJSON(i), Count: n})
 	}
 	return out, nil
 }
@@ -378,7 +354,7 @@ func (h *handlers) list(c *gcontext.Context) error {
 	if err != nil {
 		return h.fail(c, "", err)
 	}
-	out, err := h.itemsJSON(ctx, a, items)
+	out, err := h.itemsJSON(ctx, items)
 	if err != nil {
 		return h.fail(c, "", err)
 	}
@@ -404,7 +380,7 @@ func (h *handlers) show(c *gcontext.Context) error {
 		return h.fail(c, id, err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{
-		"item": h.itemJSON(a, v.Item), "count": v.Count, "can_act": v.CanAct, "history": historyFor(a, v.History), "sources": sources,
+		"item": h.itemJSON(v.Item), "count": v.Count, "can_act": v.CanAct, "history": historyJSONs(v.History), "sources": sources,
 	})
 }
 

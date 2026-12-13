@@ -957,7 +957,7 @@ func TestHistoryFor(t *testing.T) {
 	reasons := func(a *Approver) string {
 		var parts []string
 		for _, x := range historyFor(a, rows) {
-			parts = append(parts, x.Stage+"/"+x.By+"/"+x.Reason)
+			parts = append(parts, x.Stage.Name+"/"+x.By+"/"+x.Reason)
 		}
 		return strings.Join(parts, " ")
 	}
@@ -977,9 +977,39 @@ func TestHistoryFor(t *testing.T) {
 		t.Errorf("developer: %q, want %q", got, want)
 	}
 	// A bare row carries no stage, no approver and no reason.
-	b, _ := json.Marshal(historyFor(ownerT2Approver(), rows[1:2])[0])
+	b, _ := json.Marshal(historyJSONs(historyFor(ownerT2Approver(), rows[1:2]))[0])
 	if strings.Contains(string(b), "own") || strings.Contains(string(b), "stage") || strings.Contains(string(b), "reason") {
 		t.Errorf("bare row = %s", b)
+	}
+}
+
+func TestIssueFieldsGoToTheDeveloperOnly(t *testing.T) {
+	f := newFixture(t, ladderOf(ownerT1), NewFakeTracker())
+	a := newHTTPApp(t, f, Options{})
+	f.ingestKind(t, "a", support.IntakeFeature)
+	it := f.itemOf(t, "a")
+	wantResp(t, a.do("POST", itemPath(it.ID, "/approve"), hOwner(), nil), 200, "")
+	f.work(t)
+	if got := f.itemOf(t, "a"); got.IssueNumber != 1 {
+		t.Fatalf("issue = %d", got.IssueNumber)
+	}
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"owner item":    a.do("GET", itemPath(it.ID, ""), hOwner(), nil),
+		"owner decided": a.do("GET", "/requests/items?view=decided", hOwner(), nil),
+	} {
+		wantResp(t, w, 200, "")
+		if b := w.Body.String(); strings.Contains(b, "issue_") || strings.Contains(b, "tracker.test") {
+			t.Errorf("%s leaks the issue: %s", name, b)
+		}
+	}
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"developer item": a.do("GET", itemPath(it.ID, ""), hDev(), nil),
+		"developer list": a.do("GET", "/requests/items?view=developer", hDev(), nil),
+	} {
+		wantResp(t, w, 200, "")
+		if b := w.Body.String(); !strings.Contains(b, `"issue_number":1`) || !strings.Contains(b, `"issue_url":"https://tracker.test/issues/1"`) {
+			t.Errorf("%s lacks the issue: %s", name, b)
+		}
 	}
 }
 

@@ -316,3 +316,74 @@ func TestSourceWordsAreScoped(t *testing.T) {
 	// A developer who is also a stage approver with the wrong stage still sees blanks.
 	check(&Approver{ID: "d2", Developer: true, Stage: "support"}, "", false)
 }
+
+func TestOpenAndListsCutTheItemForTheViewer(t *testing.T) {
+	ctx := context.Background()
+	f := pricingFixture(t, NewFakeTracker())
+	it := f.atDeveloper(t, "a") // the worker made issue 1
+	tr := f.q.cfg.Tracker.(*FakeTracker)
+	tr.Set(1, func(is *Issue) { is.Quote = &Quote{Amount: 50000, CommentID: 3} })
+	if err := f.q.SyncIssue(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "pass", 60000); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := f.store.Item(ctx, it.ID)
+	if stored.Quote == nil || stored.IssueNumber != 1 {
+		t.Fatalf("stored item = %+v", stored)
+	}
+
+	// A stage: no quote, no issue, and bare rows for other stages.
+	v, err := f.q.Open(ctx, ownerApprover(), it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Item.Quote != nil || v.Item.IssueNumber != 0 || v.Item.IssueURL != "" {
+		t.Fatalf("owner item = %+v", v.Item)
+	}
+	for _, h := range v.History {
+		if h.By == "sup" || h.Reason == "pass 60000" {
+			t.Fatalf("owner sees the super admin's row: %+v", h)
+		}
+	}
+	if got, _ := f.store.Item(ctx, it.ID); got.Quote == nil || got.IssueNumber != 1 {
+		t.Fatalf("Open changed the stored item: %+v", got)
+	}
+	// The lists cut the same way.
+	lists := map[string]func() ([]*Item, error){
+		"decided": func() ([]*Item, error) { return f.q.Decided(ctx, ownerApprover()) },
+		"price":   func() ([]*Item, error) { return f.q.AwaitingPrice(ctx, ownerApprover()) },
+	}
+	for name, list := range lists {
+		items, err := list()
+		if err != nil || len(items) != 1 {
+			t.Fatalf("%s: %v %v", name, items, err)
+		}
+		if i := items[0]; i.Quote != nil || i.IssueNumber != 0 || i.IssueURL != "" {
+			t.Fatalf("%s item = %+v", name, i)
+		}
+	}
+
+	// The developer: the whole item, every row but the levels' price decisions.
+	v, err = f.q.Open(ctx, devApprover(), it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Item.Quote == nil || *v.Item.Quote != 50000 || v.Item.IssueNumber != 1 {
+		t.Fatalf("developer item = %+v", v.Item)
+	}
+	all, _ := f.store.History(ctx, it.ID)
+	if len(v.History) != len(all)-1 {
+		t.Fatalf("developer history: %d of %d rows", len(v.History), len(all))
+	}
+	for _, h := range v.History {
+		if h.Reason == "pass 60000" {
+			t.Fatalf("developer sees a level's price decision: %+v", h)
+		}
+	}
+	items, err := f.q.DeveloperItems(ctx, devApprover(), nil)
+	if err != nil || len(items) != 1 || items[0].Quote == nil || items[0].IssueNumber != 1 {
+		t.Fatalf("developer items = %+v %v", items, err)
+	}
+}
