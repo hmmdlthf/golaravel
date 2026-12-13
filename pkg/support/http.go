@@ -1,6 +1,7 @@
 package support
 
 import (
+	_ "embed"
 	"errors"
 	"io"
 	"math"
@@ -15,6 +16,12 @@ import (
 	"github.com/golaravel/golaravel/pkg/ratelimit"
 	"github.com/golaravel/golaravel/pkg/router"
 )
+
+//go:embed widget.js
+var widgetJS []byte
+
+//go:embed widget.css
+var widgetCSS []byte
 
 // Identity is the signed-in user of the support chat.
 type Identity struct{ UserKey, UserName, UserEmail, TenantID, PanelID string }
@@ -54,6 +61,7 @@ func TicketChannel(ticketID string) string { return ticketChannelBase + ticketID
 //	POST /tickets, GET /tickets, GET /tickets/{id},
 //	POST /tickets/{id}/messages, /voice and /human,
 //	GET /events (server-sent events), GET /recordings/{id},
+//	GET /widget.js and GET /widget.css (the chat widget's assets, public),
 //	and, when Options.Staff is set, GET /staff/tickets, GET /staff/tickets/{id},
 //	POST /staff/tickets/{id}/messages and /resolve.
 //
@@ -92,6 +100,9 @@ func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	voiceLimit := ratelimit.ThrottleMax(opts.VoicePerMinute, time.Minute, func(c *gcontext.Context) string {
 		return "support:voice:" + currentUser(c).UserKey
 	})
+
+	r.GET(prefix+"/widget.js", assetHandler("text/javascript; charset=utf-8", widgetJS))
+	r.GET(prefix+"/widget.css", assetHandler("text/css; charset=utf-8", widgetCSS))
 
 	r.POST(prefix+"/tickets", h.requireUser, msgLimit, h.createTicket)
 	r.GET(prefix+"/tickets", h.requireUser, h.listTickets)
@@ -141,6 +152,15 @@ func (h *handlers) broadcast(event any) {
 
 func (h *handlers) broadcastTicket(t *Ticket) {
 	h.opts.Hub.Broadcast(TicketChannel(t.ID), "ticket", map[string]any{"mode": t.Mode, "status": t.Status})
+}
+
+// assetHandler serves an embedded widget asset. It needs no identity.
+func assetHandler(contentType string, body []byte) gcontext.HandlerFunc {
+	return func(c *gcontext.Context) error {
+		c.SetHeader("Cache-Control", "public, max-age=3600")
+		c.SetHeader("X-Content-Type-Options", "nosniff")
+		return c.Bytes(http.StatusOK, contentType, body)
+	}
 }
 
 // --- identities ---

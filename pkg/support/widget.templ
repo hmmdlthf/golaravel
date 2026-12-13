@@ -1,0 +1,119 @@
+package support
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// WidgetProps configures the chat widget.
+type WidgetProps struct {
+	Endpoint string // the prefix given to Mount, e.g. "/support"
+	Lang     string // default "en"
+	Title    string // default: localized "Support"
+}
+
+var widgetTexts = map[string]map[string]string{
+	"en": {
+		"title": "Support", "placeholder": "Type your message", "send": "Send", "record": "Record a voice message",
+		"stop": "Stop recording", "human": "Talk to a person", "typing": "Typing...", "ai": "Assistant",
+		"staff": "Support team", "system": "Notice", "you": "You", "error": "Something went wrong. Please try again.",
+	},
+	"si": {
+		"title": "සහාය", "placeholder": "ඔබගේ පණිවිඩය ටයිප් කරන්න", "send": "යවන්න", "record": "හඬ පණිවිඩයක් පටිගත කරන්න",
+		"stop": "පටිගත කිරීම නවත්වන්න", "human": "පුද්ගලයෙකු සමඟ කතා කරන්න", "typing": "ටයිප් කරමින්...", "ai": "සහායක",
+		"staff": "සහාය කණ්ඩායම", "system": "දැනුම්දීම", "you": "ඔබ", "error": "යම් දෝෂයක් සිදු විය. කරුණාකර නැවත උත්සාහ කරන්න.",
+	},
+	"ta": {
+		"title": "ஆதரவு", "placeholder": "உங்கள் செய்தியை தட்டச்சு செய்யவும்", "send": "அனுப்பு", "record": "குரல் செய்தியை பதிவு செய்யவும்",
+		"stop": "பதிவை நிறுத்து", "human": "ஒரு நபருடன் பேசவும்", "typing": "தட்டச்சு செய்கிறது...", "ai": "உதவியாளர்",
+		"staff": "ஆதரவு குழு", "system": "அறிவிப்பு", "you": "நீங்கள்", "error": "ஏதோ தவறு நடந்தது. மீண்டும் முயற்சிக்கவும்.",
+	},
+	"ar": {
+		"title": "الدعم", "placeholder": "اكتب رسالتك", "send": "إرسال", "record": "تسجيل رسالة صوتية",
+		"stop": "إيقاف التسجيل", "human": "التحدث إلى شخص", "typing": "يكتب...", "ai": "المساعد",
+		"staff": "فريق الدعم", "system": "إشعار", "you": "أنت", "error": "حدث خطأ ما. يرجى المحاولة مرة أخرى.",
+	},
+	"es": {
+		"title": "Soporte", "placeholder": "Escriba su mensaje", "send": "Enviar", "record": "Grabar un mensaje de voz",
+		"stop": "Detener la grabación", "human": "Hablar con una persona", "typing": "Escribiendo...", "ai": "Asistente",
+		"staff": "Equipo de soporte", "system": "Aviso", "you": "Usted", "error": "Algo salió mal. Inténtelo de nuevo.",
+	},
+	"de": {
+		"title": "Support", "placeholder": "Nachricht eingeben", "send": "Senden", "record": "Sprachnachricht aufnehmen",
+		"stop": "Aufnahme beenden", "human": "Mit einer Person sprechen", "typing": "Schreibt...", "ai": "Assistent",
+		"staff": "Support-Team", "system": "Hinweis", "you": "Sie", "error": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
+	},
+}
+
+// widgetLabels returns the texts of the widget in lang, English when lang is unknown.
+func widgetLabels(lang string) map[string]string {
+	texts, ok := widgetTexts[NormalizeLanguage(lang)]
+	if !ok {
+		texts = widgetTexts["en"]
+	}
+	out := make(map[string]string, len(texts))
+	for k, v := range texts {
+		out[k] = v
+	}
+	return out
+}
+
+func widgetLang(lang string) string {
+	lang = NormalizeLanguage(lang)
+	if _, ok := widgetTexts[lang]; !ok {
+		return "en"
+	}
+	return lang
+}
+
+func widgetDir(lang string) string {
+	if lang == "ar" {
+		return "rtl"
+	}
+	return "ltr"
+}
+
+func widgetLabelsJSON(lang string) string {
+	b, err := json.Marshal(widgetLabels(lang))
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func widgetEndpoint(p WidgetProps) string { return strings.TrimRight(p.Endpoint, "/") }
+
+// Widget renders the support chat: a floating button that opens a chat panel.
+// The panel is driven by widget.js and styled by widget.css, both served by Mount.
+templ Widget(p WidgetProps) {
+	{{ lang := widgetLang(p.Lang) }}
+	{{ labels := widgetLabels(lang) }}
+	{{ title := p.Title }}
+	if title == "" {
+		{{ title = labels["title"] }}
+	}
+	<div id="gl-support" class="gl-support" data-endpoint={ widgetEndpoint(p) } data-lang={ lang } dir={ widgetDir(lang) } data-labels={ widgetLabelsJSON(lang) }>
+		<button type="button" class="gl-support-launcher" aria-label={ title } aria-expanded="false">
+			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2z"></path></svg>
+		</button>
+		<section class="gl-support-panel" role="dialog" aria-label={ title } hidden>
+			<header class="gl-support-header">
+				<h2 class="gl-support-title">{ title }</h2>
+				<button type="button" class="gl-support-minimize" aria-label={ labels["title"] + " (-)" }>&#8211;</button>
+				<button type="button" class="gl-support-close" aria-label={ labels["title"] + " (x)" }>&#215;</button>
+			</header>
+			<div class="gl-support-messages" role="log" aria-live="polite"></div>
+			<div class="gl-support-typing" hidden>{ labels["typing"] }</div>
+			<form class="gl-support-form">
+				<input type="text" class="gl-support-input" name="message" autocomplete="off" placeholder={ labels["placeholder"] } aria-label={ labels["placeholder"] }/>
+				<button type="submit" class="gl-support-send">{ labels["send"] }</button>
+				<button type="button" class="gl-support-mic" aria-label={ labels["record"] } title={ labels["record"] }>
+					<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2z"></path></svg>
+				</button>
+			</form>
+			<button type="button" class="gl-support-human">{ labels["human"] }</button>
+		</section>
+		<link rel="stylesheet" href={ widgetEndpoint(p) + "/widget.css" }/>
+		<script defer src={ widgetEndpoint(p) + "/widget.js" }></script>
+	</div>
+}
