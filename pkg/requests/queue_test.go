@@ -250,6 +250,7 @@ func TestListenerIngestsFromARealTurn(t *testing.T) {
 
 func TestCatchUpFindsMissedIntakes(t *testing.T) {
 	f := newFixture(t, ladderOf(ownerT1), nil)
+	f.q.cfg.StartFrom = f.now.Add(-time.Hour)
 	ctx := context.Background()
 	if err := f.svc.Store().CreateTicket(ctx, tk("T1", "t1")); err != nil {
 		t.Fatal(err)
@@ -274,6 +275,80 @@ func TestCatchUpFindsMissedIntakes(t *testing.T) {
 	if len(items) != 1 {
 		t.Fatalf("items: %d", len(items))
 	}
+}
+
+func TestFirstCatchUpStartsNowWithoutStartFrom(t *testing.T) {
+	f := newFixture(t, ladderOf(ownerT1), nil)
+	ctx := context.Background()
+	is := f.svc.Store().(support.IntakeStore)
+	if err := f.svc.Store().CreateTicket(ctx, tk("T1", "t1")); err != nil {
+		t.Fatal(err)
+	}
+	old := intake("in-old", "T1", "t1", support.IntakeFeature)
+	old.CreatedAt = f.now.Add(-time.Minute) // within the look-back, still before the start
+	if err := is.AddIntake(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	for pass := range 2 {
+		if n, err := f.q.CatchUp(ctx); err != nil || n != 0 {
+			t.Fatalf("pass %d: %d %v", pass+1, n, err)
+		}
+	}
+	fresh := intake("in-new", "T1", "t1", support.IntakeFeature)
+	fresh.CreatedAt = f.now.Add(time.Second)
+	if err := is.AddIntake(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(time.Minute)
+	if n, err := f.q.CatchUp(ctx); err != nil || n != 1 {
+		t.Fatalf("after start: %d %v", n, err)
+	}
+	if _, err := f.store.SourceByIntake(ctx, "in-old"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old intake was ingested: %v", err)
+	}
+}
+
+func TestCatchUpSkipsKnownIntakesBeforeTheLadderHook(t *testing.T) {
+	calls := 0
+	f := newFixture(t, func(context.Context, *support.Ticket) []Stage { calls++; return []Stage{ownerT1} }, nil)
+	f.q.cfg.StartFrom = f.now.Add(-time.Hour)
+	ctx := context.Background()
+	is := f.svc.Store().(support.IntakeStore)
+	if err := f.svc.Store().CreateTicket(ctx, tk("T1", "t1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := is.AddIntake(ctx, intake("in-1", "T1", "t1", support.IntakeFeature)); err != nil {
+		t.Fatal(err)
+	}
+	refused := intake("in-2", "T1", "t1", support.IntakeFeature)
+	refused.Status = support.IntakeStatusRefused
+	if err := is.AddIntake(ctx, refused); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.q.CatchUp(ctx); err != nil || n != 2 {
+		t.Fatalf("first: %d %v", n, err)
+	}
+	// The ticket is gone: a known intake must not even look it up.
+	f.q.cfg.Support = support.NewService(&noTicketStore{f.svc.Store().(*support.MemorySupportStore)}, support.NewKnowledgeBase())
+	var errs []*ErrorEvent
+	f.q.OnEvent(func(e any) {
+		if ev, ok := e.(*ErrorEvent); ok {
+			errs = append(errs, ev)
+		}
+	})
+	if n, err := f.q.CatchUp(ctx); err != nil || n != 0 {
+		t.Fatalf("second: %d %v", n, err)
+	}
+	if calls != 1 || len(errs) != 0 {
+		t.Fatalf("ladder hook calls %d, errors %+v", calls, errs)
+	}
+}
+
+// noTicketStore loses every ticket but keeps the intakes.
+type noTicketStore struct{ *support.MemorySupportStore }
+
+func (noTicketStore) GetTicket(context.Context, string) (*support.Ticket, error) {
+	return nil, support.ErrTicketNotFound
 }
 
 func TestNewNeedsStoreAndSupport(t *testing.T) {

@@ -55,7 +55,7 @@ func newE2E(t *testing.T, withTracker bool, replies ...*ai.Response) *e2eEnv {
 func (e *e2eEnv) newQueue(t *testing.T) *requests.Queue {
 	t.Helper()
 	cfg := requests.Config{
-		Store: e.store, Support: e.svc, Now: func() time.Time { return e2eNow },
+		Store: e.store, Support: e.svc, Now: func() time.Time { return e2eNow }, StartFrom: e2eNow.Add(-time.Hour),
 		Ladder: func(context.Context, *support.Ticket) []requests.Stage {
 			return []requests.Stage{{Name: "owner", TenantID: "t1"}, {Name: "super_admin"}}
 		},

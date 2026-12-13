@@ -32,7 +32,12 @@ type Config struct {
 	Pricing  Pricing
 	// AcceptedLabel is the tracker label that means "accepted"; default "accepted".
 	AcceptedLabel string
-	Now           func() time.Time // default time.Now
+	// StartFrom is where the first catch-up starts when no mark is stored
+	// yet. Zero means "from now": the first pass ingests nothing recorded
+	// before it, so an app that already has intakes does not get every old
+	// one queued. Set it to pick up older intakes on purpose.
+	StartFrom time.Time
+	Now       func() time.Time // default time.Now
 }
 
 // Queue turns recorded chat intakes into items and walks them up the ladder.
@@ -328,6 +333,10 @@ const catchUpOverlap = 10 * time.Minute
 // CatchUp ingests intakes the live listener missed, for instance while the
 // app was down. It returns how many new items or refusals it stored. It does
 // nothing when the chat store keeps no intakes.
+//
+// With no mark stored yet it starts at Config.StartFrom; when that is zero,
+// the first pass only records "now" as the starting point and ingests nothing.
+// Intakes already ingested are skipped before their ticket is loaded.
 func (q *Queue) CatchUp(ctx context.Context) (int, error) {
 	is, ok := q.cfg.Support.Store().(support.IntakeStore)
 	if !ok {
@@ -338,8 +347,16 @@ func (q *Queue) CatchUp(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	var since time.Time
-	if !mark.IsZero() {
+	switch {
+	case !mark.IsZero():
 		since = mark.Add(-catchUpOverlap)
+	case !q.cfg.StartFrom.IsZero():
+		since = q.cfg.StartFrom
+	default:
+		// The mark is stored one overlap ahead, so the next pass looks back
+		// exactly to now and never reaches an intake recorded before it.
+		start := q.cfg.Now().Add(catchUpOverlap)
+		return 0, q.cfg.Store.Tx(ctx, func(tx Tx) error { return tx.SetMark(ctx, start) })
 	}
 	list, err := is.ListIntakes(ctx, support.IntakeFilter{Since: since})
 	if err != nil {
@@ -348,13 +365,18 @@ func (q *Queue) CatchUp(ctx context.Context) (int, error) {
 	created := 0
 	newest := mark
 	var firstErr error
+	var refused map[string]bool // loaded on the first refused intake
 	for _, in := range list {
-		t, err := q.cfg.Support.Store().GetTicket(ctx, in.TicketID)
-		if err == nil {
-			var made bool
-			made, err = q.ingest(ctx, t, in)
-			if made {
-				created++
+		known, err := q.alreadyIngested(ctx, in, &refused)
+		if err == nil && !known {
+			var t *support.Ticket
+			t, err = q.cfg.Support.Store().GetTicket(ctx, in.TicketID)
+			if err == nil {
+				var made bool
+				made, err = q.ingest(ctx, t, in)
+				if made {
+					created++
+				}
 			}
 		}
 		if err != nil {
@@ -376,6 +398,32 @@ func (q *Queue) CatchUp(ctx context.Context) (int, error) {
 		}
 	}
 	return created, firstErr
+}
+
+// alreadyIngested reports whether the intake is already a source or a
+// refusal. refused caches the refusal IDs for one pass.
+func (q *Queue) alreadyIngested(ctx context.Context, in *support.Intake, refused *map[string]bool) (bool, error) {
+	if in.Status == support.IntakeStatusRefused {
+		if *refused == nil {
+			list, err := q.cfg.Store.Refusals(ctx, 0, 0)
+			if err != nil {
+				return false, err
+			}
+			*refused = make(map[string]bool, len(list))
+			for _, r := range list {
+				(*refused)[r.IntakeID] = true
+			}
+		}
+		return (*refused)[in.ID], nil
+	}
+	_, err := q.cfg.Store.SourceByIntake(ctx, in.ID)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return false, err
 }
 
 // GetBoundaries returns the saved boundaries. Only the developer may.
