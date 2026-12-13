@@ -606,3 +606,43 @@ func TestTicketChannel(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestHTTP_StaffOnlyReachHandedOffTickets(t *testing.T) {
+	a := newApp(t, appConfig{setup: func(svc *Service) {
+		svc.SetSpeechProcessor(stubSpeech{text: "hello by voice", lang: "en"})
+		svc.SetDisk(storage.NewMemoryDriver())
+	}})
+	u := user("u1", "t1")
+	sa := staff("super_admin", "")
+	id := a.openTicket(u)
+	a.fake.Push(&ai.Response{Text: "ok"})
+	w := a.do("POST", "/support/tickets/"+id+"/voice", u, voiceBody(t, []byte("abc"), "audio/webm", "1"))
+	expect(t, w, http.StatusOK, "")
+	audioURL := decode(t, w)["message"].(map[string]any)["audio_url"].(string)
+
+	// Never handed off: private to its user.
+	expect(t, a.do("GET", "/support/staff/tickets/"+id, sa, nil), http.StatusNotFound, "not_found")
+	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/messages", sa, map[string]any{"message": "x"}), http.StatusNotFound, "not_found")
+	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/resolve", sa, nil), http.StatusNotFound, "not_found")
+	expect(t, a.do("GET", audioURL, sa, nil), http.StatusNotFound, "not_found")
+	expect(t, a.do("GET", "/support/events?channel="+TicketChannel(id), sa, nil), http.StatusForbidden, "")
+	if tk, _ := a.store.GetTicket(context.Background(), id); tk.Status != StatusOpen || len(tk.Messages) != 4 {
+		t.Fatalf("staff changed a private ticket: status=%s messages=%d", tk.Status, len(tk.Messages))
+	}
+
+	// Handed off, resolved, then reopened by the user in AI mode.
+	expect(t, a.do("POST", "/support/tickets/"+id+"/human", u, nil), http.StatusOK, "")
+	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/resolve", sa, nil), http.StatusOK, "")
+	a.fake.Push(&ai.Response{Text: "back"})
+	expect(t, a.do("POST", "/support/tickets/"+id+"/messages", u, map[string]any{"message": "again"}), http.StatusOK, "")
+	if tk, _ := a.store.GetTicket(context.Background(), id); tk.Mode != ModeAI || tk.EscalatedAt == nil {
+		t.Fatalf("ticket not reopened in AI mode: mode=%s escalated=%v", tk.Mode, tk.EscalatedAt)
+	}
+	expect(t, a.do("GET", "/support/staff/tickets/"+id, sa, nil), http.StatusOK, "")
+	expect(t, a.do("GET", audioURL, sa, nil), http.StatusOK, "")
+	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/messages", sa, map[string]any{"message": "still here"}), http.StatusOK, "")
+	if ids := listIDs(t, a.do("GET", "/support/staff/tickets", sa, nil)); has(ids, id) {
+		t.Fatalf("AI-mode ticket listed: %v", ids)
+	}
+	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/resolve", sa, nil), http.StatusOK, "")
+}

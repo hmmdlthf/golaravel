@@ -226,8 +226,11 @@ func userMay(id *Identity, t *Ticket) bool {
 	return id != nil && id.UserKey != "" && t.UserKey == id.UserKey && t.TenantID == id.TenantID
 }
 
+// staffMay reports whether staff may touch t: it was handed off, to their
+// panel (empty counts as the default panel), and of their tenant when set.
 func (h *handlers) staffMay(s *StaffIdentity, t *Ticket) bool {
-	if s == nil {
+	// A conversation only ever held with the AI is private to its user.
+	if s == nil || (t.Mode != ModeLive && t.EscalatedAt == nil) {
 		return false
 	}
 	target := t.TargetPanel
