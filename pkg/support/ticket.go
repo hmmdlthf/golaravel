@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -32,6 +35,9 @@ const (
 	StatusResolved  = "resolved"
 	StatusClosed    = "closed"
 )
+
+// ErrTicketNotFound is returned (wrapped) by stores when a ticket does not exist.
+var ErrTicketNotFound = errors.New("support: ticket not found")
 
 // DefaultTargetPanel is the panel that receives hand-offs when no parent panel is configured.
 const DefaultTargetPanel = "super_admin"
@@ -236,7 +242,7 @@ func (s *MemorySupportStore) GetTicket(ctx context.Context, id string) (*Ticket,
 
 	t, exists := s.tickets[id]
 	if !exists {
-		return nil, fmt.Errorf("ticket %s not found", id)
+		return nil, fmt.Errorf("ticket %s not found: %w", id, ErrTicketNotFound)
 	}
 	return t, nil
 }
@@ -272,8 +278,23 @@ func (s *MemorySupportStore) ListTickets(ctx context.Context, filter TicketFilte
 			!(filter.IncludeEmptyTarget && t.TargetPanel == "") {
 			continue
 		}
+		if q := strings.ToLower(filter.Search); q != "" &&
+			!strings.Contains(strings.ToLower(t.Subject), q) && !strings.Contains(strings.ToLower(t.UserName), q) {
+			continue
+		}
 		list = append(list, t)
 	}
+	// Most recently updated first, like the SQL store.
+	sort.Slice(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if !a.UpdatedAt.Equal(b.UpdatedAt) {
+			return a.UpdatedAt.After(b.UpdatedAt)
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.After(b.CreatedAt)
+		}
+		return a.ID < b.ID
+	})
 	return list, nil
 }
 
@@ -283,7 +304,7 @@ func (s *MemorySupportStore) AddMessage(ctx context.Context, ticketID string, ms
 
 	t, exists := s.tickets[ticketID]
 	if !exists {
-		return fmt.Errorf("ticket %s not found", ticketID)
+		return fmt.Errorf("ticket %s not found: %w", ticketID, ErrTicketNotFound)
 	}
 	if msg.ID == "" {
 		msg.ID = GenerateMessageID()
@@ -291,6 +312,7 @@ func (s *MemorySupportStore) AddMessage(ctx context.Context, ticketID string, ms
 	if msg.CreatedAt.IsZero() {
 		msg.CreatedAt = time.Now()
 	}
+	msg.TicketID = ticketID
 	t.Messages = append(t.Messages, *msg)
 	t.UpdatedAt = time.Now()
 	return nil
@@ -300,8 +322,17 @@ func (s *MemorySupportStore) UpdateTicket(ctx context.Context, t *Ticket) error 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.tickets[t.ID]; !exists {
-		return fmt.Errorf("ticket %s not found", t.ID)
+	cur, exists := s.tickets[t.ID]
+	if !exists {
+		return fmt.Errorf("ticket %s not found: %w", t.ID, ErrTicketNotFound)
+	}
+	// Messages are changed only by AddMessage, and a ticket without a Voice
+	// keeps its recording, as in the SQL store.
+	if cur != t {
+		t.Messages = cur.Messages
+		if t.Voice == nil {
+			t.Voice = cur.Voice
+		}
 	}
 	t.UpdatedAt = time.Now()
 	s.tickets[t.ID] = t
@@ -314,7 +345,7 @@ func (s *MemorySupportStore) UpdateTicketStatus(ctx context.Context, id string, 
 
 	t, exists := s.tickets[id]
 	if !exists {
-		return fmt.Errorf("ticket %s not found", id)
+		return fmt.Errorf("ticket %s not found: %w", id, ErrTicketNotFound)
 	}
 	t.Status = status
 	t.UpdatedAt = time.Now()
@@ -331,7 +362,7 @@ func (s *MemorySupportStore) UpdateTicketMode(ctx context.Context, id string, mo
 
 	t, exists := s.tickets[id]
 	if !exists {
-		return fmt.Errorf("ticket %s not found", id)
+		return fmt.Errorf("ticket %s not found: %w", id, ErrTicketNotFound)
 	}
 	t.Mode = mode
 	t.UpdatedAt = time.Now()
@@ -344,7 +375,7 @@ func (s *MemorySupportStore) EscalateTicket(ctx context.Context, id string, targ
 
 	t, exists := s.tickets[id]
 	if !exists {
-		return fmt.Errorf("ticket %s not found", id)
+		return fmt.Errorf("ticket %s not found: %w", id, ErrTicketNotFound)
 	}
 	now := time.Now()
 	t.Status = StatusEscalated
