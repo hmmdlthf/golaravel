@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.42.0] - 2026-12-14
+
 ### Added
 
 - **`pkg/guide`**: guide and do-it mode for the support chat. The assistant finds a screen of your app and
