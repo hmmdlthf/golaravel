@@ -69,6 +69,8 @@ const (
 // Limits.
 const (
 	MaxControls     = 150
+	MaxKeyRunes     = 64
+	MaxDone         = 300
 	MaxLabelRunes   = 80
 	MaxChoices      = 50
 	MaxChoiceRunes  = 80

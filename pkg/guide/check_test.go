@@ -43,15 +43,16 @@ func itoa(i int) string {
 
 func TestCheckPage(t *testing.T) {
 	bad := map[string]*Page{
-		"duplicate key": {Path: "/a", Controls: []Control{{Key: "a", Kind: KindText}, {Key: "a", Kind: KindText}}},
-		"empty key":     {Path: "/a", Controls: []Control{{Key: "", Kind: KindText}}},
-		"unknown kind":  {Path: "/a", Controls: []Control{{Key: "a", Kind: "slider"}}},
-		"151 controls":  {Path: "/a", Controls: many(151)},
-		"51 choices":    {Path: "/a", Controls: []Control{{Key: "a", Kind: KindSelect, Choices: make([]string, 51)}}},
-		"query in path": {Path: "/a?x=1"},
-		"fragment":      {Path: "/a#top"},
-		"relative path": {Path: "a/b"},
-		"empty path":    {Path: ""},
+		"duplicate key":     {Path: "/a", Controls: []Control{{Key: "a", Kind: KindText}, {Key: "a", Kind: KindText}}},
+		"empty key":         {Path: "/a", Controls: []Control{{Key: "", Kind: KindText}}},
+		"unknown kind":      {Path: "/a", Controls: []Control{{Key: "a", Kind: "slider"}}},
+		"151 controls":      {Path: "/a", Controls: many(151)},
+		"51 choices":        {Path: "/a", Controls: []Control{{Key: "a", Kind: KindSelect, Choices: make([]string, 51)}}},
+		"key over 64 runes": {Path: "/a", Controls: []Control{{Key: strings.Repeat("k", 65), Kind: KindText}}},
+		"query in path":     {Path: "/a?x=1"},
+		"fragment":          {Path: "/a#top"},
+		"relative path":     {Path: "a/b"},
+		"empty path":        {Path: ""},
 	}
 	for name, p := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -67,6 +68,30 @@ func TestCheckPage(t *testing.T) {
 		}
 		if err := CheckPage(&Page{Path: "/", Controls: many(150)}); err != nil {
 			t.Fatalf("150 controls: %v", err)
+		}
+	})
+
+	t.Run("50 choices and 64 rune key pass", func(t *testing.T) {
+		p := &Page{Path: "/a", Controls: []Control{
+			{Key: "a", Kind: KindSelect, Choices: make([]string, 50)},
+			{Key: strings.Repeat("k", 64), Kind: KindText},
+		}}
+		if err := CheckPage(p); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("done is cleaned", func(t *testing.T) {
+		done := []string{"a", "", strings.Repeat("k", 65), "b"}
+		for i := 0; i < 400; i++ {
+			done = append(done, "d"+itoa(i))
+		}
+		p := &Page{Path: "/a", Done: done}
+		if err := CheckPage(p); err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Done) != 300 || p.Done[0] != "a" || p.Done[1] != "b" || p.Done[2] != "d0" {
+			t.Errorf("done = %d entries, head %v", len(p.Done), p.Done[:3])
 		}
 	})
 
@@ -155,7 +180,7 @@ func TestCheckPlan(t *testing.T) {
 		{"private value do", ModeDo, steps(st("pin", DoFill, "1234"))},
 		{"private value guide", ModeGuide, steps(st("pin", DoFill, "1234"))},
 		{"private wrong verb", ModeDo, steps(st("pin", DoPress, ""))},
-		{"private press on text kind", ModeDo, steps(st("pass", DoFill, ""))},
+		{"private button wrong verb fill", ModeDo, steps(st("pass", DoFill, ""))},
 		{"private choose value", ModeDo, steps(st("pick", DoChoose, "A"))},
 		{"custom value do", ModeDo, steps(st("chart", DoFill, "x"))},
 		{"custom value guide", ModeGuide, steps(st("chart", DoFill, "x"))},
@@ -163,6 +188,13 @@ func TestCheckPlan(t *testing.T) {
 		{"say too long", ModeDo, steps(Step{Control: "name", Do: DoFill, Value: "x", Say: strings.Repeat("a", 201)})},
 		{"value too long", ModeDo, steps(st("name", DoFill, strings.Repeat("a", 501)))},
 		{"need in guide", ModeGuide, &Plan{Result: ResultNeed, Need: []string{"name"}}},
+		{"done with steps", ModeDo, &Plan{Result: ResultDone, Steps: []Step{st("name", DoFill, "x")}}},
+		{"need with steps", ModeDo, &Plan{Result: ResultNeed, Need: []string{"name"}, Steps: []Step{st("name", DoFill, "x")}}},
+		{"stuck with steps", ModeDo, &Plan{Result: ResultStuck, Say: "x", Steps: []Step{st("name", DoFill, "x")}}},
+		{"steps with need", ModeDo, &Plan{Result: ResultSteps, Steps: []Step{st("name", DoFill, "x")}, Need: []string{"name"}}},
+		{"steps with say", ModeDo, &Plan{Result: ResultSteps, Steps: []Step{st("name", DoFill, "x")}, Say: "x"}},
+		{"need private control", ModeDo, &Plan{Result: ResultNeed, Need: []string{"pin"}}},
+		{"need duplicate key", ModeDo, &Plan{Result: ResultNeed, Need: []string{"name", "name"}}},
 		{"need unknown key", ModeDo, &Plan{Result: ResultNeed, Need: []string{"nope"}}},
 		{"need empty", ModeDo, &Plan{Result: ResultNeed}},
 		{"stuck no say", ModeDo, &Plan{Result: ResultStuck}},

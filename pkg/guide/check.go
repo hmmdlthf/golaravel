@@ -30,6 +30,7 @@ func CheckPage(p *Page) error {
 		return fmt.Errorf("%w: more than %d controls", ErrBadPage, MaxControls)
 	}
 	p.Status = cut(p.Status, MaxStatusRunes)
+	p.Done = cleanDone(p.Done)
 	seen := make(map[string]bool, len(p.Controls))
 	for i := range p.Controls {
 		c := &p.Controls[i]
@@ -38,6 +39,9 @@ func CheckPage(p *Page) error {
 		}
 		if seen[c.Key] {
 			return fmt.Errorf("%w: key %s is reported twice", ErrBadPage, quote(c.Key))
+		}
+		if n := len([]rune(c.Key)); n > MaxKeyRunes {
+			return fmt.Errorf("%w: control key is %d runes, limit %d", ErrBadPage, n, MaxKeyRunes)
 		}
 		seen[c.Key] = true
 		if _, ok := allowedVerbs[c.Kind]; !ok {
@@ -71,7 +75,16 @@ func CheckPlan(mode string, controls []Control, p *Plan) error {
 	}
 	switch p.Result {
 	case ResultSteps:
+		if len(p.Need) > 0 || p.Say != "" {
+			return fmt.Errorf("result steps must not carry need or say")
+		}
 		return checkSteps(byKey, p.Steps)
+	case ResultNeed, ResultDone, ResultStuck:
+		if len(p.Steps) > 0 {
+			return fmt.Errorf("result %s must not carry steps", p.Result)
+		}
+	}
+	switch p.Result {
 	case ResultNeed:
 		if mode == ModeGuide {
 			return fmt.Errorf("result need is not allowed in guide mode")
@@ -79,10 +92,19 @@ func CheckPlan(mode string, controls []Control, p *Plan) error {
 		if len(p.Need) == 0 {
 			return fmt.Errorf("result need names no control")
 		}
+		named := make(map[string]bool, len(p.Need))
 		for _, k := range p.Need {
-			if byKey[k] == nil {
+			c := byKey[k]
+			if c == nil {
 				return fmt.Errorf("need names unknown control %s", quote(k))
 			}
+			if c.Private {
+				return fmt.Errorf("need names private control %s", quote(k))
+			}
+			if named[k] {
+				return fmt.Errorf("need names control %s twice", quote(k))
+			}
+			named[k] = true
 		}
 		return nil
 	case ResultDone:
@@ -142,6 +164,24 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// cleanDone keeps the usable done keys, at most MaxDone of them.
+func cleanDone(done []string) []string {
+	if len(done) == 0 {
+		return done
+	}
+	out := done[:0]
+	for _, k := range done {
+		if n := len([]rune(k)); n == 0 || n > MaxKeyRunes {
+			continue
+		}
+		if len(out) == MaxDone {
+			break
+		}
+		out = append(out, k)
+	}
+	return out
 }
 
 func cut(s string, n int) string {
