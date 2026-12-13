@@ -655,6 +655,26 @@ func TestListViewsAndCap(t *testing.T) {
 	}
 }
 
+// Each list row carries the requester count Open gives for the item.
+func TestListItemsCarryCount(t *testing.T) {
+	f := newFixture(t, ladderOf(ownerT1), nil)
+	a := newHTTPApp(t, f, Options{})
+	one := f.ingest(t, "c1", "t1", support.IntakeFeature)
+	two := f.ingest(t, "c2", "t1", support.IntakeFeature)
+	if err := f.q.Merge(context.Background(), ownerApprover(), two.ID, one.ID); err != nil {
+		t.Fatal(err)
+	}
+	items := listOf(t, a.do("GET", "/requests/items", hOwner(), nil))
+	if len(items) != 1 {
+		t.Fatalf("items: %v", items)
+	}
+	row := items[0].(map[string]any)
+	shown := jsonOf(t, a.do("GET", itemPath(row["id"].(string), ""), hOwner(), nil))
+	if row["count"] != float64(2) || row["count"] != shown["count"] {
+		t.Fatalf("list count = %v, item count = %v, want 2 and equal", row["count"], shown["count"])
+	}
+}
+
 func TestPricingRoutesAbsentWhenOff(t *testing.T) {
 	f := newFixture(t, ladderOf(), nil)
 	a := newHTTPApp(t, f, Options{})

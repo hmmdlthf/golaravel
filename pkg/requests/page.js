@@ -141,6 +141,16 @@
     return a;
   }
 
+  // Class names come from fixed lists, never from the server's text.
+  var KINDS = { bug: 1, feature: 1 };
+  var STATES = { pending: 1, with_developer: 1, accepted: 1, quoted: 1, agreed: 1, done: 1, rejected: 1, merged: 1 };
+  function kindClass(k) {
+    return "gl-requests-kind-" + (KINDS[k] === 1 ? k : "other");
+  }
+  function stateClass(s) {
+    return "gl-requests-state-" + (STATES[s] === 1 ? s : "other");
+  }
+
   function badge(text, cls) {
     return el("span", "gl-requests-badge" + (cls ? " " + cls : ""), text);
   }
@@ -245,9 +255,10 @@
       openItem(item.id);
     });
     var meta = el("span", "gl-requests-meta");
-    meta.appendChild(badge(kindText(item.kind), "gl-requests-kind-" + (item.kind || "")));
+    meta.appendChild(badge(kindText(item.kind), kindClass(item.kind)));
     if (item.level) meta.appendChild(badge(item.level));
-    meta.appendChild(badge(stateText(item.state), "gl-requests-state-" + item.state));
+    meta.appendChild(badge(stateText(item.state), stateClass(item.state)));
+    if (typeof item.count === "number") meta.appendChild(badge(label("count") + ": " + item.count));
     open.appendChild(meta);
     open.appendChild(el("span", "gl-requests-summary", item.summary));
     li.appendChild(open);
@@ -454,9 +465,9 @@
     wrap.appendChild(el("h3", "gl-requests-item-title", item.summary));
 
     var meta = el("div", "gl-requests-meta");
-    meta.appendChild(badge(kindText(item.kind), "gl-requests-kind-" + (item.kind || "")));
+    meta.appendChild(badge(kindText(item.kind), kindClass(item.kind)));
     if (item.level) meta.appendChild(badge(item.level));
-    meta.appendChild(badge(stateText(item.state), "gl-requests-state-" + item.state));
+    meta.appendChild(badge(stateText(item.state), stateClass(item.state)));
     if (item.stage) meta.appendChild(el("span", "gl-requests-muted", label("stage") + ": " + item.stage));
     meta.appendChild(el("span", "gl-requests-muted", label("count") + ": " + (d.count || 0)));
     if (item.app_name) meta.appendChild(el("span", "gl-requests-muted", label("app") + ": " + item.app_name + (item.app_version ? " " + item.app_version : "")));

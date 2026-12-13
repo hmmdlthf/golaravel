@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -145,6 +146,36 @@ func TestPageCSRFMatchesMiddleware(t *testing.T) {
 	for _, want := range []string{middleware.CSRFCookieName, middleware.CSRFHeaderName, `meta[name="csrf-token"]`} {
 		if !strings.Contains(js, `"`+want+`"`) && !strings.Contains(js, `'`+want+`'`) {
 			t.Errorf("page.js does not use %q", want)
+		}
+	}
+}
+
+// Every text the script asks for exists in the English table, and no class
+// name is built from server text.
+func TestPageScriptLabelsExist(t *testing.T) {
+	src, err := os.ReadFile("page.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	en := pageLabels("en")
+	found := 0
+	for _, m := range regexp.MustCompile(`label\("([a-z_]+)"\)`).FindAllStringSubmatch(string(src), -1) {
+		found++
+		if en[m[1]] == "" {
+			t.Errorf("page.js uses label(%q), which has no English text", m[1])
+		}
+	}
+	if found < 20 {
+		t.Errorf("found only %d label() uses; the pattern is wrong", found)
+	}
+	for _, m := range regexp.MustCompile(`labels\["([a-z_]+)"\]`).FindAllStringSubmatch(string(src), -1) {
+		if en[m[1]] == "" {
+			t.Errorf("page.js uses labels[%q], which has no English text", m[1])
+		}
+	}
+	for _, bad := range []string{`"gl-requests-kind-" + (item.kind`, `"gl-requests-state-" + item.state`} {
+		if strings.Contains(string(src), bad) {
+			t.Errorf("page.js builds a class from server text: %s", bad)
 		}
 	}
 }

@@ -317,15 +317,32 @@ type sourceJSON struct {
 	Payer        string `json:"payer,omitempty"`
 }
 
-func itemsJSON(h *handlers, a *Approver, items []*Item) []itemJSON {
-	out := make([]itemJSON, 0, len(items))
+// listItemJSON is an item in a list: the item and how many requesters it has,
+// the same number Open gives (sources that were not dropped).
+type listItemJSON struct {
+	itemJSON
+	Count int `json:"count"`
+}
+
+func (h *handlers) itemsJSON(ctx context.Context, a *Approver, items []*Item) ([]listItemJSON, error) {
+	out := make([]listItemJSON, 0, len(items))
 	for _, i := range items {
 		if len(out) == maxListItems {
 			break
 		}
-		out = append(out, h.itemJSON(a, i))
+		sources, err := h.q.cfg.Store.Sources(ctx, i.ID)
+		if err != nil {
+			return nil, err
+		}
+		n := 0
+		for _, s := range sources {
+			if !s.Dropped {
+				n++
+			}
+		}
+		out = append(out, listItemJSON{itemJSON: h.itemJSON(a, i), Count: n})
 	}
-	return out
+	return out, nil
 }
 
 // --- reading ---
@@ -361,7 +378,11 @@ func (h *handlers) list(c *gcontext.Context) error {
 	if err != nil {
 		return h.fail(c, "", err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{"items": itemsJSON(h, a, items)})
+	out, err := h.itemsJSON(ctx, a, items)
+	if err != nil {
+		return h.fail(c, "", err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"items": out})
 }
 
 func validState(s State) bool {
