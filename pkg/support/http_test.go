@@ -37,6 +37,7 @@ type appConfig struct {
 	opts    Options
 	noStaff bool
 	setup   func(svc *Service)
+	wrap    func(*MemorySupportStore) Store // the service's store; default the memory store
 }
 
 func newApp(t *testing.T, cfgs ...appConfig) *testApp {
@@ -50,7 +51,11 @@ func newApp(t *testing.T, cfgs ...appConfig) *testApp {
 	t.Cleanup(func() { _ = ratelimit.Clear() })
 
 	store := NewMemorySupportStore()
-	svc := NewService(store, NewKnowledgeBase())
+	var svcStore Store = store
+	if cfg.wrap != nil {
+		svcStore = cfg.wrap(store)
+	}
+	svc := NewService(svcStore, NewKnowledgeBase())
 	fake := ai.NewFake()
 	svc.SetProvider(fake)
 	if cfg.setup != nil {
@@ -583,6 +588,14 @@ func TestHTTP_EventsAuthorize(t *testing.T) {
 	if data := waitFor("data: "); !strings.Contains(data, `"status":"resolved"`) {
 		t.Fatalf("data: %s", data)
 	}
+
+	// Writing again reopens the ticket in AI mode, and the stream says so.
+	a.fake.Push(&ai.Response{Text: "welcome back"})
+	expect(t, a.do("POST", "/support/tickets/"+own+"/messages", user("u1", "t1"), map[string]any{"message": "again"}), http.StatusOK, "")
+	waitFor("event: ticket")
+	if data := waitFor("data: "); !strings.Contains(data, `"mode":"ai"`) || !strings.Contains(data, `"status":"open"`) {
+		t.Fatalf("data: %s", data)
+	}
 	cancel()
 }
 
@@ -641,11 +654,15 @@ func TestHTTP_StaffOnlyReachHandedOffTickets(t *testing.T) {
 	}
 	expect(t, a.do("GET", "/support/staff/tickets/"+id, sa, nil), http.StatusOK, "")
 	expect(t, a.do("GET", audioURL, sa, nil), http.StatusOK, "")
-	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/messages", sa, map[string]any{"message": "still here"}), http.StatusOK, "")
+	// Staff may read it, but not write to it while the AI has it.
+	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/messages", sa, map[string]any{"message": "still here"}), http.StatusConflict, "not_live")
 	if ids := listIDs(t, a.do("GET", "/support/staff/tickets", sa, nil)); has(ids, id) {
 		t.Fatalf("AI-mode ticket listed: %v", ids)
 	}
-	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/resolve", sa, nil), http.StatusOK, "")
+	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/resolve", sa, nil), http.StatusConflict, "not_live")
+	if tk, _ := a.store.GetTicket(context.Background(), id); tk.Status != StatusOpen || tk.Messages[len(tk.Messages)-1].SenderType == "agent" {
+		t.Fatalf("staff wrote to an AI-mode ticket: status=%s", tk.Status)
+	}
 }
 
 func TestHTTP_NonASCIISubjectIsValidUTF8(t *testing.T) {
@@ -662,4 +679,133 @@ func TestHTTP_NonASCIISubjectIsValidUTF8(t *testing.T) {
 	if !utf8.ValidString(tk.Subject) {
 		t.Fatalf("subject is not valid UTF-8: %q", tk.Subject)
 	}
+}
+
+// listFailStore fails ListTickets.
+type listFailStore struct{ *MemorySupportStore }
+
+func (listFailStore) ListTickets(context.Context, TicketFilter) ([]*Ticket, error) {
+	return nil, errors.New("db: connection refused")
+}
+
+func TestHTTP_ServerErrorIsReported(t *testing.T) {
+	var got []*ErrorEvent
+	a := newApp(t, appConfig{
+		wrap: func(m *MemorySupportStore) Store { return listFailStore{m} },
+		setup: func(svc *Service) {
+			svc.OnEvent(func(e any) {
+				if ev, ok := e.(*ErrorEvent); ok {
+					got = append(got, ev)
+				}
+			})
+		},
+	})
+	expect(t, a.do("GET", "/support/tickets", user("u1", "t1"), nil), http.StatusInternalServerError, "server_error")
+	if len(got) != 1 || got[0].Op != "http" || got[0].Err == nil || !strings.Contains(got[0].Err.Error(), "connection refused") {
+		t.Fatalf("error events: %+v", got)
+	}
+}
+
+func TestHTTP_ErrorEventNotBroadcast(t *testing.T) {
+	hub := broadcast.NewHub()
+	a := newApp(t, appConfig{opts: Options{Hub: hub}})
+	id := a.openTicket(user("u1", "t1"))
+	ch, stop := hub.Subscribe(TicketChannel(id))
+	defer stop()
+	a.svc.reportError(id, "provider", errors.New("boom"))
+	select {
+	case m := <-ch:
+		t.Fatalf("broadcast: %+v", m)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestHTTP_ReopenRestoresTicketState(t *testing.T) {
+	hub := broadcast.NewHub()
+	a := newApp(t, appConfig{opts: Options{Hub: hub}})
+	u := user("u1", "t1")
+	id := a.openTicket(u)
+	expect(t, a.do("POST", "/support/tickets/"+id+"/human", u, nil), http.StatusOK, "")
+	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/resolve", staff("super_admin", ""), nil), http.StatusOK, "")
+
+	ch, stop := hub.Subscribe(TicketChannel(id))
+	defer stop()
+	a.fake.Push(&ai.Response{Text: "back"})
+	w := a.do("POST", "/support/tickets/"+id+"/messages", u, map[string]any{"message": "again"})
+	expect(t, w, http.StatusOK, "")
+	tk, _ := decode(t, w)["ticket"].(map[string]any)
+	if tk["mode"] != ModeAI || tk["status"] != StatusOpen {
+		t.Fatalf("response ticket: %v", tk)
+	}
+	sawTicket := false
+	for len(ch) > 0 {
+		m := <-ch
+		if m.Event == "ticket" && m.Data["mode"] == ModeAI && m.Data["status"] == StatusOpen {
+			sawTicket = true
+		}
+	}
+	if !sawTicket {
+		t.Fatal("no ticket event on reopen")
+	}
+}
+
+func TestHTTP_VoiceResponseCarriesTicketAndRecordingID(t *testing.T) {
+	a := newApp(t, appConfig{setup: func(svc *Service) {
+		svc.SetSpeechProcessor(stubSpeech{text: "hello by voice", lang: "en"})
+	}})
+	id := a.openTicket(user("u1", "t1"))
+	a.fake.Push(&ai.Response{Text: "heard you"})
+	w := a.do("POST", "/support/tickets/"+id+"/voice", user("u1", "t1"), voiceBody(t, []byte("abcdef"), "audio/webm", "1"))
+	expect(t, w, http.StatusOK, "")
+	body := decode(t, w)
+	msg := body["message"].(map[string]any)
+	recID, _ := msg["recording_id"].(string)
+	if !strings.HasPrefix(recID, "REC-") || msg["audio_url"] != "/support/recordings/"+recID {
+		t.Fatalf("message: %v", msg)
+	}
+	if tk, _ := body["ticket"].(map[string]any); tk["mode"] != ModeAI || tk["status"] != StatusOpen {
+		t.Fatalf("ticket: %v", body["ticket"])
+	}
+
+	// Range requests work, so browsers can seek.
+	req := httptest.NewRequest("GET", "/support/recordings/"+recID, nil)
+	req.Header.Set("X-User", "u1")
+	req.Header.Set("X-Tenant", "t1")
+	req.Header.Set("Range", "bytes=0-1")
+	rw := httptest.NewRecorder()
+	a.ServeHTTP(rw, req)
+	if rw.Code != http.StatusPartialContent || rw.Body.String() != "ab" {
+		t.Fatalf("range: %d %q", rw.Code, rw.Body.String())
+	}
+	if rw.Header().Get("Content-Type") != "audio/webm" || rw.Header().Get("X-Content-Type-Options") != "nosniff" || rw.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatalf("headers: %v", rw.Header())
+	}
+}
+
+func TestHTTP_HumanIsIdempotentAndThrottled(t *testing.T) {
+	var escalations int
+	a := newApp(t, appConfig{opts: Options{MessagesPerMinute: 3}, setup: func(svc *Service) {
+		svc.OnEvent(func(e any) {
+			if _, ok := e.(*TicketEscalatedEvent); ok {
+				escalations++
+			}
+		})
+	}})
+	u := user("u1", "t1")
+	// Three requests share the message bucket: open, then two hand-offs.
+	id := a.openTicket(u)
+	expect(t, a.do("POST", "/support/tickets/"+id+"/human", u, nil), http.StatusOK, "")
+	expect(t, a.do("POST", "/support/tickets/"+id+"/human", u, nil), http.StatusOK, "")
+	expect(t, a.do("POST", "/support/tickets/"+id+"/human", u, nil), http.StatusTooManyRequests, "")
+	if escalations != 1 {
+		t.Fatalf("escalations: %d", escalations)
+	}
+}
+
+func TestHTTP_RateLimitPerTenant(t *testing.T) {
+	a := newApp(t, appConfig{opts: Options{MessagesPerMinute: 1}})
+	a.openTicket(user("u1", "t1"))
+	expect(t, a.do("POST", "/support/tickets", user("u1", "t1"), map[string]any{"message": "again"}), http.StatusTooManyRequests, "")
+	// The same user key in another tenant has its own bucket.
+	a.openTicket(user("u1", "t2"))
 }

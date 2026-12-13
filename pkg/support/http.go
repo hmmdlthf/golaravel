@@ -1,6 +1,7 @@
 package support
 
 import (
+	"bytes"
 	_ "embed"
 	"errors"
 	"io"
@@ -41,8 +42,8 @@ type Options struct {
 	MaxMessageLen       int     // default 4000 (runes)
 	MaxRecordingBytes   int64   // default 10 << 20
 	MaxRecordingSeconds float64 // default 120
-	MessagesPerMinute   int     // default 20, per user key
-	VoicePerMinute      int     // default 5, per user key
+	MessagesPerMinute   int     // default 20, per tenant and user key
+	VoicePerMinute      int     // default 5, per tenant and user key
 }
 
 const (
@@ -95,10 +96,10 @@ func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	svc.OnEvent(h.broadcast)
 
 	msgLimit := ratelimit.ThrottleMax(opts.MessagesPerMinute, time.Minute, func(c *gcontext.Context) string {
-		return "support:msg:" + currentUser(c).UserKey
+		return rateKey("msg", currentUser(c))
 	})
 	voiceLimit := ratelimit.ThrottleMax(opts.VoicePerMinute, time.Minute, func(c *gcontext.Context) string {
-		return "support:voice:" + currentUser(c).UserKey
+		return rateKey("voice", currentUser(c))
 	})
 
 	r.GET(prefix+"/widget.js", assetHandler("text/javascript; charset=utf-8", widgetJS))
@@ -109,7 +110,7 @@ func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	r.GET(prefix+"/tickets/{id}", h.requireUser, h.showTicket)
 	r.POST(prefix+"/tickets/{id}/messages", h.requireUser, msgLimit, h.postMessage)
 	r.POST(prefix+"/tickets/{id}/voice", h.requireUser, voiceLimit, h.postVoice)
-	r.POST(prefix+"/tickets/{id}/human", h.requireUser, h.requestHuman)
+	r.POST(prefix+"/tickets/{id}/human", h.requireUser, msgLimit, h.requestHuman)
 	r.GET(prefix+"/events", h.requireAny, broadcast.SSEHandlerWith(broadcast.Options{Hub: opts.Hub, Authorize: h.authorizeChannel}))
 	r.GET(prefix+"/recordings/{id}", h.requireAny, h.recording)
 
@@ -121,13 +122,20 @@ func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	}
 }
 
+// rateKey is the rate-limit bucket of a user: the same user key in two
+// tenants is two users.
+func rateKey(kind string, id *Identity) string {
+	return "support:" + kind + ":" + id.TenantID + ":" + id.UserKey
+}
+
 type handlers struct {
 	svc    *Service
 	opts   Options
 	prefix string
 }
 
-// broadcast sends ticket events to the ticket's channel.
+// broadcast sends ticket events to the ticket's channel. ErrorEvent and
+// other events are never sent to browsers.
 func (h *handlers) broadcast(event any) {
 	switch e := event.(type) {
 	case *MessageAddedEvent:
@@ -147,11 +155,20 @@ func (h *handlers) broadcast(event any) {
 		if e.Ticket != nil {
 			h.broadcastTicket(e.Ticket)
 		}
+	case *ticketReopenedEvent:
+		if e.Ticket != nil {
+			h.broadcastTicket(e.Ticket)
+		}
 	}
 }
 
 func (h *handlers) broadcastTicket(t *Ticket) {
-	h.opts.Hub.Broadcast(TicketChannel(t.ID), "ticket", map[string]any{"mode": t.Mode, "status": t.Status})
+	h.opts.Hub.Broadcast(TicketChannel(t.ID), "ticket", ticketState(t))
+}
+
+// ticketState is the part of a ticket the widget follows: mode and status.
+func ticketState(t *Ticket) map[string]any {
+	return map[string]any{"mode": t.Mode, "status": t.Status}
 }
 
 // assetHandler serves an embedded widget asset. It needs no identity.
@@ -303,7 +320,10 @@ func failure(c *gcontext.Context, status int, code string) error {
 	return c.JSON(status, map[string]string{"error": code})
 }
 
-func serverError(c *gcontext.Context) error {
+// serverError reports err to listeners as an ErrorEvent with Op "http" and
+// answers 500 server_error. ticketID may be empty.
+func (h *handlers) serverError(c *gcontext.Context, ticketID string, err error) error {
+	h.svc.reportError(ticketID, "http", err)
 	return failure(c, http.StatusInternalServerError, "server_error")
 }
 
@@ -460,17 +480,17 @@ func (h *handlers) createTicket(c *gcontext.Context) error {
 		Language:   lang,
 	}
 	if err := h.svc.Store().CreateTicket(c.Context(), t); err != nil {
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
 	h.svc.dispatch(&TicketCreatedEvent{Ticket: t, Timestamp: time.Now()})
 
 	_, reply, err := h.svc.SendUserMessage(c.Context(), t.ID, id.UserKey, id.UserName, body.Message, lang)
 	if err != nil {
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
 	tj, err := h.reload(c, t.ID)
 	if err != nil {
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
 	return c.JSON(http.StatusCreated, map[string]any{"ticket": tj, "reply": h.optionalMessage(reply)})
 }
@@ -479,7 +499,7 @@ func (h *handlers) listTickets(c *gcontext.Context) error {
 	id := currentUser(c)
 	list, err := h.svc.Store().ListTickets(c.Context(), TicketFilter{UserKey: id.UserKey, TenantID: id.TenantID})
 	if err != nil {
-		return serverError(c)
+		return h.serverError(c, "", err)
 	}
 	out := make([]map[string]any, 0, len(list))
 	for _, t := range list {
@@ -511,9 +531,19 @@ func (h *handlers) postMessage(c *gcontext.Context) error {
 	id := currentUser(c)
 	msg, reply, err := h.svc.SendUserMessage(c.Context(), t.ID, id.UserKey, id.UserName, body.Message)
 	if err != nil {
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{"message": h.messageJSON(msg), "reply": h.optionalMessage(reply)})
+	return h.sent(c, t.ID, msg, reply)
+}
+
+// sent answers a stored user message with the message, the reply, and the
+// ticket's mode and status after the turn (a reopen or a hand-off changes them).
+func (h *handlers) sent(c *gcontext.Context, ticketID string, msg, reply *SupportMessage) error {
+	t, err := h.svc.Store().GetTicket(c.Context(), ticketID)
+	if err != nil {
+		return h.serverError(c, ticketID, err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"message": h.messageJSON(msg), "reply": h.optionalMessage(reply), "ticket": ticketState(t)})
 }
 
 func (h *handlers) postVoice(c *gcontext.Context) error {
@@ -553,7 +583,7 @@ func (h *handlers) postVoice(c *gcontext.Context) error {
 	}
 	audio, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
 	if int64(len(audio)) > limit {
 		return failure(c, http.StatusRequestEntityTooLarge, "recording_too_large")
@@ -586,9 +616,9 @@ func (h *handlers) postVoice(c *gcontext.Context) error {
 	case errors.Is(err, ErrEmptyTranscript):
 		return failure(c, http.StatusUnprocessableEntity, "empty_transcript")
 	case err != nil:
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{"message": h.messageJSON(msg), "reply": h.optionalMessage(reply)})
+	return h.sent(c, t.ID, msg, reply)
 }
 
 func (h *handlers) requestHuman(c *gcontext.Context) error {
@@ -597,11 +627,11 @@ func (h *handlers) requestHuman(c *gcontext.Context) error {
 		return respondNotFound(c)
 	}
 	if err := h.svc.EscalateToLive(c.Context(), t.ID, "requested by user"); err != nil {
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
 	tj, err := h.reload(c, t.ID)
 	if err != nil {
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ticket": tj})
 }
@@ -629,9 +659,13 @@ func (h *handlers) recording(c *gcontext.Context) error {
 	if !strings.HasPrefix(strings.ToLower(ctype), "audio/") {
 		ctype = "application/octet-stream"
 	}
+	c.SetHeader("Content-Type", ctype)
 	c.SetHeader("Cache-Control", "private, no-store")
 	c.SetHeader("X-Content-Type-Options", "nosniff")
-	return c.Bytes(http.StatusOK, ctype, audio)
+	// ServeContent answers Range requests, so browsers can seek. The audio is
+	// at most MaxRecordingBytes, so it is served from memory.
+	http.ServeContent(&c.Response, c.Request, "", time.Time{}, bytes.NewReader(audio))
+	return nil
 }
 
 // --- staff handlers ---
@@ -645,7 +679,7 @@ func (h *handlers) staffList(c *gcontext.Context) error {
 		IncludeEmptyTarget: s.Panel == h.svc.DefaultPanel(),
 	})
 	if err != nil {
-		return serverError(c)
+		return h.serverError(c, "", err)
 	}
 	out := make([]map[string]any, 0, len(list))
 	for _, t := range list {
@@ -664,10 +698,18 @@ func (h *handlers) staffShow(c *gcontext.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"ticket": h.ticketJSON(t, true)})
 }
 
+// notLive answers 409 not_live: staff write only to tickets in live mode.
+func notLive(c *gcontext.Context) error {
+	return failure(c, http.StatusConflict, "not_live")
+}
+
 func (h *handlers) staffMessage(c *gcontext.Context) error {
 	t, ok := h.staffTicket(c)
 	if !ok {
 		return respondNotFound(c)
+	}
+	if t.Mode != ModeLive {
+		return notLive(c)
 	}
 	var body messageBody
 	if !bindJSON(c, &body, false) || !h.checkMessage(c, body.Message) {
@@ -676,7 +718,7 @@ func (h *handlers) staffMessage(c *gcontext.Context) error {
 	s := currentStaff(c)
 	msg, err := h.svc.SendAgentMessage(c.Context(), t.ID, s.ID, s.Name, s.Role, body.Message)
 	if err != nil {
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"message": h.messageJSON(msg)})
 }
@@ -685,6 +727,9 @@ func (h *handlers) staffResolve(c *gcontext.Context) error {
 	t, ok := h.staffTicket(c)
 	if !ok {
 		return respondNotFound(c)
+	}
+	if t.Mode != ModeLive {
+		return notLive(c)
 	}
 	var body struct {
 		Notes string `json:"notes"`
@@ -696,11 +741,11 @@ func (h *handlers) staffResolve(c *gcontext.Context) error {
 		return failure(c, http.StatusUnprocessableEntity, "message_too_long")
 	}
 	if err := h.svc.ResolveTicket(c.Context(), t.ID, strings.TrimSpace(body.Notes)); err != nil {
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
 	tj, err := h.reload(c, t.ID)
 	if err != nil {
-		return serverError(c)
+		return h.serverError(c, t.ID, err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ticket": tj})
 }
