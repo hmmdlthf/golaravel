@@ -56,14 +56,16 @@
     step: "Step {n} of {m}", stop: "Stop", take_me: "Take me there", need: "I need a little more from you.",
     tell_me: "Tell me in the chat, then I will go on.", your_turn: "Your turn", next: "Next",
     planning: "Working out the next steps...", ended: "The walk has ended.", do_it: "Do it for me",
-    press_it: "Press it", myself: "I will do it myself", about_to_press: "About to press: {label}"
+    press_it: "Press it", myself: "I will do it myself", about_to_press: "About to press: {label}", close: "Close"
   };
 
   // state is the running walk, kept in sessionStorage so it survives page
-  // loads in this tab: {id, rev, title, path, mode, local, steps, kinds,
-  // userOnly, index, done, page, expecting, there, mismatch}. See save().
+  // loads in this tab: {id, rev, title, path, mode, server, local, steps,
+  // kinds, userOnly, index, done, page, expecting, there, mismatch}. See
+  // save(). server is the last mode the server gave this tab for the walk.
   // local "guide" means this tab runs the walk as guide whatever the
-  // server's mode, until the user presses "Do it for me" here. In do mode
+  // server's mode, until the user presses "Do it for me" here or a chat
+  // turn switches the server from guide to do (see onWalk). In do mode
   // the steps hold the values the user gave in the chat (the plan's step
   // values); nothing read from the page is ever stored.
   var state = null;
@@ -143,12 +145,19 @@
     return t;
   }
 
+  // fail ends the walk as failed. Whatever throws on the way, the overlay
+  // is gone afterwards: the page is never left dimmed.
   function fail() {
     try {
       if (state) end("failed");
-      else teardown();
     } catch (e) {
-      /* nothing more to do */
+      /* the teardown below still runs */
+    } finally {
+      try {
+        teardown();
+      } catch (e2) {
+        /* nothing more to do */
+      }
     }
   }
 
@@ -264,9 +273,15 @@
       reports = [];
       return;
     }
-    var id = state.id;
-    while (reports.length) {
-      var batch = reports.splice(0, MAX_REPORTS);
+    var list = reports;
+    reports = [];
+    post(state.id, list);
+  }
+
+  // post sends the queued reports of walk id, 50 to a request.
+  function post(id, list) {
+    while (list.length) {
+      var batch = list.splice(0, MAX_REPORTS);
       send("POST", walkPath(id, "/actions"), { actions: batch }, true).then(
         guard(function (res) {
           if (res.status === 404) gone(id);
@@ -401,12 +416,19 @@
 
   // isCommit reads the element, never the kind (which an override can
   // change): every button without data-guide-safe, every link with
-  // data-guide-commit.
+  // data-guide-commit. A <button> in a form that submits it without saying
+  // so (no type="submit" of its own: the type is missing or not valid) is
+  // a commit even when marked safe.
   function isCommit(el) {
     var t = (el.getAttribute("type") || "").toLowerCase();
     var button = el.tagName === "BUTTON" || (el.tagName === "INPUT" && /^(submit|button|reset|image)$/.test(t));
-    if (button) return !el.hasAttribute("data-guide-safe");
-    return el.tagName === "A" && el.hasAttribute("data-guide-commit");
+    if (!button) return el.tagName === "A" && el.hasAttribute("data-guide-commit");
+    if (!el.hasAttribute("data-guide-safe")) return true;
+    if (el.tagName === "BUTTON" && t !== "submit" && el.type === "submit" && el.form) {
+      warnOnce("implicit", "a data-guide-safe button in a form has no type=\"button\": it submits the form, so it is a commit");
+      return true;
+    }
+    return false;
   }
 
   // marked returns the usable marked elements by key, first one per key,
@@ -534,7 +556,8 @@
   // show puts the bubble up: o.target is highlighted (the rest dimmed);
   // o.dimAll dims the whole page; o.free leaves the page's fields usable;
   // o.count, o.text, o.list and o.buttons ({text, cls, run}) fill the
-  // bubble. Stop is always there. o.noFocus leaves focus off the bubble
+  // bubble. Stop is always there, or Close (o.close) once the walk has
+  // ended. o.noFocus leaves focus off the bubble
   // (a do-it step: a key the user presses then lands on the page).
   function show(o) {
     var u = build();
@@ -561,9 +584,13 @@
     (o.buttons || []).forEach(function (btn) {
       actions.appendChild(button("gl-guide-btn gl-guide-btn-main " + btn.cls, btn.text, btn.run));
     });
-    actions.appendChild(button("gl-guide-btn gl-guide-stop", text("stop"), function () {
-      end("stopped");
-    }));
+    if (o.close) {
+      actions.appendChild(button("gl-guide-btn gl-guide-close", text("close"), teardown));
+    } else {
+      actions.appendChild(button("gl-guide-btn gl-guide-stop", text("stop"), function () {
+        end("stopped");
+      }));
+    }
     b.appendChild(actions);
     if (u.target) u.target.scrollIntoView({ block: "center", inline: "nearest" });
     place();
@@ -685,10 +712,11 @@
   }
 
   function onKey(e) {
-    if (state && ui && e.key === "Escape" && e.isTrusted && !chat.contains(e.target)) {
+    if (ui && e.key === "Escape" && e.isTrusted && !chat.contains(e.target)) {
       e.preventDefault();
       e.stopPropagation();
-      end("stopped");
+      if (state) end("stopped");
+      else teardown(); // the closing bubble of an ended walk
     }
   }
 
@@ -776,12 +804,30 @@
     if (state && state.id === id) teardown();
   }
 
+  // end tears the overlay down first, then tells the server: a request
+  // that throws cannot leave the page dimmed.
   function end(name) {
     if (!state) return;
     var id = state.id;
-    flush();
+    var list = reports;
+    reports = [];
     teardown();
-    send("POST", walkPath(id, "/end"), { state: name }, true).catch(noop);
+    try {
+      post(id, list);
+    } finally {
+      send("POST", walkPath(id, "/end"), { state: name }, true).catch(noop);
+    }
+  }
+
+  // closing shows the stuck plan's say line in a last bubble after the walk
+  // has ended here (the server ended it and told the chat). Nothing is
+  // dimmed and the page is free; Close, or Esc, removes the bubble.
+  function closing(say) {
+    var title = state ? state.title : "";
+    reset();
+    say = cut(norm(say), 200);
+    if (!say) return restore();
+    show({ count: title || text("ended"), text: say, free: true, close: true });
   }
 
   function endIf(id, name) {
@@ -840,7 +886,13 @@
     if (w.state && w.state !== "active" && w.state !== "paused") return;
     if (state && state.id === w.id) {
       if (state.rev === w.rev) return;
+      // A chat turn that switched the server from guide to do is the
+      // user's own request for do-it: it lifts this tab's guide override.
+      // A server do this tab already saw (a new tab, a takeover whose
+      // POST failed) keeps it.
+      if (state.local === "guide" && state.server === "guide" && w.mode === "do" && w.rev > state.rev) state.local = "";
       state.rev = w.rev;
+      if (w.mode) state.server = w.mode;
       state.mode = modeOf(w.mode || state.mode, state.local);
       save();
       if (w.state === "paused") return showNeed(w.need);
@@ -857,6 +909,7 @@
     state = s;
     state.title = w.title || state.title;
     state.path = w.path || state.path;
+    if (w.mode) state.server = w.mode;
     state.mode = modeOf(w.mode || state.mode, state.local);
     minimize();
     if (w.state === "paused") {
@@ -890,7 +943,7 @@
     leaving = false; // a walk starts on a live page; reset cleared any give-up timer
     var local = adopted && w.mode === "do" ? "guide" : "";
     state = {
-      id: w.id, rev: w.rev, title: w.title || "", path: w.path || "", mode: modeOf(w.mode, local), local: local,
+      id: w.id, rev: w.rev, title: w.title || "", path: w.path || "", mode: modeOf(w.mode, local), server: w.mode || "", local: local,
       steps: [], kinds: {}, userOnly: [], index: 0, done: [], page: location.pathname, expecting: false, there: false, mismatch: ""
     };
     save();
@@ -1015,8 +1068,9 @@
             save();
             return runNext();
           case "done":
-          case "stuck":
             return teardown(); // the server ended the walk and told the chat
+          case "stuck": // the server ended the walk and told the chat; the say line is shown here too
+            return closing(String(p.say || ""));
           case "need": // do mode only: the labels of the controls named, read here
             return showNeed(page.controls.filter(function (c) {
               return (p.need || []).indexOf(c.key) >= 0;
@@ -1419,11 +1473,16 @@
   }
 
   // postMode tells the server the walk's mode; it records the change as
-  // the user's. A 404 means the walk ended elsewhere.
+  // the user's. A 404 means the walk ended elsewhere. The mode the server
+  // answers is the server mode this tab has seen.
   function postMode(mode, keepalive) {
     var id = state.id;
     return send("POST", walkPath(id, "/mode"), { mode: mode }, keepalive).then(guard(function (res) {
       if (res.status === 404) gone(id);
+      else if (res.ok && res.data && state && state.id === id && (res.data.mode === "guide" || res.data.mode === "do")) {
+        state.server = res.data.mode;
+        save();
+      }
       return res;
     }));
   }

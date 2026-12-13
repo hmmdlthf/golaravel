@@ -181,12 +181,17 @@ async function open(page, name, path) {
 // startWalk asks the chat, by typing into it, to add a product (or sends
 // message instead).
 async function startWalk(page, message) {
+  await askChat(page, message);
+  await waitFor(page, `!!document.querySelector(".gl-guide-bubble")`, "the overlay");
+}
+
+// askChat is startWalk without waiting for the overlay.
+async function askChat(page, message) {
   await click(page, ".gl-support-launcher");
   await waitFor(page, `!document.querySelector(".gl-support-panel").hidden && !document.querySelector(".gl-support-input").disabled`, "the chat panel");
   await click(page, ".gl-support-input");
   await type(page, message || "add a product");
   await key(page, "Enter");
-  await waitFor(page, `!!document.querySelector(".gl-guide-bubble")`, "the overlay");
 }
 
 // The message that starts a walk in do mode with every value given.
@@ -251,6 +256,28 @@ const HIGHLIGHTED = `(() => {
 const highlighted = (page, key) => waitFor(page, `${HIGHLIGHTED} === ${JSON.stringify(key)}`, "the highlight on " + key);
 
 const OVERLAY_GONE = `!document.querySelector(".gl-guide") && !document.querySelector(".gl-guide-dim")`;
+
+// The closing bubble of a stuck walk: its text, and whether any dim shows.
+const CLOSING = `(() => { const b = document.querySelector(".gl-guide-bubble");
+  if (!b || !b.querySelector(".gl-guide-close")) return null;
+  return { text: b.textContent, stop: !!b.querySelector(".gl-guide-stop"),
+    dimmed: Array.from(document.querySelectorAll(".gl-guide-dim")).some((d) => !d.hidden && d.getBoundingClientRect().width > 0) }; })()`;
+
+// closesWith waits for the closing bubble showing say, checks that nothing
+// is dimmed, closes it and waits for the overlay to go.
+async function closesWith(page, say, timeout) {
+  const c = await waitFor(page, CLOSING, "the closing bubble", timeout || 15000);
+  expect(c.text.includes(say), "closing bubble text " + JSON.stringify(c.text));
+  expect(!c.dimmed, "the page is dimmed behind the closing bubble");
+  expect(!c.stop, "the closing bubble has Stop");
+  await click(page, ".gl-guide-close");
+  await waitFor(page, OVERLAY_GONE, "the overlay to go");
+}
+
+// openChat opens the chat panel when the walk has minimized it.
+async function openChat(page) {
+  if (await evaluate(page, `document.querySelector(".gl-support-panel").hidden`)) await click(page, ".gl-support-launcher");
+}
 
 // posts returns the parsed bodies of the requests to the guide route ending in suffix.
 function posts(page, suffix) {
@@ -534,6 +561,10 @@ const checks = {
     const big = body.controls.find((c) => c.key === "big");
     expect(big && big.kind === "select", "big is " + JSON.stringify(big));
     expect(!("choices" in big), "big sent " + (big.choices || []).length + " choices");
+    const fifty = body.controls.find((c) => c.key === "fifty");
+    expect(fifty && (fifty.choices || []).length === 50, "fifty sent " + JSON.stringify(fifty && fifty.choices && fifty.choices.length));
+    const fiftyone = body.controls.find((c) => c.key === "fiftyone");
+    expect(fiftyone && !("choices" in fiftyone), "fiftyone sent " + (fiftyone && (fiftyone.choices || []).length) + " choices");
   },
 
   "kind-override": async (page) => {
@@ -831,7 +862,8 @@ const checks = {
     await open(page, "gone", "/products/new?swap=1");
     await startWalk(page, DO_IT);
     await waitFor(page, `!!document.getElementById("cost")`, "the swapped field", 10000);
-    await waitFor(page, OVERLAY_GONE, "the walk to end", 15000);
+    await closesWith(page, "The price field has changed.");
+    await waitFor(page, `document.querySelector(".gl-support-messages").textContent.includes("The price field has changed.")`, "the stuck line in the chat notice");
     expect(await evaluate(page, `document.getElementById("cost").value`) === "", "the new field was written");
     expect(!(await evaluate(page, `window.glEvents`)).some((e) => e.key === "price"), "an event fired on the new field");
     const acts = posts(page, "/actions").flatMap((b) => b.actions || []);
@@ -1101,12 +1133,115 @@ const checks = {
     await open(page, "retype", "/products/new?retype=1");
     await startWalk(page, DO_IT);
     await waitFor(page, `document.getElementById("price").type === "checkbox"`, "the retyped price", 10000);
-    await waitFor(page, OVERLAY_GONE, "the walk to end", 15000);
+    await closesWith(page, "I could not work out the steps for this page.");
     expect(!(await evaluate(page, `document.getElementById("price").checked`)), "the retyped price was ticked");
     expect(!(await evaluate(page, `window.glEvents`)).some((e) => e.key === "price"), "an event fired on price");
     const acts = posts(page, "/actions").flatMap((b) => b.actions || []);
     expect(acts.some((a) => a.kind === "mismatch" && a.control === "price" && a.detail === "changed"), "no changed mismatch: " + JSON.stringify(acts));
     expect(posts(page, "/plan").length === 2, "plans: " + posts(page, "/plan").length);
+  },
+
+  // ---- final review fixes ----
+
+  "takeover-then-chat-do": async (page) => {
+    // After a takeover the tab runs the walk as guide; asking for do-it in
+    // the chat switches the server from guide to do, which lifts that.
+    await open(page, "chatdo", "/products/new");
+    await startWalk(page, DO_IT);
+    await waitFor(page, `document.getElementById("price").value === "12"`, "the price filled", 10000);
+    await key(page, "Shift");
+    await waitPost(page, "/mode", (b) => b.mode === "guide", "to switch to guide");
+    await waitFor(page, `!!document.querySelector(".gl-guide-next") && !!document.querySelector(".gl-guide-doit")`, "the guiding bubble");
+    await waitFor(page, `JSON.parse(sessionStorage.getItem("gl-guide:/support/guide")).server === "guide"`, "the server mode seen as guide");
+    const before = await evaluate(page, FIELDS);
+    expect(before.category === "" && before.active === false, "written before the chat asked: " + JSON.stringify(before));
+    await openChat(page);
+    await say(page, "now do it for me; category=Mugs");
+    await waitFor(page, `${FIELDS}.category === "Mugs" && ${FIELDS}.active === true`, "do-it to write again", 15000);
+    await skipNotes(page);
+    await waitConfirm(page);
+    expect(formPosts(page) === 0, "the form was sent");
+    const st = JSON.parse(await evaluate(page, `sessionStorage.getItem("gl-guide:/support/guide")`));
+    expect(st.local === "" && st.mode === "do" && st.server === "do", "state " + JSON.stringify({ local: st.local, mode: st.mode, server: st.server }));
+  },
+
+  "failmode-chat-do-stays-guide": async (page) => {
+    // The takeover's mode request fails, so the server stays in do mode
+    // and this tab has seen that: a chat turn that keeps do does not lift
+    // the tab's guide override.
+    await open(page, "failmode-chat", "/products/new");
+    await startWalk(page, DO_IT);
+    await waitFor(page, `document.getElementById("name").value === "Blue mug zq"`, "the name filled", 10000);
+    await clickAt(page, 5, 5);
+    await waitPost(page, "/mode", (b) => b.mode === "guide", "to try to switch to guide");
+    await highlighted(page, "price");
+    await openChat(page);
+    const plans = posts(page, "/plan").length;
+    await say(page, "now do it for me; category=Mugs");
+    await waitPost(page, "/plan", () => posts(page, "/plan").length > plans, "to plan again after the chat turn", 10000);
+    await highlighted(page, "price");
+    await sleep(1500);
+    const f = await evaluate(page, FIELDS);
+    expect(f.price === "" && f.category === "" && f.active === false, "written after the chat turn: " + JSON.stringify(f));
+    const st = JSON.parse(await evaluate(page, `sessionStorage.getItem("gl-guide:/support/guide")`));
+    expect(st.local === "guide" && st.mode === "guide", "state " + JSON.stringify({ local: st.local, mode: st.mode, server: st.server }));
+  },
+
+  "implicit-submit-is-commit": async (page) => {
+    // A safe-marked <button> with no type inside the form submits it: do-it
+    // must stop at it for "Press it".
+    await open(page, "implicit", "/products/new?implicit=1");
+    await startWalk(page, DO_IT);
+    const body = await waitPost(page, "/plan", () => true, "to plan");
+    const v = body.controls.find((c) => c.key === "add-variant");
+    expect(v && v.commit === true, "add-variant is " + JSON.stringify(v));
+    expect(!body.controls.find((c) => c.key === "add-row").commit, "add-row (type=button) became a commit");
+    await skipNotes(page);
+    const c = await waitConfirm(page);
+    expect(c.heading.includes("Add variant"), "heading " + JSON.stringify(c.heading));
+    await sleep(1000);
+    expect(formPosts(page) === 0, "the form was sent without Press it");
+    expect(await evaluate(page, `location.pathname`) === "/products/new", "the page changed without Press it");
+  },
+
+  "fetch-throws-teardown": async (page) => {
+    // A page script that makes fetch throw at once must not leave the
+    // overlay up or the page dimmed.
+    await open(page, "throws", "/products/new");
+    await startWalk(page);
+    await highlighted(page, "name");
+    await evaluate(page, `(() => { const f = window.fetch; window.fetch = function (u) {
+      if (String(u).includes("/support/guide/")) throw new Error("blocked");
+      return f.apply(this, arguments); }; return true; })()`);
+    await click(page, ".gl-guide-next");
+    await waitFor(page, OVERLAY_GONE, "the overlay to go");
+    expect(!(await evaluate(page, STORAGE)).includes("gl-guide:"), "the walk is still stored");
+  },
+
+  "switch-off-teardown": async (page) => {
+    await open(page, "switchoff", "/products/new");
+    await startWalk(page);
+    await highlighted(page, "name");
+    await evaluate(page, `fetch("/demo/off", { credentials: "same-origin" }).then((r) => r.ok)`);
+    await click(page, ".gl-guide-next");
+    await waitFor(page, OVERLAY_GONE, "the overlay to go");
+  },
+
+  "plan-503-teardown": async (page) => {
+    await open(page, "noplan", "/products/new");
+    await askChat(page);
+    await waitPost(page, "/plan", () => true, "to plan", 10000);
+    await sleep(300);
+    await waitFor(page, OVERLAY_GONE, "the overlay to go", 10000);
+    expect(posts(page, "/plan").length === 1, "plans: " + posts(page, "/plan").length);
+  },
+
+  "plan-429-teardown": async (page) => {
+    await open(page, "limited", "/products/new");
+    await askChat(page);
+    await waitPost(page, "/end", (b) => b.state === "failed", "to end as failed", 10000);
+    await waitFor(page, OVERLAY_GONE, "the overlay to go");
+    expect(posts(page, "/plan").length === 2, "plan requests (one retry after 429): " + posts(page, "/plan").length);
   },
 };
 
