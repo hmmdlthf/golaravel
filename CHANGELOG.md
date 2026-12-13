@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pkg/ai`**: a provider-neutral interface for chat models (`ai.Provider`), with a registry
   (`Register`, `Use`, `Get`, `Default`), tool calling, and `ai.NewFake` for tests.
   - `pkg/ai/anthropic`: a Claude driver over `pkg/http`. It keeps the model's thinking blocks as
-    opaque parts, so callers must append `Response.Assistant` unchanged after a tool call. Its tests
-    use a fake HTTP client; it has not been run against the live API yet.
+    opaque parts, so callers must append `Response.Assistant` unchanged after a tool call. Its unit
+    tests use a fake HTTP client; `TestLive` (opt-in) runs it against the live API.
   - Token budgets: `ai.NewMemoryBudget` and `ai.NewSQLBudget`, per key and UTC day, 200,000 tokens by
     default, 0 for unlimited.
   - `ai.Response.StopReason`: why the model stopped (`end_turn`, `tool_use`, `max_tokens`, `refusal`,
@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `server_error` failures are dispatched to `OnEvent` listeners so operators can log them. It never
   carries a key and is never sent to browsers.
 - **`support.NewSQLStore`**: tickets, messages, recordings and intakes in SQL, built with
-  `database.Dialect`. It was run on SQLite only; it is written for PostgreSQL too.
+  `database.Dialect`. It runs in the integration tests on SQLite, MySQL and PostgreSQL.
 - **`support.Mount`**: HTTP routes for the chat (tickets, messages, voice, hand-off, recordings,
   staff replies and resolve), live updates over server-sent events, rate limits and size limits.
   - Message JSON carries `recording_id` next to `audio_url`.

@@ -4,7 +4,7 @@
 
 Requests go through `pkg/http`, so the package adds no modules to `go.mod`.
 
-> **Status of the Anthropic driver.** Its tests use a fake HTTP client. It has not been run against the live Anthropic API yet, so try it with a real key in a staging environment before you rely on it.
+> **Status of the Anthropic driver.** Its unit tests use a fake HTTP client. It was also run once against the live API with the default model: a plain reply and a tool round trip. The model returned no thinking blocks in that run, so passing thinking blocks back was not exercised live. To run it yourself: `GOLARAVEL_TEST_ANTHROPIC_LIVE=1 ANTHROPIC_API_KEY=... go test -run TestLive -v ./pkg/ai/anthropic/`.
 
 ---
 
@@ -150,7 +150,7 @@ if err := budget.Migrate(ctx); err != nil { // creates ai_usage if missing
 }
 ```
 
-One row per key and day in `<prefix>ai_usage`; every process that uses the database shares it, and concurrent spenders never lose tokens. An optional last argument is a table-name prefix. It is written for SQLite and PostgreSQL through `database.Dialect`, but its tests were run on SQLite only (it was not run on PostgreSQL). With several SQLite connections, set a busy timeout (for example `?_busy_timeout=5000`).
+One row per key and day in `<prefix>ai_usage`; every process that uses the database shares it, and concurrent spenders never lose tokens. An optional last argument is a table-name prefix. It goes through `database.Dialect` and runs in the integration tests on SQLite, MySQL and PostgreSQL. With several SQLite connections, set a busy timeout (for example `?_busy_timeout=5000`).
 
 ### Choosing the limit
 

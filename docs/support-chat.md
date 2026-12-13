@@ -10,7 +10,7 @@ It is built from:
 - `support.Widget` for the chat widget (templ and plain JavaScript, no build step);
 - an optional speech-to-text driver for voice messages.
 
-> **What has and has not been run.** The Anthropic driver was tested with a fake HTTP client only; it has not been run against the live API. The SQL store was run on SQLite only. It is written for PostgreSQL as well (statements go through `database.Dialect`), but it was not run there.
+> **What has and has not been run.** The Anthropic driver's unit tests use a fake HTTP client. It was also run once against the live API with the default model (`TestLive`, opt-in): a plain reply and a tool round trip. The model returned no thinking blocks in that run, so passing thinking blocks back was not exercised live. The SQL store runs in the integration tests on SQLite, MySQL and PostgreSQL.
 
 ---
 
@@ -331,7 +331,6 @@ Other defaults: 40 messages of history and 4 provider calls per user message; 20
 - The default speech processor returns `ErrVoiceNotConfigured` (the service wraps it, so use `errors.Is`) until you set one with `svc.SetSpeechProcessor` (`NewHTTPSpeechProcessor` or your own). Until then a recording gets `503 voice_unavailable`.
 - SQLite with several connections needs a busy timeout, for example `?_busy_timeout=5000` in the DSN.
 - The widget was checked in headless Chrome only.
-- Only the SQLite behavior of `SQLStore` has been run. Check your PostgreSQL setup before relying on it.
 - Event listeners run while the ticket's lock is held. A listener must not call back into the service for the same ticket synchronously (that waits for itself); start a goroutine for that.
 - The ticket's lock is held for the whole AI turn, so a staff reply or "Talk to a person" pressed during a slow turn waits for the turn to finish. The lock is per process: several app instances on one database do not serialise work on a ticket.
 - The widget shows one ongoing conversation per user; nothing in this version closes a ticket. Its limits are not read from `Options`: the 120-second recording limit is fixed in the script, and the script has no message-length check. If you lower `MaxRecordingSeconds`, or a user types more than `MaxMessageLen`, the server refuses what the widget sent and the widget shows its generic error.
