@@ -7,6 +7,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/golaravel/golaravel/pkg/ai"
+	"github.com/golaravel/golaravel/pkg/storage"
 )
 
 var (
@@ -51,6 +54,18 @@ type Service struct {
 	knowledgeBase   *KnowledgeBase
 	speechProcessor SpeechProcessor
 	eventDispatcher func(event any)
+
+	mu           sync.RWMutex
+	listeners    []func(event any)
+	aiProvider   ai.Provider
+	budget       ai.Budget
+	disk         storage.Driver
+	about        string
+	appName      string
+	appVersion   string
+	instructions func(ctx context.Context, t *Ticket) string
+	parent       func(ctx context.Context, t *Ticket) string
+	defaultPanel string
 }
 
 // NewService creates a support service instance.
@@ -80,6 +95,91 @@ func (s *Service) SetSpeechProcessor(sp SpeechProcessor) {
 // SetEventDispatcher sets the callback to emit framework events or notifications.
 func (s *Service) SetEventDispatcher(dispatcher func(event any)) {
 	s.eventDispatcher = dispatcher
+}
+
+// SetProvider sets the AI provider; when unset, ai.Default() is used.
+func (s *Service) SetProvider(p ai.Provider) { s.mu.Lock(); s.aiProvider = p; s.mu.Unlock() }
+
+// SetBudget sets the token budget checked before and charged after each AI call.
+func (s *Service) SetBudget(b ai.Budget) { s.mu.Lock(); s.budget = b; s.mu.Unlock() }
+
+// SetDisk sets the storage driver used for voice recordings.
+func (s *Service) SetDisk(d storage.Driver) { s.mu.Lock(); s.disk = d; s.mu.Unlock() }
+
+// SetAbout sets free text describing the product, given to the assistant.
+func (s *Service) SetAbout(text string) { s.mu.Lock(); s.about = text; s.mu.Unlock() }
+
+// SetApp sets the application name and version recorded on intakes.
+func (s *Service) SetApp(name, version string) {
+	s.mu.Lock()
+	s.appName, s.appVersion = name, version
+	s.mu.Unlock()
+}
+
+// SetInstructions sets a hook returning extra assistant instructions for a ticket.
+func (s *Service) SetInstructions(fn func(ctx context.Context, t *Ticket) string) {
+	s.mu.Lock()
+	s.instructions = fn
+	s.mu.Unlock()
+}
+
+// SetParent sets a hook returning the panel a ticket is handed off to.
+func (s *Service) SetParent(fn func(ctx context.Context, t *Ticket) string) {
+	s.mu.Lock()
+	s.parent = fn
+	s.mu.Unlock()
+}
+
+// SetDefaultPanel sets the hand-off panel used when no parent hook answers.
+func (s *Service) SetDefaultPanel(panel string) { s.mu.Lock(); s.defaultPanel = panel; s.mu.Unlock() }
+
+// DefaultPanel returns the hand-off panel used when no parent hook answers.
+func (s *Service) DefaultPanel() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.defaultPanel == "" {
+		return DefaultTargetPanel
+	}
+	return s.defaultPanel
+}
+
+// OnEvent adds a listener that receives every event. SetEventDispatcher keeps working.
+func (s *Service) OnEvent(fn func(event any)) {
+	if fn == nil {
+		return
+	}
+	s.mu.Lock()
+	s.listeners = append(s.listeners, fn)
+	s.mu.Unlock()
+}
+
+// provider returns the provider set on the service, else ai.Default(), else nil.
+func (s *Service) provider() ai.Provider {
+	s.mu.RLock()
+	p := s.aiProvider
+	s.mu.RUnlock()
+	if p != nil {
+		return p
+	}
+	return ai.Default()
+}
+
+// addMessage stores a message on a ticket and dispatches a MessageAddedEvent.
+func (s *Service) addMessage(ctx context.Context, t *Ticket, m *SupportMessage) error {
+	if m.ID == "" {
+		m.ID = GenerateMessageID()
+	}
+	if m.CreatedAt.IsZero() {
+		m.CreatedAt = time.Now()
+	}
+	if m.TicketID == "" {
+		m.TicketID = t.ID
+	}
+	if err := s.store.AddMessage(ctx, t.ID, m); err != nil {
+		return err
+	}
+	s.dispatch(&MessageAddedEvent{Ticket: t, Message: m, Timestamp: time.Now()})
+	return nil
 }
 
 // Store returns the underlying ticket store.
@@ -130,22 +230,23 @@ func (s *Service) SendUserMessage(ctx context.Context, ticketID, userKey, userNa
 		CreatedAt:        time.Now(),
 	}
 
-	if err := s.store.AddMessage(ctx, ticket.ID, userMsg); err != nil {
+	if err := s.addMessage(ctx, ticket, userMsg); err != nil {
 		return nil, nil, fmt.Errorf("failed adding user message: %w", err)
 	}
 
 	// 1. Check for escalation triggers (e.g. customer asks for human or expresses unresolved frustration)
 	if shouldEscalateToLive(content) {
-		_ = s.EscalateToLive(ctx, ticket.ID, "Customer requested live agent assistance or unresolved inquiry")
 		escalateMsg := &SupportMessage{
 			TicketID:   ticket.ID,
 			SenderType: "system",
 			SenderName: "Support System",
 			SenderRole: "system",
-			Content:    formatLocalizedEscalationNotice(userLang),
+			Content:    noticeEscalated(userLang),
 			CreatedAt:  time.Now(),
 		}
-		_ = s.store.AddMessage(ctx, ticket.ID, escalateMsg)
+		// The notice is stored first so the escalation event is the last one emitted.
+		_ = s.addMessage(ctx, ticket, escalateMsg)
+		_ = s.EscalateToLive(ctx, ticket.ID, "Customer requested live agent assistance or unresolved inquiry")
 		return userMsg, escalateMsg, nil
 	}
 
@@ -166,7 +267,7 @@ func (s *Service) SendUserMessage(ctx context.Context, ticketID, userKey, userNa
 		CreatedAt:        time.Now(),
 	}
 
-	if err := s.store.AddMessage(ctx, ticket.ID, aiMsg); err != nil {
+	if err := s.addMessage(ctx, ticket, aiMsg); err != nil {
 		return userMsg, nil, fmt.Errorf("failed storing AI message: %w", err)
 	}
 
@@ -311,6 +412,17 @@ func (s *Service) EscalateToLive(ctx context.Context, ticketID, reason string) e
 	ticket.EscalatedAt = &now
 	ticket.EscalatedReason = reason
 	ticket.UpdatedAt = now
+	if ticket.TargetPanel == "" {
+		s.mu.RLock()
+		parent := s.parent
+		s.mu.RUnlock()
+		if parent != nil {
+			ticket.TargetPanel = parent(ctx, ticket)
+		}
+		if ticket.TargetPanel == "" {
+			ticket.TargetPanel = s.DefaultPanel()
+		}
+	}
 
 	if err := s.store.UpdateTicket(ctx, ticket); err != nil {
 		return err
@@ -348,7 +460,7 @@ func (s *Service) EscalateToSuperAdmin(ctx context.Context, ticketID, superAdmin
 		Content:    fmt.Sprintf("Ticket escalated to Super Admin panel (%s): %s", superAdminPanelID, reason),
 		CreatedAt:  now,
 	}
-	_ = s.store.AddMessage(ctx, ticket.ID, sysMsg)
+	_ = s.addMessage(ctx, ticket, sysMsg)
 
 	if err := s.store.UpdateTicket(ctx, ticket); err != nil {
 		return err
@@ -383,7 +495,7 @@ func (s *Service) SendAgentMessage(ctx context.Context, ticketID, agentID, agent
 		CreatedAt:  time.Now(),
 	}
 
-	if err := s.store.AddMessage(ctx, ticket.ID, msg); err != nil {
+	if err := s.addMessage(ctx, ticket, msg); err != nil {
 		return nil, err
 	}
 
@@ -414,7 +526,7 @@ func (s *Service) ResolveTicket(ctx context.Context, ticketID, notes string) err
 			Content:    "Ticket marked as resolved: " + notes,
 			CreatedAt:  now,
 		}
-		_ = s.store.AddMessage(ctx, ticket.ID, msg)
+		_ = s.addMessage(ctx, ticket, msg)
 	}
 
 	return s.store.UpdateTicket(ctx, ticket)
@@ -423,6 +535,12 @@ func (s *Service) ResolveTicket(ctx context.Context, ticketID, notes string) err
 func (s *Service) dispatch(event any) {
 	if s.eventDispatcher != nil {
 		s.eventDispatcher(event)
+	}
+	s.mu.RLock()
+	listeners := append([]func(any){}, s.listeners...)
+	s.mu.RUnlock()
+	for _, fn := range listeners {
+		fn(event)
 	}
 }
 

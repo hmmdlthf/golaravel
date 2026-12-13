@@ -33,6 +33,9 @@ const (
 	StatusClosed    = "closed"
 )
 
+// DefaultTargetPanel is the panel that receives hand-offs when no parent panel is configured.
+const DefaultTargetPanel = "super_admin"
+
 // Ticket Priority enums
 const (
 	PriorityLow    = "low"
@@ -52,16 +55,17 @@ const (
 
 // VoiceRecording stores preserved original voice audio and multilingual transcripts.
 type VoiceRecording struct {
-	ID                   string    `json:"id"`
-	URL                  string    `json:"url,omitempty"`
-	MimeType             string    `json:"mime_type"`
-	DurationSeconds      float64   `json:"duration_seconds"`
-	Language             string    `json:"language"`              // e.g. "si", "ta", "ar", "en", "es", "de"
-	AudioData            []byte    `json:"audio_data,omitempty"`  // Raw audio buffer (preserved)
-	AudioBase64          string    `json:"audio_base64,omitempty"` // For web audio playback
-	OriginalText         string    `json:"original_text"`
-	TranslatedEnglish    string    `json:"translated_english"`
-	CreatedAt            time.Time `json:"created_at"`
+	ID                string    `json:"id"`
+	URL               string    `json:"url,omitempty"`
+	MimeType          string    `json:"mime_type"`
+	DurationSeconds   float64   `json:"duration_seconds"`
+	Language          string    `json:"language"`               // e.g. "si", "ta", "ar", "en", "es", "de"
+	AudioData         []byte    `json:"audio_data,omitempty"`   // Raw audio buffer (preserved)
+	AudioBase64       string    `json:"audio_base64,omitempty"` // For web audio playback
+	Path              string    `json:"-"`                      // Disk path; empty when audio is inline
+	OriginalText      string    `json:"original_text"`
+	TranslatedEnglish string    `json:"translated_english"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // SupportMessage represents a message exchanged in a support or feature request session.
@@ -75,36 +79,37 @@ type SupportMessage struct {
 	OriginalLanguage  string    `json:"original_language,omitempty"`
 	TranslatedEnglish string    `json:"translated_english,omitempty"`
 	AudioURL          string    `json:"audio_url,omitempty"`
+	RecordingID       string    `json:"recording_id,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
 }
 
 // Ticket represents a customer support inquiry, live chat, or voice feature request.
 type Ticket struct {
-	ID                 string           `json:"id"`
-	TenantID           string           `json:"tenant_id,omitempty"`           // Tenant / workspace scope
-	PanelID            string           `json:"panel_id,omitempty"`            // Originating panel (e.g. "client", "admin", "super_admin")
-	ParentTicketID     string           `json:"parent_ticket_id,omitempty"`     // Hierarchical link (e.g. tenant ticket escalated to super admin)
-	UserKey            string           `json:"user_key"`
-	UserName           string           `json:"user_name"`
-	UserEmail          string           `json:"user_email,omitempty"`
-	Subject            string           `json:"subject"`
-	Category           string           `json:"category"`                      // "support", "feature_request", "bug"
-	Mode               string           `json:"mode"`                          // "ai" or "live"
-	Status             string           `json:"status"`                        // "open", "pending", "escalated", "resolved", "closed"
-	Priority           string           `json:"priority"`                      // "low", "normal", "high", "urgent"
-	Department         string           `json:"department"`
-	Language           string           `json:"language"`                      // e.g. "si", "ta", "ar", "en"
-	Voice              *VoiceRecording  `json:"voice,omitempty"`              // Preserved voice file & transcripts
-	Feasibility        string           `json:"feasibility,omitempty"`         // "simple", "complex", "existing_feature", "under_review"
-	ComplexityNotes    string           `json:"complexity_notes,omitempty"`
-	Messages           []SupportMessage `json:"messages"`
-	EscalatedAt        *time.Time       `json:"escalated_at,omitempty"`
-	EscalatedReason    string           `json:"escalated_reason,omitempty"`
-	EscalatedBy        string           `json:"escalated_by,omitempty"`
-	TargetPanel        string           `json:"target_panel,omitempty"`        // Panel handling escalation (e.g. "super_admin")
-	CreatedAt          time.Time        `json:"created_at"`
-	UpdatedAt          time.Time        `json:"updated_at"`
-	ResolvedAt         *time.Time       `json:"resolved_at,omitempty"`
+	ID              string           `json:"id"`
+	TenantID        string           `json:"tenant_id,omitempty"`        // Tenant / workspace scope
+	PanelID         string           `json:"panel_id,omitempty"`         // Originating panel (e.g. "client", "admin", "super_admin")
+	ParentTicketID  string           `json:"parent_ticket_id,omitempty"` // Hierarchical link (e.g. tenant ticket escalated to super admin)
+	UserKey         string           `json:"user_key"`
+	UserName        string           `json:"user_name"`
+	UserEmail       string           `json:"user_email,omitempty"`
+	Subject         string           `json:"subject"`
+	Category        string           `json:"category"` // "support", "feature_request", "bug"
+	Mode            string           `json:"mode"`     // "ai" or "live"
+	Status          string           `json:"status"`   // "open", "pending", "escalated", "resolved", "closed"
+	Priority        string           `json:"priority"` // "low", "normal", "high", "urgent"
+	Department      string           `json:"department"`
+	Language        string           `json:"language"`              // e.g. "si", "ta", "ar", "en"
+	Voice           *VoiceRecording  `json:"voice,omitempty"`       // Preserved voice file & transcripts
+	Feasibility     string           `json:"feasibility,omitempty"` // "simple", "complex", "existing_feature", "under_review"
+	ComplexityNotes string           `json:"complexity_notes,omitempty"`
+	Messages        []SupportMessage `json:"messages"`
+	EscalatedAt     *time.Time       `json:"escalated_at,omitempty"`
+	EscalatedReason string           `json:"escalated_reason,omitempty"`
+	EscalatedBy     string           `json:"escalated_by,omitempty"`
+	TargetPanel     string           `json:"target_panel,omitempty"` // Panel handling escalation (e.g. "super_admin")
+	CreatedAt       time.Time        `json:"created_at"`
+	UpdatedAt       time.Time        `json:"updated_at"`
+	ResolvedAt      *time.Time       `json:"resolved_at,omitempty"`
 }
 
 // TimeAgo returns a human-friendly duration since ticket creation.
@@ -154,6 +159,10 @@ type TicketFilter struct {
 	Search     string
 	UserKey    string
 	Department string
+	// TargetPanel keeps tickets handed off to this panel.
+	TargetPanel string
+	// IncludeEmptyTarget also keeps tickets whose TargetPanel is empty.
+	IncludeEmptyTarget bool
 }
 
 // Store defines repository storage for support tickets, chat transcripts, and voice feature requests.
@@ -172,6 +181,9 @@ type Store interface {
 type MemorySupportStore struct {
 	mu      sync.RWMutex
 	tickets map[string]*Ticket
+
+	intakes    []*Intake
+	recordings map[string]recordingEntry
 }
 
 var (
@@ -254,6 +266,10 @@ func (s *MemorySupportStore) ListTickets(ctx context.Context, filter TicketFilte
 			continue
 		}
 		if filter.Department != "" && t.Department != filter.Department {
+			continue
+		}
+		if filter.TargetPanel != "" && t.TargetPanel != filter.TargetPanel &&
+			!(filter.IncludeEmptyTarget && t.TargetPanel == "") {
 			continue
 		}
 		list = append(list, t)

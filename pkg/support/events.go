@@ -27,3 +27,17 @@ type FeatureRequestLoggedEvent struct {
 	Feasibility       string    `json:"feasibility"`
 	Timestamp         time.Time `json:"timestamp"`
 }
+
+// MessageAddedEvent is emitted after a message is stored on a ticket.
+type MessageAddedEvent struct {
+	Ticket    *Ticket         `json:"ticket"`
+	Message   *SupportMessage `json:"message"`
+	Timestamp time.Time       `json:"timestamp"`
+}
+
+// IntakeRecordedEvent is emitted after a bug report or feature request intake is stored.
+type IntakeRecordedEvent struct {
+	Ticket    *Ticket   `json:"ticket"`
+	Intake    *Intake   `json:"intake"`
+	Timestamp time.Time `json:"timestamp"`
+}
