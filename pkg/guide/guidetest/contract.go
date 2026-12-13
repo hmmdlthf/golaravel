@@ -45,7 +45,7 @@ func walk(id, ticket string, at time.Time) *guide.Walk {
 		ID: id, TicketID: ticket, TenantID: "ten", UserKey: "u1",
 		Screen: "invoice", Goal: "add an invoice", Mode: guide.ModeGuide,
 		Values: `{"price":"5"}`, State: guide.StateActive,
-		Need: []string{"price", "name", "date"}, Plans: 2, Rev: 1,
+		Need: []string{"price", "name", "date"}, Plans: 2, Turn: 4, Rev: 1,
 		CreatedAt: at, UpdatedAt: at.Add(time.Second),
 	}
 }
@@ -78,7 +78,7 @@ func sameWalk(t *testing.T, got, want *guide.Walk) {
 	if got.ID != want.ID || got.TicketID != want.TicketID || got.TenantID != want.TenantID ||
 		got.UserKey != want.UserKey || got.Screen != want.Screen || got.Goal != want.Goal ||
 		got.Mode != want.Mode || got.Values != want.Values || got.State != want.State ||
-		got.Plans != want.Plans || got.Rev != want.Rev {
+		got.Plans != want.Plans || got.Turn != want.Turn || got.Rev != want.Rev {
 		t.Errorf("walk = %+v, want %+v", got, want)
 	}
 	if len(got.Need) != len(want.Need) {
@@ -279,7 +279,7 @@ func updateStale(t *testing.T, s guide.Store) {
 
 	next := get(t, s, "w1")
 	next.Goal, next.Mode, next.State = "new goal", guide.ModeDo, guide.StatePaused
-	next.Values, next.Need, next.Plans, next.Rev = `{"a":"b"}`, []string{"x"}, 3, 2
+	next.Values, next.Need, next.Plans, next.Turn, next.Rev = `{"a":"b"}`, []string{"x"}, 3, 5, 2
 	next.UpdatedAt = t0.Add(time.Hour)
 	if err := s.Update(ctx, next, 1); err != nil {
 		t.Fatalf("Update: %v", err)

@@ -196,7 +196,7 @@ func grantMode(asked string, sw Switch) string {
 }
 
 func (g *Guide) toSupport(w *Walk) *support.GuideWalk {
-	gw := &support.GuideWalk{ID: w.ID, Rev: w.Rev, Screen: w.Screen, Title: g.screenTitle(w.Screen), Mode: w.Mode, State: w.State}
+	gw := &support.GuideWalk{ID: w.ID, Rev: w.Turn, Screen: w.Screen, Title: g.screenTitle(w.Screen), Mode: w.Mode, State: w.State}
 	if s, ok := g.screenByKeyAny(w.Screen); ok {
 		gw.Path = s.Path
 	}
@@ -227,7 +227,7 @@ func (g *Guide) StartWalk(ctx context.Context, t *support.Ticket, screen, goal, 
 	w := &Walk{
 		ID: newID("W-"), TicketID: t.ID, TenantID: t.TenantID, UserKey: t.UserKey,
 		Screen: screen, Goal: truncRunes(goal, maxGoalRunes), Mode: grantMode(mode, sw),
-		Values: truncRunes(values, maxValuesRunes), State: StateActive, Rev: 1,
+		Values: truncRunes(values, maxValuesRunes), State: StateActive, Rev: 1, Turn: 1,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := g.cfg.Store.Start(ctx, w); err != nil {
@@ -266,6 +266,7 @@ func (g *Guide) ContinueWalk(ctx context.Context, t *support.Ticket, values, mod
 			}
 		}
 		w.State, w.Need = StateActive, nil
+		w.Turn++
 		return true
 	})
 	if err != nil {

@@ -63,7 +63,7 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, ticket_id %s NOT NULL, tenant_id %s NOT NULL, user_key %s NOT NULL,
 			screen %s NOT NULL, goal %s NOT NULL, walk_mode %s NOT NULL, values_text %s NOT NULL,
-			walk_state %s NOT NULL, need_json %s NOT NULL, plans INT NOT NULL DEFAULT 0,
+			walk_state %s NOT NULL, need_json %s NOT NULL, plans INT NOT NULL DEFAULT 0, turn BIGINT NOT NULL DEFAULT 0,
 			rev BIGINT NOT NULL DEFAULT 0, created_us BIGINT NOT NULL, updated_us BIGINT NOT NULL)`,
 			s.walks, k, k, text, text, text, text, k, text, k, text),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
@@ -119,14 +119,14 @@ func fromMicro(n int64) time.Time {
 type scanner interface{ Scan(dest ...any) error }
 
 const walkCols = "id, ticket_id, tenant_id, user_key, screen, goal, walk_mode, values_text, walk_state, " +
-	"need_json, plans, rev, created_us, updated_us"
+	"need_json, plans, turn, rev, created_us, updated_us"
 
 func scanWalk(r scanner) (*Walk, error) {
 	var w Walk
 	var need string
 	var created, updated int64
 	if err := r.Scan(&w.ID, &w.TicketID, &w.TenantID, &w.UserKey, &w.Screen, &w.Goal, &w.Mode, &w.Values,
-		&w.State, &need, &w.Plans, &w.Rev, &created, &updated); err != nil {
+		&w.State, &need, &w.Plans, &w.Turn, &w.Rev, &created, &updated); err != nil {
 		return nil, err
 	}
 	if need != "" {
@@ -185,8 +185,8 @@ func (s *SQLStore) Start(ctx context.Context, w *Walk) error {
 		StateReplaced, w.TicketID, StateActive, StatePaused); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, s.q("INSERT INTO "+s.walks+" ("+walkCols+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
-		w.ID, w.TicketID, w.TenantID, w.UserKey, w.Screen, w.Goal, w.Mode, w.Values, w.State, need, w.Plans, w.Rev,
+	if _, err := tx.ExecContext(ctx, s.q("INSERT INTO "+s.walks+" ("+walkCols+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+		w.ID, w.TicketID, w.TenantID, w.UserKey, w.Screen, w.Goal, w.Mode, w.Values, w.State, need, w.Plans, w.Turn, w.Rev,
 		micro(w.CreatedAt), micro(w.UpdatedAt)); err != nil {
 		return err
 	}
@@ -228,9 +228,9 @@ func (s *SQLStore) Update(ctx context.Context, w *Walk, rev int) error {
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, s.q("UPDATE "+s.walks+" SET ticket_id = ?, tenant_id = ?, user_key = ?, screen = ?, goal = ?, "+
-		"walk_mode = ?, values_text = ?, walk_state = ?, need_json = ?, plans = ?, rev = ?, created_us = ?, updated_us = ? "+
+		"walk_mode = ?, values_text = ?, walk_state = ?, need_json = ?, plans = ?, turn = ?, rev = ?, created_us = ?, updated_us = ? "+
 		"WHERE id = ? AND rev = ?"),
-		w.TicketID, w.TenantID, w.UserKey, w.Screen, w.Goal, w.Mode, w.Values, w.State, need, w.Plans, w.Rev,
+		w.TicketID, w.TenantID, w.UserKey, w.Screen, w.Goal, w.Mode, w.Values, w.State, need, w.Plans, w.Turn, w.Rev,
 		micro(w.CreatedAt), micro(w.UpdatedAt), w.ID, rev)
 	if err != nil {
 		return err

@@ -300,8 +300,8 @@ func TestContinueWalk(t *testing.T) {
 	if st.Values != "customer: Acme\namount: 50" || st.State != StateActive || len(st.Need) != 0 || st.Mode != ModeDo {
 		t.Fatalf("stored: %+v", st)
 	}
-	if c.Rev <= w.Rev || st.Rev != c.Rev || c.Mode != ModeDo {
-		t.Fatalf("rev: start %d, continue %d, stored %d", w.Rev, c.Rev, st.Rev)
+	if w.Rev != 1 || c.Rev != 2 || st.Turn != 2 || st.Rev <= 1 || c.Mode != ModeDo {
+		t.Fatalf("turn: start %d, continue %d, stored turn %d rev %d", w.Rev, c.Rev, st.Turn, st.Rev)
 	}
 	if !st.UpdatedAt.Equal(e.clock()) {
 		t.Errorf("UpdatedAt %v", st.UpdatedAt)
@@ -745,5 +745,40 @@ func TestLabelsFallback(t *testing.T) {
 	Labels("en")["stop"] = "changed"
 	if Labels("en")["stop"] != "Stop" {
 		t.Error("Labels returns the shared map")
+	}
+}
+
+func TestTurnOnlyChangesOnStartAndContinue(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tk := e.ticket(t, "T1", "u1", "t1", "client", "en")
+	v := Viewer{Identity: ident("u1", "t1")}
+	w, _ := e.g.StartWalk(ctx, tk, "invoice.new", "g", ModeGuide, "")
+	turn := func() int { s, _ := e.store.Walk(ctx, w.ID); return s.Turn }
+	if w.Rev != 1 || turn() != 1 {
+		t.Fatalf("start: %d %d", w.Rev, turn())
+	}
+	if err := e.g.Report(ctx, v, w.ID, []Action{{Kind: "step", By: ActorAI}}); err != nil || turn() != 1 {
+		t.Fatalf("report: %v turn %d", err, turn())
+	}
+	if _, err := e.g.SetMode(ctx, v, w.ID, ModeDo); err != nil || turn() != 1 {
+		t.Fatalf("setmode: %v turn %d", err, turn())
+	}
+	if gw, _ := e.g.ActiveWalk(ctx, tk); gw.Rev != 1 {
+		t.Fatalf("GuideWalk.Rev after route writes: %d", gw.Rev)
+	}
+	c, err := e.g.ContinueWalk(ctx, tk, "a: b", ModeGuide) // changes the mode: still one +1
+	if err != nil || c.Rev != 2 || turn() != 2 {
+		t.Fatalf("continue: %+v %v turn %d", c, err, turn())
+	}
+	if err := e.g.End(ctx, v, w.ID, StateDone); err != nil || turn() != 2 {
+		t.Fatalf("end: %v turn %d", err, turn())
+	}
+	// expiry leaves it too
+	w2, _ := e.g.StartWalk(ctx, tk, "profile", "g", ModeGuide, "")
+	e.advance(31 * time.Minute)
+	_, _ = e.g.ActiveWalk(ctx, tk)
+	if s, _ := e.store.Walk(ctx, w2.ID); s.State != StateExpired || s.Turn != 1 {
+		t.Fatalf("expiry: %+v", s)
 	}
 }

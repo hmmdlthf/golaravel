@@ -13,7 +13,11 @@ type Walk struct {
 	State                           string
 	Need                            []string
 	Plans, Rev                      int
-	CreatedAt, UpdatedAt            time.Time
+	// Turn counts the chat's starts and continues of this walk: 1 at start,
+	// +1 on each ContinueWalk, changed by nothing else. The overlay re-plans
+	// when it grows. Rev is only the store's optimistic-lock counter.
+	Turn                 int
+	CreatedAt, UpdatedAt time.Time
 }
 
 // Action is one entry in a walk's log. Detail never holds a typed value.
