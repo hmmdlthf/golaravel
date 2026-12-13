@@ -194,6 +194,7 @@ func TestCheckPlan(t *testing.T) {
 		{"steps with need", ModeDo, &Plan{Result: ResultSteps, Steps: []Step{st("name", DoFill, "x")}, Need: []string{"name"}}},
 		{"steps with say", ModeDo, &Plan{Result: ResultSteps, Steps: []Step{st("name", DoFill, "x")}, Say: "x"}},
 		{"need private control", ModeDo, &Plan{Result: ResultNeed, Need: []string{"pin"}}},
+		{"need custom control", ModeDo, &Plan{Result: ResultNeed, Need: []string{"chart"}}},
 		{"need duplicate key", ModeDo, &Plan{Result: ResultNeed, Need: []string{"name", "name"}}},
 		{"need unknown key", ModeDo, &Plan{Result: ResultNeed, Need: []string{"nope"}}},
 		{"need empty", ModeDo, &Plan{Result: ResultNeed}},

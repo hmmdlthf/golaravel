@@ -880,6 +880,15 @@ const checks = {
     expect(!!(await evaluate(page, CONFIRM)), "the Press it bubble went away");
   },
 
+  "private-inside-wrapper": async (page) => {
+    await open(page, "inner", "/products/new?inner=1");
+    await startWalk(page, "add a product for me; name=Blue mug zq; price=12; category=Mugs");
+    const plan = await waitPost(page, "/plan", () => true, "to plan");
+    const c = plan.controls.find((x) => x.key === "plan-type");
+    expect(c && c.private === true, "plan-type not reported private: " + JSON.stringify(c));
+    expect(!c.choices, "choices sent for a private control: " + JSON.stringify(c));
+  },
+
   "private-value-ignored": async (page) => {
     await open(page, "leak", "/products/new?late=1");
     await startWalk(page, "add a product for me with secret leak; name=Blue mug zq; price=12; category=Mugs");

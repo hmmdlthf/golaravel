@@ -372,7 +372,7 @@
   // isPrivate: the control, a wrapper around it or a field inside it says
   // so (spec section 2).
   function isPrivate(el) {
-    if (el.closest("[data-guide-private]")) return true;
+    if (el.closest("[data-guide-private]") || el.querySelector("[data-guide-private]")) return true;
     var fields = [el].concat(Array.prototype.slice.call(el.querySelectorAll("input, select, textarea")));
     for (var i = 0; i < fields.length; i++) {
       var f = fields[i];

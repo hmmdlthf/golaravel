@@ -50,7 +50,7 @@ Rules:
 `
 
 const planDoRules = `
-This walk is in do mode: the page is filled in for the person. Use only values the person has given in the goal or in the values; never invent a value. When the values of some controls the goal needs have not been given, answer need with the keys of those controls instead of steps. Do not name a private control in need, and name each key once.
+This walk is in do mode: the page is filled in for the person. Use only values the person has given in the goal or in the values; never invent a value. When the values of some controls the goal needs have not been given, answer need with the keys of those controls instead of steps. Do not name a private or custom control in need, and name each key once.
 `
 
 // planSchema returns the schema of the plan tool. need is offered in do mode

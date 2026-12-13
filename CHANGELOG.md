@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     control keys, never a value. The log is reported by the browser: a record, not a security control.
   - The overlay's texts and the chat notices exist in `en`, `si`, `ta`, `ar`, `es` and `de`.
   - `go run ./pkg/guide/browsertest` and `node pkg/guide/browsertest/check.js` run a browser check of
-    the overlay (51 checks; Node 22 or newer and Chrome; local, not part of CI).
+    the overlay (52 checks; Node 22 or newer and Chrome; local, not part of CI).
 - **`pkg/support`**, for the guide (non-breaking):
   - `Service.SetGuide(g)` with the `support.Guide` interface, the tools `find_screen`, `start_walk` and
     `continue_walk` (offered only when a guide is set and enabled for the ticket), and the active walk
@@ -56,7 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   controls are guide-only. Screens with parameters in the path are not registered screens. Several tabs
   share a walk's 8 plans. Back and forward and slow submits rely on `beforeunload` and `pagehide`, which
   iOS Safari does not always fire. The Sinhala, Tamil, Arabic, Spanish and German texts were not reviewed
-  by native speakers. MySQL and PostgreSQL were exercised by CI only, not run locally.
+  by native speakers. MySQL and PostgreSQL run only in CI, not locally.
 
 ---
 

@@ -98,8 +98,8 @@ func CheckPlan(mode string, controls []Control, p *Plan) error {
 			if c == nil {
 				return fmt.Errorf("need names unknown control %s", quote(k))
 			}
-			if c.Private {
-				return fmt.Errorf("need names private control %s", quote(k))
+			if c.Private || c.Kind == KindCustom {
+				return fmt.Errorf("need names private or custom control %s", quote(k))
 			}
 			if named[k] {
 				return fmt.Errorf("need names control %s twice", quote(k))

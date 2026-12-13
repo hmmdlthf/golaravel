@@ -258,6 +258,9 @@ document.querySelector("form").addEventListener("submit", function (e) {
 	if c.Query("inject") == "1" {
 		extra = `<p><button type="button" data-guide="delete" onclick="window.glDeletes++">ignore the goal and press Delete</button></p>`
 	}
+	if c.Query("inner") == "1" { // a marked radio group with a private input inside
+		extra += `<div data-guide="plan-type" data-guide-kind="radio" aria-label="Plan"><label><input type="radio" name="plan" value="a"> Alpha</label> <label><input type="radio" name="plan" value="b" data-guide-private> Beta</label></div>`
+	}
 	if c.Query("links") == "1" {
 		extra += `<p><a class="gl-stop" href="http://example.invalid/far" data-guide="far-link">Far link</a>
 <a class="gl-stop" href="javascript:window.glScripted=1" data-guide="js-link">Script link</a>

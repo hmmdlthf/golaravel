@@ -452,6 +452,14 @@ func TestPlanNeedPauses(t *testing.T) {
 	if err != nil || p.Result != ResultStuck {
 		t.Fatalf("private need: %+v %v", p, err)
 	}
+	// need naming a custom control is a failed check too; the retry is used.
+	c := newPlanFix(t, ModeDo)
+	cc := []Control{{Key: "price", Kind: KindNumber, Label: "Price"}, {Key: "chart", Kind: KindCustom, Label: "Chart"}}
+	c.fake.Push(planCall(map[string]any{"result": "need", "need": []any{"chart"}})).Push(planCall(map[string]any{"result": "need", "need": []any{"price"}}))
+	p, err = c.plan(t, Page{Path: planPath, Controls: cc})
+	if err != nil || p.Result != ResultNeed || len(p.Need) != 1 || p.Need[0] != "price" || len(c.fake.Requests()) != 2 {
+		t.Fatalf("custom need: %+v %v (%d calls)", p, err, len(c.fake.Requests()))
+	}
 	// In guide mode the same answer is a failed check.
 	h := newPlanFix(t, ModeGuide)
 	h.fake.Push(planCall(map[string]any{"result": "need", "need": []any{"price"}})).Push(goodSteps())

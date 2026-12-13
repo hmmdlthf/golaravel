@@ -12,7 +12,7 @@ It is built from:
 
 Without a guide, or where the switch is off, the chat behaves as in [AI Support Chat](./support-chat.md): same tools, same instruction text, same JSON.
 
-> **What has and has not been run.** The Go code runs in unit tests, in an end-to-end test (`TestChatToWalk`, through the real routes of both packages) and, for SQL, in the integration tests. The overlay has a browser check (51 checks, see [Browser check](#browser-check)) that was run in headless Chrome only: no Firefox and no Safari run. MySQL and PostgreSQL run only in CI. The overlay's labels and the chat notices exist in `en`, `si`, `ta`, `ar`, `es` and `de`; the Sinhala, Tamil, Arabic, Spanish and German texts were not reviewed by native speakers.
+> **What has and has not been run.** The Go code runs in unit tests, in an end-to-end test (`TestChatToWalk`, through the real routes of both packages) and, for SQL, in the integration tests. The overlay has a browser check (52 checks, see [Browser check](#browser-check)) that was run in headless Chrome only: no Firefox and no Safari run. MySQL and PostgreSQL run only in CI. The overlay's labels and the chat notices exist in `en`, `si`, `ta`, `ar`, `es` and `de`; the Sinhala, Tamil, Arabic, Spanish and German texts were not reviewed by native speakers.
 
 ---
 
@@ -246,13 +246,13 @@ The overlay reads this from the element at the moment it acts, never from the pl
 
 ### Fields that act on change
 
-Do-it fills a field by setting its value and firing `input` and `change`, as a person's typing would.
+Do-it fills a field by setting its value and firing `input` and `change`, as a person's typing would. In detail: text-like fields (text, number, date, textarea) get their value set; checkboxes and radios get `checked` set; selects get the selected option set. In every case only `input` and `change` are fired, never `click`, so handlers bound to `click` do not run. A choose value must match the text of exactly one option (or radio label), or the step goes back to the user. A value longer than the field's `maxlength`, or one the browser does not take (a bad number or date), is not written, the step goes back to the user, and the step is reported with the detail `refused`.
 
 **WARNING: if your page saves or submits when a field changes (auto-submit on change), mark that control `data-guide-kind="custom"`** so the user does it. Otherwise do-it triggers the save without "Press it".
 
 ### Private and custom controls
 
-A control is private when it, a wrapper around it or a field inside it has `data-guide-private`, or when a field in it is `type="password"` or `type="file"`, or has an `autocomplete` token that starts with `cc-` (payment cards) or is `current-password`, `new-password` or `one-time-code`. A private control reports no choices. The planner never gets a value for a private or custom control and may not ask for one in chat. The overlay never writes to either kind: it highlights the control, the user fills it in, and do-it carries on afterwards.
+A control is private when it, an element around it, or any element inside it has `data-guide-private`, or when a field in it is `type="password"` or `type="file"`, or has an `autocomplete` token that starts with `cc-` (payment cards) or is `current-password`, `new-password` or `one-time-code`. A private control reports no choices. A plan step never carries a value for a private or custom control, and neither kind can be asked for in chat (a plan whose `need` names one fails its check). What the user themselves typed in chat (the walk's values) is sent to the planner as typed, whatever control it is about. The overlay never writes to either kind: it highlights the control, the user fills it in, and do-it carries on afterwards.
 
 ### Taking control back, tabs and links
 
@@ -280,10 +280,11 @@ Planning is one call to the provider from `Config.Provider` (normally `ai.Defaul
 
 The chat's own model also hears of the walk: its instructions carry one line ("A walk is running: New invoice.", "A walk is paused; it needs: Price, Name." with the labels of the controls the plan asked for, or "The last walk ended: done.").
 
-**Two warnings:**
+**Three warnings:**
 
 - **Select and radio choices are sent.** Do not mark a select whose options are people's names or other personal data, or mark it `data-guide-private`.
 - **The `data-guide-status` text is sent.** Mark only a plain result message ("Saved."), never an element that can hold a customer's data.
+- **Labels are sent too:** a button's or link's text, `aria-label`, `title` and `data-guide-label`. Do not mark a button or link whose text is personal data, or give it a neutral `data-guide-label`.
 
 ### What the server checks
 
@@ -313,7 +314,7 @@ A plan is checked against the controls the page reported. Keys match exactly (`P
 | `guide.WalkEndedEvent{Walk}` | A walk reached `done`, `stuck`, `stopped`, `left`, `mismatch`, `failed` or `expired`. A walk replaced by a new start fires none. |
 | `guide.ActionEvent{Walk, Action}` | Once for each action stored. |
 
-A `Walk` has `ID`, `TicketID`, `TenantID`, `UserKey`, `Screen`, `Goal`, `Mode`, `State` and the counters. The events carry a copy.
+A `Walk` has `ID`, `TicketID`, `TenantID`, `UserKey`, `Screen`, `Goal`, `Mode`, `Values` (what the user gave in chat, as typed), `State`, `Need` and the counters. The events carry a copy.
 
 Each walk keeps an action log (`Store.Actions(ctx, walkID)`, an `Action` per row). A row holds only fixed words and a control key, never a value:
 
@@ -321,7 +322,7 @@ Each walk keeps an action log (`Store.Actions(ctx, walkID)`, an `Action` per row
 |---|---|
 | `Kind` | `step`, `press`, `mode`, `mismatch`, `end` |
 | `Do` | empty, `fill`, `choose`, `check`, `uncheck`, `press` |
-| `By` | `ai` (the overlay carried out the plan), `user` |
+| `By` | `ai` (the overlay carried out the plan; for a `mode` row, the chat changed the mode), `user` (for a `mode` row, the user did) |
 | `Control` | a control key (`guide.ValidKey`); empty for `mode` and `end` rows, optional for `mismatch` |
 | `Detail` | for `step`, `press` and `mismatch`: empty, `done`, `skipped`, `missing`, `changed` or `refused` (`guide.ActionReasons`); for `mode`: `guide` or `do`; for `end`: `done`, `stuck`, `stopped`, `left`, `mismatch` or `failed` |
 
@@ -422,7 +423,7 @@ go run ./pkg/guide/browsertest -addr 127.0.0.1:18431
 node pkg/guide/browsertest/check.js http://127.0.0.1:18431
 ```
 
-It needs Node 22 or newer and an installed Chrome (set `CHROME` to use another binary). It uses no npm packages: it drives Chrome headless over the DevTools protocol. It runs 51 checks, each with its own browser context and user, and prints `ok <name>` or `FAIL <name>: ...`. It is a local check, not part of CI. `GUIDE_ONLY=name,name` runs some of them.
+It needs Node 22 or newer and an installed Chrome (set `CHROME` to use another binary). It uses no npm packages: it drives Chrome headless over the DevTools protocol. It uses `/usr/bin/google-chrome` unless `CHROME` is set. It runs 52 checks, each with its own browser context and user, and prints `ok <name>` or `FAIL <name>: ...`; a check that cannot apply in the browser prints `skip <name>: ...` instead. It is a local check, not part of CI. `GUIDE_ONLY=name,name` runs some of them.
 
 ---
 
