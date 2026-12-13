@@ -6,6 +6,7 @@ import (
 
 	"github.com/golaravel/golaravel/pkg/guide"
 	"github.com/golaravel/golaravel/pkg/guide/guidetest"
+	"github.com/golaravel/golaravel/pkg/support"
 )
 
 // TestGuideSQLStore runs the guide walk store's contract on every SQL
@@ -32,6 +33,38 @@ func TestGuideSQLStore(t *testing.T) {
 				}
 				return st
 			})
+		})
+	}
+}
+
+// TestGuideOnSQL runs the chat-to-walk flow (a chat message, a walk, plans, a
+// finished walk) with the walk store and the support store in SQL, on every
+// SQL backend.
+func TestGuideOnSQL(t *testing.T) {
+	for _, b := range sqlBackends(t) {
+		t.Run(b.name, func(t *testing.T) {
+			ctx := context.Background()
+			prefix := "ite" + suffix() + "_"
+			t.Cleanup(func() {
+				for _, tb := range []string{"guide_actions", "guide_walks", "guide_lock", "support_intakes", "support_recordings", "support_messages", "support_tickets"} {
+					_, _ = b.db.Exec("DROP TABLE IF EXISTS " + prefix + tb)
+				}
+			})
+			walks, err := guide.NewSQLStore(b.db, b.dialect, prefix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tickets, err := support.NewSQLStore(b.db, b.dialect, prefix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := walks.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := tickets.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			guidetest.RunChatToWalk(t, walks, tickets)
 		})
 	}
 }

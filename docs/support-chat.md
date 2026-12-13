@@ -146,7 +146,7 @@ templ Layout() {
 }
 ```
 
-`Endpoint` is the prefix you gave `Mount`. `Lang` picks the widget's texts (`en`, `si`, `ta`, `ar`, `es`, `de`; `ar` flips the widget to right-to-left) and `Title` overrides the header text. The widget loads `widget.css` and `widget.js` from the same prefix; both are embedded in the package and served by `Mount` without sign-in.
+`Endpoint` is the prefix you gave `Mount`. `Guide` is the prefix you gave `guide.Mount`; set it to load the [guide overlay](./guide.md) (it is rendered as `data-guide-endpoint`), leave it empty for none. `Lang` picks the widget's texts (`en`, `si`, `ta`, `ar`, `es`, `de`; `ar` flips the widget to right-to-left) and `Title` overrides the header text. The widget loads `widget.css` and `widget.js` from the same prefix; both are embedded in the package and served by `Mount` without sign-in.
 
 Call `support.Mount` once per service (see [Known limits](#known-limits)).
 
@@ -167,6 +167,7 @@ If the routes sit behind `middleware.CSRF()`, the widget passes its check. On ev
 | `SetInstructions(fn)` | A hook returning extra instructions for a ticket (for example the user's plan). |
 | `SetParent(fn)` | A hook returning the panel a ticket is handed to. |
 | `SetBoundaries(fn)` | A hook returning the request rules for a ticket: what the assistant must refuse to record. When it returns text, the rules join the system prompt and the assistant gets the `refuse_request` tool. Without the hook, or when it returns only whitespace, the chat is exactly as before. The [request queue](./requests.md) sets it for you with `Queue.Attach`. |
+| `SetGuide(g)` | A [guide](./guide.md) (`pkg/guide`) that leads users through the pages of your app. Without one, or where it is switched off for a ticket, the chat is exactly as before. `BudgetKey(ticket)` returns the key a ticket's tokens are charged to; the guide uses it for its planning calls. |
 | `SetDefaultPanel(panel)` | The hand-off panel when no parent answers. Default `super_admin` (`support.DefaultTargetPanel`). |
 | `OnEvent(fn)`, `SetEventDispatcher(fn)` | Listen to [events](#events). |
 
@@ -183,6 +184,7 @@ Everything the user types is treated as untrusted. The tenant and user checks li
    - `request_feature`: records a feature request (summary, details, size `small|medium|large`, `already_exists`). A request for something the app already does is noted on the ticket but not stored as an intake.
    - `hand_to_human`: hands the conversation to staff.
    - `refuse_request`: only when the boundaries hook returned rules. Records a request the assistant refused because it breaks a rule (summary, the rule as the reason). It is stored as an intake with status `refused`.
+   - `find_screen`, `start_walk` and `continue_walk`: only when a [guide](./guide.md) is set and enabled for the ticket. They lead the user through a page of your app.
 3. A call with missing or wrong arguments, or for a tool that does not exist, gets an error result fed back to the model. Nothing is stored for it.
 4. Only the 40 most recent messages are sent to the provider, and the first one sent is from the user.
 5. Two messages for the same ticket at the same time are handled one after the other: each gets its own reply, in order.
@@ -319,6 +321,10 @@ An intake also carries:
 `svc.PostNotice(ctx, ticketID, text, key)` stores a system message on a ticket from outside a chat turn, for status updates (the request queue uses it to tell a user their request was approved). It waits for any turn running on the ticket, and does not change the ticket's mode or status. A non-empty `key` makes the call idempotent: the message ID derives from the key, and a message already stored with that ID is returned as it is. It returns `ErrTicketNotFound` for a ticket that does not exist.
 
 **Never call it from a chat event listener (`svc.OnEvent`) for the ticket the event is about.** Those events fire inside the turn, which holds the ticket's lock; the lock is not re-entrant, so `PostNotice` would wait for the turn and the turn would never end. Post from elsewhere, as the request queue does from its worker.
+
+### Walks: guide and do-it mode
+
+With `svc.SetGuide(g)` the assistant can walk a user through the page they are on: it finds a screen of your app (`find_screen`), starts a walk (`start_walk`, mode `guide` or `do`) and continues it with values the user gives (`continue_walk`). The message, voice and create-ticket answers then carry the active walk under a `walk` key (`id`, `rev`, `screen`, `title`, `path`, `mode`, `state`), and the widget hands it to the overlay. When a walk ends, a notice is posted on the ticket in its language, and for ten minutes the next turn's instructions say how it ended. `pkg/support` only knows the small `support.Guide` interface; the package that implements it is [`pkg/guide`](./guide.md), which also documents what is sent to the AI provider, the markers a page needs and the routes.
 
 ---
 

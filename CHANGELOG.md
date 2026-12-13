@@ -9,6 +9,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`pkg/guide`**: guide and do-it mode for the support chat. The assistant finds a screen of your app and
+  starts a walk; a script in the page dims the rest, highlights one marked control at a time and says
+  what to do. In do-it mode, which the user asks for, the page fills the fields itself and stops in front
+  of anything that saves, sends, pays or deletes: the user presses that button. See
+  [Guide and Do-It Mode](docs/guide.md).
+  - `guide.New` and `guide.Config` (screens, `CanOpen`, `Switch` per panel: all, guide only or off, the
+    provider, the budget, `OnEvent`); `guide.Mount` (`GET /walk`, `POST /walks/{id}/plan`, `/actions`,
+    `/mode` and `/end`, and the overlay's `guide.js` and `guide.css`), rate limited, with one 404 for a
+    walk that is not the caller's, unknown, ended or switched off. The POST routes need the app's CSRF
+    token like the chat's.
+  - Pages mark controls with `data-guide="key"` (and `data-guide-kind`, `data-guide-label`,
+    `data-guide-safe`, `data-guide-commit`, `data-guide-private`, `data-guide-status`). A button is a
+    commit unless marked safe, a link is navigation unless marked commit, and do-it presses a commit only
+    after the user's own click on "Press it". Private controls (password, file, payment and one-time-code
+    fields) and `custom` controls are never written; the user does them.
+  - A plan from the AI is checked before it is returned (exact keys, the verb fits the kind, values are
+    one of the choices, at most 20 steps); a plan that fails gets one retry, then the walk ends as stuck.
+    The planner gets the goal, the user's values, the screen's title and about text, control keys, kinds,
+    labels, choices, flags, done keys and the marked status text; never the page path, a typed page
+    value, the tenant, the user key, a name, an email or a ticket ID.
+  - `guide.NewMemoryStore` and `guide.NewSQLStore` (SQLite, MySQL, PostgreSQL; tables `guide_walks`,
+    `guide_actions` and `guide_lock`, `Migrate` safe to run twice), `guidetest.RunStoreContract` and
+    `guidetest.RunChatToWalk`.
+  - Events `WalkStartedEvent`, `WalkEndedEvent` and `ActionEvent`, and an action log of fixed words and
+    control keys, never a value. The log is reported by the browser: a record, not a security control.
+  - The overlay's texts and the chat notices exist in `en`, `si`, `ta`, `ar`, `es` and `de`.
+  - `go run ./pkg/guide/browsertest` and `node pkg/guide/browsertest/check.js` run a browser check of
+    the overlay (51 checks; Node 22 or newer and Chrome; local, not part of CI).
+- **`pkg/support`**, for the guide (non-breaking):
+  - `Service.SetGuide(g)` with the `support.Guide` interface, the tools `find_screen`, `start_walk` and
+    `continue_walk` (offered only when a guide is set and enabled for the ticket), and the active walk
+    under a `walk` key in the answers of the create, message and voice routes. `pkg/support` does not
+    import `pkg/guide`.
+  - `Service.BudgetKey(ticket)`.
+  - `support.WidgetProps.Guide`: the guide routes' prefix, rendered as `data-guide-endpoint`; the widget
+    then loads the overlay. Without it the widget is unchanged.
+- Docs: [Guide and Do-It Mode](docs/guide.md); [AI Support Chat](docs/support-chat.md) covers `SetGuide`,
+  the tools and `WidgetProps.Guide`.
+
+### Notes
+
+- The overlay was exercised in headless Chrome only (no Firefox, no Safari). Script-driven (custom)
+  controls are guide-only. Screens with parameters in the path are not registered screens. Several tabs
+  share a walk's 8 plans. Back and forward and slow submits rely on `beforeunload` and `pagehide`, which
+  iOS Safari does not always fire. The Sinhala, Tamil, Arabic, Spanish and German texts were not reviewed
+  by native speakers. MySQL and PostgreSQL were exercised by CI only, not run locally.
+
 ---
 
 ## [v1.40.0] - 2026-12-13
