@@ -473,6 +473,26 @@ func TestAssets(t *testing.T) {
 			t.Errorf("%s empty", path)
 		}
 	}
+
+	// The real overlay: it listens for the chat's walks, sends the CSRF
+	// header, and never builds markup from strings or evaluates code.
+	js := a.do("GET", "/guide/guide.js", nil, nil).Body.String()
+	for _, want := range []string{`"gl-support:walk"`, `"gl-support:minimize"`, `"gl-support:restore"`, `data-guide-endpoint`, `X-XSRF-TOKEN`, `"/walk"`, `"/plan"`, `"/actions"`, `"/end"`, `role", "dialog"`, `"Escape"`} {
+		if !strings.Contains(js, want) {
+			t.Errorf("guide.js lacks %s", want)
+		}
+	}
+	for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"} {
+		if strings.Contains(js, bad) {
+			t.Errorf("guide.js uses %s", bad)
+		}
+	}
+	css := a.do("GET", "/guide/guide.css", nil, nil).Body.String()
+	for _, want := range []string{".gl-guide-bubble", ".gl-guide-dim", ".gl-guide-ring", "prefers-reduced-motion"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("guide.css lacks %s", want)
+		}
+	}
 }
 
 func TestUnauthenticated(t *testing.T) {

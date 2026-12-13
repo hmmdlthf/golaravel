@@ -1,1 +1,101 @@
-/* guide overlay styles: replaced by the overlay stylesheet */
+/* GoLaravel guide overlay. Positions are set by guide.js; everything else
+   is here. The dim panels sit just under the chat widget (z-index
+   2147483000), so its launcher stays usable; the bubble sits above it. */
+.gl-guide-dim {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2147482000;
+  background: rgba(15, 23, 42, 0.55);
+}
+.gl-guide-ring {
+  position: fixed;
+  z-index: 2147482001;
+  pointer-events: none;
+  box-sizing: border-box;
+  border-radius: 6px;
+  box-shadow: 0 0 0 3px #2563eb, 0 0 0 7px rgba(37, 99, 235, 0.35);
+  animation: gl-guide-pulse 1.6s ease-in-out infinite;
+}
+.gl-guide-bubble {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2147483500;
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.35);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  text-align: start;
+  animation: gl-guide-in 0.2s ease-out;
+}
+.gl-guide-bubble:focus {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.gl-guide-count {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+.gl-guide-text {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gl-guide-list {
+  margin: 0 0 8px;
+  padding-inline-start: 20px;
+}
+.gl-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.gl-guide-btn {
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  cursor: pointer;
+}
+.gl-guide-btn-main {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+.gl-guide-btn:hover {
+  filter: brightness(0.96);
+}
+.gl-guide-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+/* The dim panels never move with a transition: they must match the
+   highlighted control at once, or a click could land on a panel still on
+   its way. */
+@keyframes gl-guide-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+@keyframes gl-guide-pulse {
+  50% { box-shadow: 0 0 0 3px #2563eb, 0 0 0 10px rgba(37, 99, 235, 0.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gl-guide-ring,
+  .gl-guide-bubble {
+    animation: none;
+    transition: none;
+  }
+}
