@@ -232,7 +232,11 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - GitHub issues (or the requests page) for the developer, chat notices in six languages, optional pricing
    - Worker and outbox, boundaries, `requests.Mount` routes and the requests page
 
-37. **[Guide and Do-It Mode (pkg/guide)](./guide.md)**
+37. **[Money (pkg/money)](./money.md)**
+   - ISO 4217 currencies, conversion through US dollar rates, rounding modes and formatting
+   - Daily rates from ExchangeRate-API's free feed, kept in a SQL table and served from memory
+
+38. **[Guide and Do-It Mode (pkg/guide)](./guide.md)**
    - The support chat walks a user through the page they are on: dim, highlight, instruct; or fill the page for them and stop before anything that saves, sends or deletes
    - Screens, page markers, plan checks, what reaches the AI provider, the switch per panel
    - Walk store (memory and SQL), events and an action log, `guide.Mount` routes and the overlay
