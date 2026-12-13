@@ -282,6 +282,17 @@ func itemRoundTrip(t *testing.T, s requests.Store) {
 		t.Errorf("unknown item: want ErrNotFound, got %v", err)
 	}
 
+	byIssue, err := s.ItemByIssue(ctx, 42)
+	if err != nil {
+		t.Fatalf("ItemByIssue(42): %v", err)
+	}
+	sameItem(t, fullItem("REQ-full"), byIssue)
+	for _, n := range []int{0, 7} {
+		if _, err := s.ItemByIssue(ctx, n); !errors.Is(err, requests.ErrNotFound) {
+			t.Errorf("ItemByIssue(%d): want ErrNotFound, got %v", n, err)
+		}
+	}
+
 	// Returned values are copies.
 	got, _ = s.Item(ctx, "REQ-full")
 	got.Summary = "changed"

@@ -138,6 +138,19 @@ func (d *memData) Item(_ context.Context, id string) (*Item, error) {
 	return cloneItem(i), nil
 }
 
+func (d *memData) ItemByIssue(_ context.Context, number int) (*Item, error) {
+	var found *Item
+	for _, i := range d.items {
+		if number > 0 && i.IssueNumber == number && (found == nil || i.CreatedAt.Before(found.CreatedAt)) {
+			found = i
+		}
+	}
+	if found == nil {
+		return nil, ErrNotFound
+	}
+	return cloneItem(found), nil
+}
+
 func (d *memData) decidedAt(itemID string, st Stage) bool {
 	for _, h := range d.history {
 		if h.ItemID == itemID && h.Stage == st {
@@ -421,6 +434,12 @@ func (s *MemoryStore) Item(ctx context.Context, id string) (*Item, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.d.Item(ctx, id)
+}
+
+func (s *MemoryStore) ItemByIssue(ctx context.Context, number int) (*Item, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.d.ItemByIssue(ctx, number)
 }
 
 func (s *MemoryStore) Items(ctx context.Context, f ItemFilter) ([]*Item, error) {

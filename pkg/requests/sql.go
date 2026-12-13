@@ -294,6 +294,14 @@ func (r reader) Item(ctx context.Context, id string) (*Item, error) {
 	return i, err
 }
 
+func (r reader) ItemByIssue(ctx context.Context, number int) (*Item, error) {
+	i, err := scanItem(r.x.QueryRowContext(ctx, r.s.q("SELECT "+itemCols+" FROM "+r.s.items+" WHERE issue_number = ? AND issue_number > 0 ORDER BY created_at, id LIMIT 1"), number))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return i, err
+}
+
 func (r reader) Items(ctx context.Context, f ItemFilter) ([]*Item, error) {
 	var where []string
 	var args []any
@@ -846,6 +854,9 @@ func (s *SQLStore) RetryJob(ctx context.Context, id string, now time.Time) error
 func (s *SQLStore) rd() reader { return reader{s, s.db} }
 
 func (s *SQLStore) Item(ctx context.Context, id string) (*Item, error) { return s.rd().Item(ctx, id) }
+func (s *SQLStore) ItemByIssue(ctx context.Context, number int) (*Item, error) {
+	return s.rd().ItemByIssue(ctx, number)
+}
 func (s *SQLStore) Items(ctx context.Context, f ItemFilter) ([]*Item, error) {
 	return s.rd().Items(ctx, f)
 }

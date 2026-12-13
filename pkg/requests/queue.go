@@ -74,6 +74,7 @@ func New(cfg Config) (*Queue, error) {
 		maxTries:    len(defaultRetryDelays) + 1,
 	}
 	q.handlers = map[string]func(context.Context, *Job) error{JobNotify: q.handleNotify, JobDedupe: q.handleDedupe}
+	q.registerIssueHandlers()
 	return q, nil
 }
 

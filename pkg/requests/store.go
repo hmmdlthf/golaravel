@@ -19,6 +19,7 @@ type ItemFilter struct {
 // returns are copies: changing one never changes the store.
 type Reader interface {
 	Item(ctx context.Context, id string) (*Item, error)                   // ErrNotFound
+	ItemByIssue(ctx context.Context, number int) (*Item, error)           // ErrNotFound
 	Items(ctx context.Context, f ItemFilter) ([]*Item, error)             // bugs: urgent, high, normal, low; then oldest first
 	Sources(ctx context.Context, itemID string) ([]*Source, error)        // oldest first
 	SourceByIntake(ctx context.Context, intakeID string) (*Source, error) // ErrNotFound
