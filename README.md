@@ -123,6 +123,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - 💸 **[Payouts (Stripe Connect, PayPal Payouts, Manual Transfers)](./docs/payouts.md)**
 - 📒 **[Double-Entry Ledger](./docs/ledger.md)**
 - 🧾 **[Invoices & Credit Notes](./docs/invoices.md)**
+- 💱 **[Money: Currencies & Daily Exchange Rates](./docs/money.md)**
 - ⚡ **[Tagged Cache Engine & Atomic Locks](./docs/tagged-cache-and-locks.md)**
 - ☁️ **[Cloud Filesystem (S3, MinIO, Local Disk) & Presigned URLs](./docs/cloud-storage-and-s3.md)**
 - 🔳 **[QR Codes (SVG, PNG, data: URIs)](./docs/qr-codes.md)**

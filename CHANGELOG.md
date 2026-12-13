@@ -11,6 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.41.0] - 2026-12-13
+
+### Added
+
+- **`pkg/money`**: currencies, conversion and daily exchange rates. See [Money](docs/money.md).
+  - `Lookup` over the active ISO 4217 currencies (code, symbol, decimals: JPY 0, KWD 3).
+  - `Rates` (units per US dollar and when they were published), `Convert` through the US dollar cross
+    rate (false when a rate is missing or not positive) and `Fresh`.
+  - `Round` with `none`, `whole` and `99` (up to the next .99; whole units for currencies without
+    cents) and `Format` (`USD 1,234.50`, `JPY 1,234`, `KWD 1.235`).
+  - `NewOpenERAPI`, a provider for ExchangeRate-API's keyless daily feed; bad answers (HTTP errors,
+    `"result":"error"`, another base, fewer than 10 usable rates) are refused and non-positive rates
+    dropped. Its terms require the credit "Rates by ExchangeRate-API".
+  - `SQLStore` (one table; `Migrate` for apps without their own migrations) and `Syncer`, which keeps
+    the snapshot in memory, keeps the old rates when a sync fails and refreshes on a ticker (`Start`).
+
+---
+
 ## [v1.40.0] - 2026-12-13
 
 ### Added

@@ -231,3 +231,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Bugs and feature requests from the chat into a queue with an approval ladder and duplicate merging
    - GitHub issues (or the requests page) for the developer, chat notices in six languages, optional pricing
    - Worker and outbox, boundaries, `requests.Mount` routes and the requests page
+
+37. **[Money (pkg/money)](./money.md)**
+   - ISO 4217 currencies, conversion through US dollar rates, rounding modes and formatting
+   - Daily rates from ExchangeRate-API's free feed, kept in a SQL table and served from memory
