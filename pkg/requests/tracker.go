@@ -345,12 +345,6 @@ func (q *Queue) enqueueNote(ctx context.Context, tx Tx, i *Item, is *Issue, note
 	})
 }
 
-// startQuoteWalk starts the price walk of an item that entered the quoted
-// state or got another quote. The walk itself comes with the pricing task.
-func (q *Queue) startQuoteWalk(ctx context.Context, tx Tx, item *Item) error {
-	return nil
-}
-
 // Sync reads every issue that could have changed without telling us (an
 // event that was missed) and applies it. It returns how many items changed
 // state. A failing issue is reported as an ErrorEvent and does not stop the
