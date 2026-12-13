@@ -162,10 +162,10 @@ func TestBugsAreNeverPriced(t *testing.T) {
 	if err := f.q.SetQuote(ctx, dev, bug.ID, 0, true); !errors.Is(err, ErrInvalid) {
 		t.Errorf("free SetQuote on a bug: %v", err)
 	}
-	if err := f.q.DecidePrice(ctx, superApprover(), bug.ID, "pay", 0); !errors.Is(err, ErrInvalid) {
+	if err := f.q.DecidePrice(ctx, superApprover(), bug.ID, "pay", 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("DecidePrice on a bug: %v", err)
 	}
-	if _, err := f.q.PriceFor(ctx, superApprover(), bug.ID); !errors.Is(err, ErrInvalid) {
+	if _, err := f.q.PriceFor(ctx, superApprover(), bug.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("PriceFor on a bug: %v", err)
 	}
 	if err := f.q.DecidePrice(ctx, &Approver{ID: "x", Stage: "stranger"}, bug.ID, "pay", 0); !errors.Is(err, ErrNotFound) {

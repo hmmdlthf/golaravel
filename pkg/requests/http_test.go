@@ -294,6 +294,29 @@ func TestSame404ForUnknownAndForbidden(t *testing.T) {
 	}
 }
 
+func TestSame404ForUnknownAndForbiddenPrice(t *testing.T) {
+	f := pricingFixture(t, nil) // ladder: owner of t1, then super admin
+	a := newHTTPApp(t, f, Options{})
+	f.ingestKind(t, "bug", support.IntakeBug)
+	bug := f.itemOf(t, "bug")
+	feat := f.ingest(t, "feat", "t1", support.IntakeFeature) // pending at the owner
+	unknown := "REQ-00000000000000000000000000000000"
+	for _, it := range []*Item{bug, feat} {
+		for _, who := range []map[string]string{hSuper(), hOwner(), hDev()} {
+			for _, m := range []string{"GET", "POST"} {
+				wr := a.do(m, itemPath(it.ID, "/price"), who, map[string]any{"choice": "pay"})
+				wn := a.do(m, itemPath(unknown, "/price"), who, map[string]any{"choice": "pay"})
+				if who["X-Approver"] == "own" && it == feat {
+					continue // the owner may open the feature; it is not quoted
+				}
+				if wr.Code != 404 || wn.Code != 404 || wr.Body.String() != wn.Body.String() {
+					t.Errorf("%s %s %s: %d %q vs %d %q", m, it.Kind, who["X-Approver"], wr.Code, wr.Body.String(), wn.Code, wn.Body.String())
+				}
+			}
+		}
+	}
+}
+
 func TestMerge(t *testing.T) {
 	f := newFixture(t, ladderOf(ownerT1), nil)
 	a := newHTTPApp(t, f, Options{})
@@ -480,6 +503,55 @@ func TestItemJSONHasNoRequesterIdentity(t *testing.T) {
 				t.Errorf("response contains %q: %s", bad, b)
 			}
 		}
+	}
+}
+
+func TestItemJSONHasNoRequesterIdentityAfterAnswerAndMerge(t *testing.T) {
+	f := pricingFixture(t, nil)
+	a := newHTTPApp(t, f, Options{})
+	it := f.atDeveloper(t, "a")
+	wantResp(t, a.do("POST", itemPath(it.ID, "/quote"), hDev(), map[string]any{"amount": 500}), 200, "")
+	wantResp(t, a.do("POST", itemPath(it.ID, "/price"), hSuper(), map[string]any{"choice": "pass", "amount": 500}), 200, "")
+	wantResp(t, a.do("POST", itemPath(it.ID, "/price"), hOwner(), map[string]any{"choice": "pass", "amount": 500}), 200, "")
+	wantResp(t, a.do("POST", "/requests/mine/"+it.ID+"/accept", asUser("user-T-a", "t1"), nil), 200, "")
+	x, y := f.atDeveloper(t, "x"), f.atDeveloper(t, "y")
+	wantResp(t, a.do("POST", itemPath(x.ID, "/merge"), hDev(), map[string]any{"into": y.ID}), 200, "")
+	var bodies []string
+	for _, who := range []map[string]string{hOwner(), hSuper(), hDev()} {
+		for _, id := range []string{it.ID, x.ID, y.ID} {
+			bodies = append(bodies, a.do("GET", itemPath(id, ""), who, nil).Body.String())
+		}
+		bodies = append(bodies, a.do("GET", "/requests/items", who, nil).Body.String(),
+			a.do("GET", "/requests/items?view=decided", who, nil).Body.String())
+	}
+	if !strings.Contains(strings.Join(bodies, ""), "merged") {
+		t.Fatal("the merged item was never shown")
+	}
+	for _, b := range bodies {
+		for _, bad := range []string{"user-T-a", "T-a", "T-b", "user_key", "ticket_id", "tenant", "t1", "t2"} {
+			if strings.Contains(b, bad) {
+				t.Errorf("response contains %q: %s", bad, b)
+			}
+		}
+	}
+}
+
+func TestRejectDispatchForDeveloperWhoIsAlsoAStage(t *testing.T) {
+	f := newFixture(t, ladderOf(ownerT1, superAdmin), nil)
+	a := newHTTPApp(t, f, Options{})
+	both := map[string]string{"X-Approver": "both", "X-Stage": "owner", "X-Tenant": "t1", "X-Dev": "1"}
+	it := f.ingest(t, "a", "t1", support.IntakeFeature)
+	// On the ladder at their stage: the stage's reject, by stage "owner".
+	wantResp(t, a.do("POST", itemPath(it.ID, "/reject"), both, map[string]string{"reason": "no"}), 200, "")
+	if got, _ := f.store.Item(context.Background(), it.ID); got.State != StateRejected || got.RejectedBy != "owner" {
+		t.Fatalf("item = %+v", got)
+	}
+	// Decided at their stage and still on the ladder: conflict, never the developer's path.
+	it2 := f.ingest(t, "b", "t1", support.IntakeFeature)
+	wantResp(t, a.do("POST", itemPath(it2.ID, "/approve"), both, nil), 200, "")
+	wantResp(t, a.do("POST", itemPath(it2.ID, "/reject"), both, map[string]string{"reason": "no"}), 409, "conflict")
+	if got, _ := f.store.Item(context.Background(), it2.ID); got.State != StatePending {
+		t.Fatalf("state = %s", got.State)
 	}
 }
 
@@ -670,7 +742,7 @@ func TestWebhookAbsentWithoutWebhookTracker(t *testing.T) {
 	}
 }
 
-func TestWebhookSyncFailureIs500WithoutDetails(t *testing.T) {
+func TestWebhookSyncFailureIs202AndReported(t *testing.T) {
 	wt := &webhookTracker{FakeTracker: NewFakeTracker()}
 	f := newFixture(t, ladderOf(), wt)
 	a := newHTTPApp(t, f, Options{})
@@ -679,7 +751,7 @@ func TestWebhookSyncFailureIs500WithoutDetails(t *testing.T) {
 	errs := f.errors()
 	wt.FailNext("get", 1)
 	w := a.do("POST", "/requests/github/webhook", map[string]string{"X-Sig": "ok"}, "1")
-	wantResp(t, w, 500, "server_error")
+	wantResp(t, w, 202, "")
 	if len(*errs) != 1 || (*errs)[0].Op != "http" {
 		t.Fatalf("events = %+v", *errs)
 	}
@@ -734,7 +806,8 @@ func TestUnauthenticated401(t *testing.T) {
 
 	// A hook that fails, or answers nothing, is the same 401.
 	for name, hook := range map[string]func(*gcontext.Context) (*Approver, error){
-		"nil": func(*gcontext.Context) (*Approver, error) { return nil, nil },
+		"nil":      func(*gcontext.Context) (*Approver, error) { return nil, nil },
+		"empty id": func(*gcontext.Context) (*Approver, error) { return &Approver{Developer: true}, nil },
 		"error": func(*gcontext.Context) (*Approver, error) {
 			return &Approver{ID: "x", Developer: true}, errors.New("boom")
 		},

@@ -128,7 +128,7 @@ func assetHandler(contentType string, body []byte) gcontext.HandlerFunc {
 
 func (h *handlers) requireApprover(c *gcontext.Context) error {
 	a, err := h.opts.Approver(c)
-	if err != nil || a == nil {
+	if err != nil || a == nil || a.ID == "" {
 		return unauthenticated(c)
 	}
 	c.Set(approverKey, a)
@@ -467,8 +467,12 @@ func (h *handlers) reject(c *gcontext.Context) error {
 		return failure(c, http.StatusUnprocessableEntity, "reason_required")
 	}
 	ctx := c.Context()
+	v, openErr := h.q.Open(ctx, a, id)
+	if openErr != nil && !errors.Is(openErr, ErrNotFound) {
+		return h.fail(c, id, openErr)
+	}
 	var err error
-	if v, openErr := h.q.Open(ctx, a, id); openErr == nil && !v.CanAct && a.Developer {
+	if openErr == nil && a.Developer && !v.CanAct && developerMayOpen(v.Item, v.History) {
 		err = h.q.DeveloperReject(ctx, a, id, body.Reason)
 	} else {
 		err = h.q.Reject(ctx, a, id, body.Reason)
@@ -681,8 +685,9 @@ func (h *handlers) webhook(c *gcontext.Context) error {
 		return c.JSON(http.StatusAccepted, map[string]bool{"ok": true})
 	}
 	if relevant {
+		// A failed sync is not the tracker's to retry; the scheduled sync is the fallback.
 		if err := h.q.SyncIssue(c.Context(), issue); err != nil {
-			return h.serverError(c, "", err)
+			h.q.emit(&ErrorEvent{Op: "http", Err: err})
 		}
 	}
 	return c.JSON(http.StatusAccepted, map[string]bool{"ok": true})

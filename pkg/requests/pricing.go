@@ -448,7 +448,7 @@ func (q *Queue) walkData(ctx context.Context, r Reader, id string) ([]*Source, [
 }
 
 // waitingFor finds the one stage the approver decides at. It answers
-// ErrNotFound for an item the approver has no part in or where no requester
+// ErrNotFound for an item the approver has no part in, a bug the approver may not open (as Open does) or where no requester
 // waits at the approver's stage, ErrConflict when that stage has already
 // decided, and ErrInvalid for a bug or an approver with no tenant who stands
 // at several tenants' stages.
@@ -469,6 +469,15 @@ func (q *Queue) waitingFor(ctx context.Context, r Reader, a *Approver, id string
 		return nil, nil, none, 0, ErrNotFound
 	}
 	if item.Kind != support.IntakeFeature {
+		// Only someone who may open the item learns its kind; anyone else
+		// gets the answer an unknown ID gets.
+		hist, err := r.History(ctx, id)
+		if err != nil {
+			return nil, nil, none, 0, err
+		}
+		if !a.mayOpen(item, hist) {
+			return nil, nil, none, 0, ErrNotFound
+		}
 		return nil, nil, none, 0, fmt.Errorf("%w: only features are priced", ErrInvalid)
 	}
 	waiting := waitingStages(a, item, sources, decs)
