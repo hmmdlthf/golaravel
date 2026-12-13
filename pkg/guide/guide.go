@@ -4,8 +4,13 @@
 package guide
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"strings"
+	"time"
 
+	"github.com/golaravel/golaravel/pkg/ai"
 	"github.com/golaravel/golaravel/pkg/support"
 )
 
@@ -136,3 +141,64 @@ type Plan struct {
 
 // ErrBadPage is wrapped by CheckPage for a page report that is refused.
 var ErrBadPage = errors.New("guide: bad page")
+
+var (
+	// ErrBadMode is returned for a mode that is unknown, or "do" where the
+	// switch allows guiding only.
+	ErrBadMode = errors.New("guide: bad mode")
+	// ErrBadState is returned by End for a state a caller may not end a walk
+	// with.
+	ErrBadState = errors.New("guide: bad end state")
+	// ErrDisabled is returned by StartWalk where the switch is Off.
+	ErrDisabled = errors.New("guide: disabled")
+)
+
+// Config configures a Guide.
+type Config struct {
+	Store    Store                                              // default NewMemoryStore()
+	Support  *support.Service                                   // required
+	Screens  []Screen                                           // the pages a walk may lead through
+	CanOpen  func(ctx context.Context, v Viewer, s Screen) bool // nil = panel rule
+	Switch   func(ctx context.Context, v Viewer) Switch         // nil = All
+	Provider func() ai.Provider                                 // required for planning
+	Budget   ai.Budget                                          // nil = no limit
+	Now      func() time.Time                                   // default time.Now
+	OnEvent  func(event any)
+}
+
+// Guide leads users through the pages of the application. It implements
+// support.Guide.
+type Guide struct {
+	cfg Config
+}
+
+var _ support.Guide = (*Guide)(nil)
+
+// New checks cfg and returns a Guide. It fails without a Support service,
+// and for a screen with an empty or repeated key, or a path that does not
+// start with "/" or holds "?" or "#".
+func New(cfg Config) (*Guide, error) {
+	if cfg.Support == nil {
+		return nil, errors.New("guide: Config.Support is required")
+	}
+	seen := map[string]bool{}
+	for _, s := range cfg.Screens {
+		switch {
+		case s.Key == "":
+			return nil, errors.New("guide: screen with an empty key")
+		case seen[s.Key]:
+			return nil, fmt.Errorf("guide: duplicate screen key %q", s.Key)
+		case !strings.HasPrefix(s.Path, "/") || strings.ContainsAny(s.Path, "?#"):
+			return nil, fmt.Errorf("guide: screen %q: path %q must start with / and hold no ? or #", s.Key, s.Path)
+		}
+		seen[s.Key] = true
+	}
+	if cfg.Store == nil {
+		cfg.Store = NewMemoryStore()
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	cfg.Screens = append([]Screen(nil), cfg.Screens...)
+	return &Guide{cfg: cfg}, nil
+}
