@@ -2,6 +2,8 @@ package requests
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -105,13 +107,17 @@ type sourceWalk struct {
 	above   int64  // the price that reaches waitAt
 }
 
-// walkLadder walks a ladder from its top down, starting at the quote.
+// walkLadder walks a ladder from its top down, starting at the quote. A
+// decision covers a requester only when the price that reaches the stage is
+// no higher than the price the stage saw when it decided.
 func walkLadder(ladder []Stage, quote int64, decs map[Stage]*Decision) sourceWalk {
 	price := quote
 	for i := len(ladder) - 1; i >= 0; i-- {
 		st := ladder[i]
 		d := decs[st]
-		if d == nil {
+		if d == nil || price > d.Above {
+			// No decision, or one made without seeing this price: the stage
+			// decides again.
 			return sourceWalk{waitAt: &st, above: price}
 		}
 		switch d.Choice {
@@ -185,8 +191,8 @@ func (q *Queue) noticeFor(ctx context.Context, tx Tx, it *Item, s *Source, now t
 	return tx.Enqueue(ctx, &Job{ID: newID("JOB-"), ItemID: it.ID, Kind: JobNotify, Payload: string(payload), RunAt: now})
 }
 
-// resetWalk forgets a walk: the decisions, and every payer and offer of the
-// requesters that are still in. A requester dropped earlier stays dropped.
+// resetWalk forgets a walk: the decisions, and every payer, offer and drop of
+// the requesters, so a new walk offers the price to all of them again.
 func (q *Queue) resetWalk(ctx context.Context, tx Tx, item *Item) error {
 	if err := tx.ClearDecisions(ctx, item.ID); err != nil {
 		return err
@@ -196,10 +202,10 @@ func (q *Queue) resetWalk(ctx context.Context, tx Tx, item *Item) error {
 		return err
 	}
 	for _, s := range sources {
-		if s.Dropped || (s.Payer == "" && s.Offer == nil) {
+		if !s.Dropped && s.Payer == "" && s.Offer == nil {
 			continue
 		}
-		s.Payer, s.Offer = "", nil
+		s.Dropped, s.Payer, s.Offer = false, "", nil
 		if err := tx.UpdateSource(ctx, s); err != nil {
 			return err
 		}
@@ -208,8 +214,8 @@ func (q *Queue) resetWalk(ctx context.Context, tx Tx, item *Item) error {
 }
 
 // startQuoteWalk starts the price walk of an item that entered the quoted
-// state or got another quote: the old walk is forgotten and the quote goes
-// down the ladders.
+// state or got another quote: the old walk is forgotten, every requester is
+// in again, and the quote goes down the ladders.
 func (q *Queue) startQuoteWalk(ctx context.Context, tx Tx, item *Item) error {
 	if err := q.resetWalk(ctx, tx, item); err != nil {
 		return err
@@ -271,22 +277,27 @@ func (q *Queue) advanceWalk(ctx context.Context, tx Tx, item *Item, now time.Tim
 	}
 	switch {
 	case live == 0:
-		item.Quote = nil
+		// The item keeps the declined amount, so the issue that still shows
+		// the same /quote does not bring it back.
 		if err := q.applyMove(ctx, tx, item, StateRejected, pricingBy, allDeclined, now); err != nil {
 			return err
 		}
-		return q.enqueueIssueJob(ctx, tx, item, JobIssueComment, map[string]string{"text": allDeclined}, now)
+		amount := *item.Quote
+		if err := q.enqueueIssueJob(ctx, tx, item, JobIssueComment, map[string]string{"text": allDeclined}, declinedJobID(item.ID, "comment", amount), now); err != nil {
+			return err
+		}
+		return q.enqueueIssueJob(ctx, tx, item, JobIssueClose, map[string]string{"reason": "not_planned"}, declinedJobID(item.ID, "close", amount), now)
 	case paid == live:
 		if err := q.applyMove(ctx, tx, item, StateAgreed, pricingBy, "", now); err != nil {
 			return err
 		}
-		return q.enqueueIssueJob(ctx, tx, item, JobIssueLabel, map[string]string{"label": "agreed"}, now)
+		return q.enqueueIssueJob(ctx, tx, item, JobIssueLabel, map[string]string{"label": "agreed"}, newID("JOB-"), now)
 	}
 	return nil
 }
 
 // enqueueIssueJob adds a tracker job; without a tracker there is nothing to do.
-func (q *Queue) enqueueIssueJob(ctx context.Context, tx Tx, item *Item, kind string, payload map[string]string, now time.Time) error {
+func (q *Queue) enqueueIssueJob(ctx context.Context, tx Tx, item *Item, kind string, payload map[string]string, jobID string, now time.Time) error {
 	if q.cfg.Tracker == nil {
 		return nil
 	}
@@ -294,7 +305,20 @@ func (q *Queue) enqueueIssueJob(ctx context.Context, tx Tx, item *Item, kind str
 	if err != nil {
 		return err
 	}
-	return tx.Enqueue(ctx, &Job{ID: newID("JOB-"), ItemID: item.ID, Kind: kind, Payload: string(b), RunAt: now})
+	return tx.Enqueue(ctx, &Job{ID: jobID, ItemID: item.ID, Kind: kind, Payload: string(b), RunAt: now})
+}
+
+// declinedJobID is the same for the same item, purpose and declined amount,
+// so the tracker hears of an all-decline once however often it is repeated.
+func declinedJobID(itemID, purpose string, amount int64) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|declined-%s|%d", itemID, purpose, amount)))
+	return "JOB-" + hex.EncodeToString(sum[:])[:32]
+}
+
+// declinedQuote reports whether the item was rejected because every
+// requester declined its price; it then still holds that price.
+func declinedQuote(i *Item) bool {
+	return i.State == StateRejected && i.RejectedBy == StageDeveloper && i.RejectReason == allDeclined && i.Quote != nil
 }
 
 // ---- developer: the quote ----
@@ -314,8 +338,13 @@ func (q *Queue) SetQuote(ctx context.Context, a *Approver, id string, amount int
 	if !q.cfg.Pricing.Enabled {
 		return ErrPricingOff
 	}
-	if !free && (amount <= 0 || amount > maxMinorUnits) {
-		return fmt.Errorf("%w: the amount must be above zero", ErrInvalid)
+	if !free {
+		if amount <= 0 {
+			return fmt.Errorf("%w: the amount must be above zero", ErrInvalid)
+		}
+		if amount > maxMinorUnits {
+			return fmt.Errorf("%w: the amount is above the largest quote", ErrInvalid)
+		}
 	}
 	var changed *Item
 	var from State
@@ -343,6 +372,9 @@ func (q *Queue) SetQuote(ctx context.Context, a *Approver, id string, amount int
 		if !CanMove(item.Kind, from, to, true) {
 			return ErrInvalidMove
 		}
+		if !free && from == StateQuoted && item.Quote != nil && *item.Quote == amount {
+			return nil // the same quote again changes nothing
+		}
 		now := q.cfg.Now()
 		if free {
 			item.Quote = nil
@@ -367,7 +399,9 @@ func (q *Queue) SetQuote(ctx context.Context, a *Approver, id string, amount int
 	if err != nil {
 		return err
 	}
-	q.emit(&ItemChangedEvent{Item: changed, From: from, To: changed.State})
+	if changed != nil {
+		q.emit(&ItemChangedEvent{Item: changed, From: from, To: changed.State})
+	}
 	return nil
 }
 
@@ -477,8 +511,11 @@ func (q *Queue) DecidePrice(ctx context.Context, a *Approver, id, choice string,
 	}
 	switch choice {
 	case choicePass:
-		if price <= 0 || price > maxMinorUnits {
+		if price <= 0 {
 			return fmt.Errorf("%w: the price must be above zero", ErrInvalid)
+		}
+		if price > maxMinorUnits {
+			return fmt.Errorf("%w: the price is above the largest quote", ErrInvalid)
 		}
 	case choicePay, choiceDecline:
 		price = 0
@@ -498,7 +535,7 @@ func (q *Queue) DecidePrice(ctx context.Context, a *Approver, id, choice string,
 		}
 		now := q.cfg.Now()
 		from = item.State
-		if err := tx.PutDecision(ctx, &Decision{ItemID: id, Stage: stage, Choice: choice, Price: price, By: a.ID, At: now}); err != nil {
+		if err := tx.PutDecision(ctx, &Decision{ItemID: id, Stage: stage, Choice: choice, Price: price, Above: above, By: a.ID, At: now}); err != nil {
 			return err
 		}
 		reason := choice

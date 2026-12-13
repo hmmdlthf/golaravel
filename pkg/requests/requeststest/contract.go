@@ -406,7 +406,7 @@ func recordsRoundTrip(t *testing.T, s requests.Store) {
 		for _, d := range []*requests.Decision{
 			{ItemID: "REQ-a", Stage: lead, Choice: "pass", By: "bob", At: t0},
 			{ItemID: "REQ-a", Stage: owner, Choice: "decline", By: "amy", At: t0},
-			{ItemID: "REQ-a", Stage: lead, Choice: "pay", Price: 700, By: "bob2", At: t0.Add(time.Minute)},
+			{ItemID: "REQ-a", Stage: lead, Choice: "pay", Price: 700, Above: 650, By: "bob2", At: t0.Add(time.Minute)},
 		} {
 			if err := tx.PutDecision(ctx, d); err != nil {
 				return err
@@ -419,7 +419,7 @@ func recordsRoundTrip(t *testing.T, s requests.Store) {
 		t.Fatalf("Decisions: %v, %v", decs, err)
 	}
 	sort.Slice(decs, func(a, b int) bool { return decs[a].Stage.Name < decs[b].Stage.Name })
-	if d := decs[0]; d.Stage != lead || d.Choice != "pay" || d.Price != 700 || d.By != "bob2" {
+	if d := decs[0]; d.Stage != lead || d.Choice != "pay" || d.Price != 700 || d.Above != 650 || d.By != "bob2" {
 		t.Errorf("replaced decision: %+v", *d)
 	} else {
 		sameTime(t, "Decision.At", t0.Add(time.Minute), d.At)

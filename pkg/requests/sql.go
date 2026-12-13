@@ -98,8 +98,8 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 			s.history, k, k, k, k, k, k, k, text),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			item_id %s NOT NULL, stage_name %s NOT NULL, stage_tenant %s NOT NULL, seq BIGINT NOT NULL,
-			choice %s NOT NULL DEFAULT '', price BIGINT NOT NULL DEFAULT 0, actor %s NOT NULL DEFAULT '',
-			created_at BIGINT NOT NULL, PRIMARY KEY (item_id, stage_name, stage_tenant))`,
+			choice %s NOT NULL DEFAULT '', price BIGINT NOT NULL DEFAULT 0, above BIGINT NOT NULL DEFAULT 0,
+			actor %s NOT NULL DEFAULT '', created_at BIGINT NOT NULL, PRIMARY KEY (item_id, stage_name, stage_tenant))`,
 			s.decisions, k, k, k, k, k),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			intake_id %s PRIMARY KEY, seq BIGINT NOT NULL, ticket_id %s NOT NULL DEFAULT '',
@@ -429,7 +429,7 @@ func (r reader) History(ctx context.Context, itemID string) ([]*History, error) 
 }
 
 func (r reader) Decisions(ctx context.Context, itemID string) ([]*Decision, error) {
-	rows, err := r.x.QueryContext(ctx, r.s.q(`SELECT item_id, stage_name, stage_tenant, choice, price, actor, created_at
+	rows, err := r.x.QueryContext(ctx, r.s.q(`SELECT item_id, stage_name, stage_tenant, choice, price, above, actor, created_at
 		FROM `+r.s.decisions+` WHERE item_id = ? ORDER BY seq`), itemID)
 	if err != nil {
 		return nil, err
@@ -439,7 +439,7 @@ func (r reader) Decisions(ctx context.Context, itemID string) ([]*Decision, erro
 	for rows.Next() {
 		var d Decision
 		var at int64
-		if err := rows.Scan(&d.ItemID, &d.Stage.Name, &d.Stage.TenantID, &d.Choice, &d.Price, &d.By, &at); err != nil {
+		if err := rows.Scan(&d.ItemID, &d.Stage.Name, &d.Stage.TenantID, &d.Choice, &d.Price, &d.Above, &d.By, &at); err != nil {
 			return nil, err
 		}
 		d.At = fromMicro(at)
@@ -655,9 +655,9 @@ func (t *sqlTx) PutDecision(ctx context.Context, d *Decision) error {
 		return err
 	}
 	if found { // a second put replaces the choice and keeps the place in the order
-		_, err = t.x.ExecContext(ctx, t.s.q(`UPDATE `+t.s.decisions+` SET choice = ?, price = ?, actor = ?, created_at = ?
+		_, err = t.x.ExecContext(ctx, t.s.q(`UPDATE `+t.s.decisions+` SET choice = ?, price = ?, above = ?, actor = ?, created_at = ?
 			WHERE item_id = ? AND stage_name = ? AND stage_tenant = ?`),
-			d.Choice, d.Price, d.By, micro(d.At), d.ItemID, d.Stage.Name, d.Stage.TenantID)
+			d.Choice, d.Price, d.Above, d.By, micro(d.At), d.ItemID, d.Stage.Name, d.Stage.TenantID)
 		return err
 	}
 	seq, err := t.nextSeq(ctx)
@@ -665,8 +665,8 @@ func (t *sqlTx) PutDecision(ctx context.Context, d *Decision) error {
 		return err
 	}
 	_, err = t.x.ExecContext(ctx, t.s.q(`INSERT INTO `+t.s.decisions+` (item_id, stage_name, stage_tenant, seq, choice, price,
-		actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
-		d.ItemID, d.Stage.Name, d.Stage.TenantID, seq, d.Choice, d.Price, d.By, micro(d.At))
+		above, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+		d.ItemID, d.Stage.Name, d.Stage.TenantID, seq, d.Choice, d.Price, d.Above, d.By, micro(d.At))
 	return err
 }
 

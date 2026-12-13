@@ -94,8 +94,11 @@ type Decision struct {
 	Stage  Stage
 	Choice string // "pass" | "pay" | "decline"
 	Price  int64
-	By     string
-	At     time.Time
+	// Above is the price from above the stage was shown when it decided. A
+	// requester whose price reaches the stage higher than this is not covered.
+	Above int64
+	By    string
+	At    time.Time
 }
 
 // Refusal records an intake the boundaries turned away.

@@ -178,6 +178,9 @@ func Resolve(i *Item, is *Issue, pricing bool, acceptedLabel string) (to State, 
 		if is.CloseReason == "completed" {
 			return StateDone, i.Quote, ""
 		}
+		if declinedQuote(i) {
+			return keep() // closed because every requester declined
+		}
 		return StateRejected, i.Quote, ""
 	}
 	free := false
@@ -188,6 +191,9 @@ func Resolve(i *Item, is *Issue, pricing bool, acceptedLabel string) (to State, 
 			free = true
 		} else {
 			amount := q.Amount
+			if declinedQuote(i) && *i.Quote == amount {
+				return keep() // every requester declined this very price
+			}
 			if i.State == StateAgreed {
 				if i.Quote != nil && *i.Quote == amount {
 					return i.State, i.Quote, ""
@@ -273,7 +279,9 @@ func (q *Queue) syncIssue(ctx context.Context, number int) (bool, error) {
 				return err
 			}
 		}
-		priced := to == StateQuoted || to == StateAgreed
+		// A quoted or agreed item has a price; so has one rejected because
+		// every requester declined it.
+		priced := to == StateQuoted || to == StateAgreed || (to == StateRejected && declinedQuote(cur))
 		if to == cur.State && !quoteChanged(cur, to, quote) && (priced || cur.Quote == nil) {
 			return nil
 		}
@@ -292,6 +300,11 @@ func (q *Queue) syncIssue(ctx context.Context, number int) (bool, error) {
 		}
 		if err := q.applyMove(ctx, tx, cur, to, "github", reason, now); err != nil {
 			return err
+		}
+		if (to == StateAccepted || to == StateWithDeveloper) && (from == StateQuoted || from == StateAgreed || from == StateRejected) {
+			if err := q.resetWalk(ctx, tx, cur); err != nil {
+				return err
+			}
 		}
 		if to == StateQuoted {
 			if err := q.startQuoteWalk(ctx, tx, cur); err != nil {

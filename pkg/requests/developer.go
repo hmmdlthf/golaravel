@@ -99,6 +99,12 @@ func (q *Queue) developerMove(ctx context.Context, a *Approver, id string, to St
 		if to == StateWithDeveloper && from != StateDone && !(from == StateRejected && item.RejectedBy == StageDeveloper) {
 			return ErrInvalidMove // reopen is for finished or developer-rejected items
 		}
+		if from == StateRejected && declinedQuote(item) {
+			item.Quote = nil // the declined price goes; the walk with it
+			if err := q.resetWalk(ctx, tx, item); err != nil {
+				return err
+			}
+		}
 		if err := q.applyMove(ctx, tx, item, to, a.ID, reason, q.cfg.Now()); err != nil {
 			return err
 		}

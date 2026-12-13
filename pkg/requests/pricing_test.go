@@ -74,17 +74,23 @@ func (f *fixture) atDeveloper(t *testing.T, id string) *Item {
 // addRequester adds a second requester from tenant t2, behind the same item.
 func (f *fixture) addRequester(t *testing.T, it *Item, id string) {
 	t.Helper()
+	f.addRequesterOn(t, it, id, "t2", []Stage{{Name: "owner", TenantID: "t2"}, superAdmin})
+}
+
+// addRequesterOn adds a requester of a tenant with the given ladder.
+func (f *fixture) addRequesterOn(t *testing.T, it *Item, id, tenant string, ladder []Stage) {
+	t.Helper()
 	ctx := context.Background()
 	err := f.svc.Store().CreateTicket(ctx, &support.Ticket{
-		ID: "T-" + id, TenantID: "t2", UserKey: "user-T-" + id, Language: "en", CreatedAt: f.now, UpdatedAt: f.now,
+		ID: "T-" + id, TenantID: tenant, UserKey: "user-T-" + id, Language: "en", CreatedAt: f.now, UpdatedAt: f.now,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = f.store.Tx(ctx, func(tx Tx) error {
 		return tx.InsertSource(ctx, &Source{
-			ID: "SRC-" + id, ItemID: it.ID, IntakeID: id, TicketID: "T-" + id, TenantID: "t2", UserKey: "user-T-" + id,
-			Language: "en", Ladder: []Stage{{Name: "owner", TenantID: "t2"}, superAdmin}, CreatedAt: f.now,
+			ID: "SRC-" + id, ItemID: it.ID, IntakeID: id, TicketID: "T-" + id, TenantID: tenant, UserKey: "user-T-" + id,
+			Language: "en", Ladder: ladder, CreatedAt: f.now,
 		})
 	})
 	if err != nil {
@@ -507,17 +513,8 @@ func TestDifferentPricesReachASharedStage(t *testing.T) {
 	ctx := context.Background()
 	f := pricingFixture(t, nil)
 	it := f.atDeveloper(t, "a")
-	f.addRequester(t, it, "b")
-	// A second requester whose ladder is the super admin alone sees the quote
-	// itself, while the owner branches see what the owner above them passed.
-	s := f.source(t, it.ID, "SRC-b")
-	err := f.store.Tx(ctx, func(tx Tx) error {
-		s.Ladder = []Stage{{Name: "owner", TenantID: "t2"}, {Name: "manager", TenantID: "t2"}}
-		return tx.UpdateSource(ctx, s)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// b has a manager between its owner and the super admin; a does not.
+	f.addRequesterOn(t, it, "b", "t2", []Stage{{Name: "owner", TenantID: "t2"}, {Name: "manager", TenantID: "t2"}, superAdmin})
 	if err := f.q.SetQuote(ctx, dev, it.ID, 50000, false); err != nil {
 		t.Fatal(err)
 	}
@@ -525,11 +522,98 @@ func TestDifferentPricesReachASharedStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := &Approver{ID: "mgr", Stage: "manager", TenantID: "t2"}
-	if above, err := f.q.PriceFor(ctx, manager, it.ID); err != nil || above != 50000 {
+	if above, err := f.q.PriceFor(ctx, manager, it.ID); err != nil || above != 70000 {
 		t.Fatalf("manager above = %d, %v", above, err)
 	}
 	if above, err := f.q.PriceFor(ctx, ownerApprover(), it.ID); err != nil || above != 70000 {
 		t.Fatalf("owner t1 above = %d, %v", above, err)
+	}
+	if err := f.q.DecidePrice(ctx, manager, it.ID, "pass", 90000); err != nil {
+		t.Fatal(err)
+	}
+	// The later decision keeps its floor; the other branch is not disturbed.
+	if above, err := f.q.PriceFor(ctx, ownerT2Approver(), it.ID); err != nil || above != 90000 {
+		t.Fatalf("owner t2 above = %d, %v", above, err)
+	}
+	if above, err := f.q.PriceFor(ctx, ownerApprover(), it.ID); err != nil || above != 70000 {
+		t.Fatalf("owner t1 above after the manager = %d, %v", above, err)
+	}
+	if err := f.q.DecidePrice(ctx, ownerT2Approver(), it.ID, "pass", 80000); !errors.Is(err, ErrBelowFloor) {
+		t.Fatalf("below the manager's price: %v", err)
+	}
+}
+
+// sharedOwner has a with ladder [owner t1, super admin] and b with ladder
+// [owner t1, manager t1, super admin]: they share the owner stage but reach
+// it at different prices.
+func (f *fixture) sharedOwner(t *testing.T) *Item {
+	t.Helper()
+	ctx := context.Background()
+	it := f.atDeveloper(t, "a")
+	f.addRequesterOn(t, it, "b", "t1", []Stage{ownerT1, {Name: "manager", TenantID: "t1"}, superAdmin})
+	if err := f.q.SetQuote(ctx, dev, it.ID, 50000, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "pass", 60000); err != nil {
+		t.Fatal(err)
+	}
+	if above, err := f.q.PriceFor(ctx, ownerApprover(), it.ID); err != nil || above != 60000 {
+		t.Fatalf("owner floor = %d, %v", above, err)
+	}
+	return it
+}
+
+func TestSharedStageDecisionOnlyCoversTheSeenPrice(t *testing.T) {
+	ctx := context.Background()
+	manager := &Approver{ID: "mgr", Stage: "manager", TenantID: "t1"}
+	for _, choice := range []string{"pass", "pay", "decline"} {
+		t.Run(choice, func(t *testing.T) {
+			f := pricingFixture(t, nil)
+			it := f.sharedOwner(t)
+			if err := f.q.DecidePrice(ctx, ownerApprover(), it.ID, choice, 60000); err != nil {
+				t.Fatal(err)
+			}
+			a := f.source(t, it.ID, "")
+			switch choice {
+			case "pass":
+				if a.Offer == nil || *a.Offer != 60000 {
+					t.Fatalf("a = %+v", a)
+				}
+			case "pay":
+				if a.Payer != "owner" {
+					t.Fatalf("a = %+v", a)
+				}
+			case "decline":
+				if !a.Dropped {
+					t.Fatalf("a = %+v", a)
+				}
+			}
+			if err := f.q.DecidePrice(ctx, manager, it.ID, "pass", 90000); err != nil {
+				t.Fatal(err)
+			}
+			b := f.source(t, it.ID, "SRC-b")
+			if b.Offer != nil || b.Payer != "" || b.Dropped {
+				t.Fatalf("b was settled by a decision made at another price: %+v", b)
+			}
+			// The owner decides again, with the higher floor; a is not touched.
+			if above, err := f.q.PriceFor(ctx, ownerApprover(), it.ID); err != nil || above != 90000 {
+				t.Fatalf("owner floor = %d, %v", above, err)
+			}
+			if err := f.q.DecidePrice(ctx, ownerApprover(), it.ID, "pass", 60000); !errors.Is(err, ErrBelowFloor) {
+				t.Fatalf("pass below the new floor: %v", err)
+			}
+			if err := f.q.DecidePrice(ctx, ownerApprover(), it.ID, "pass", 95000); err != nil {
+				t.Fatal(err)
+			}
+			if b = f.source(t, it.ID, "SRC-b"); b.Offer == nil || *b.Offer != 95000 {
+				t.Fatalf("b = %+v", b)
+			}
+			a2 := f.source(t, it.ID, "")
+			if a2.Payer != a.Payer || a2.Dropped != a.Dropped || (a2.Offer == nil) != (a.Offer == nil) ||
+				(a.Offer != nil && *a.Offer != *a2.Offer) {
+				t.Fatalf("a changed: %+v -> %+v", a, a2)
+			}
+		})
 	}
 }
 
@@ -645,8 +729,8 @@ func TestNewQuoteRestartsTheWalk(t *testing.T) {
 	if s := f.source(t, it.ID, ""); s.Offer != nil || s.Payer != "" || s.Dropped {
 		t.Fatalf("a = %+v", s)
 	}
-	if s := f.source(t, it.ID, "SRC-b"); !s.Dropped {
-		t.Fatalf("a dropped requester came back: %+v", s)
+	if s := f.source(t, it.ID, "SRC-b"); s.Dropped || s.Offer != nil {
+		t.Fatalf("a new walk must offer the price to a requester who declined the old one: %+v", s)
 	}
 	if got := f.itemOf(t, "a"); got.State != StateQuoted || *got.Quote != 80000 {
 		t.Fatalf("item = %+v", got)
@@ -836,5 +920,227 @@ func TestTrackerQuoteStartsTheWalk(t *testing.T) {
 	}
 	if got := f.itemOf(t, "a"); *got.Quote != 70000 {
 		t.Fatalf("quote = %v", got.Quote)
+	}
+}
+
+func TestSameQuoteAgainChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	f := pricingFixture(t, nil)
+	it := f.atDeveloper(t, "a")
+	if err := f.q.SetQuote(ctx, dev, it.ID, 50000, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "pass", 60000); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	before := len(f.history(t, it.ID))
+	var events int
+	f.q.OnEvent(func(ev any) { events++ })
+	if err := f.q.SetQuote(ctx, dev, it.ID, 50000, false); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	if events != 0 || len(f.history(t, it.ID)) != before {
+		t.Fatalf("events = %d, history %d -> %d", events, before, len(f.history(t, it.ID)))
+	}
+	if decs, _ := f.store.Decisions(ctx, it.ID); len(decs) != 1 {
+		t.Fatalf("the walk was reset: %+v", decs)
+	}
+}
+
+func TestHugeAmountHasItsOwnMessage(t *testing.T) {
+	ctx := context.Background()
+	f := pricingFixture(t, nil)
+	it := f.atDeveloper(t, "a")
+	err := f.q.SetQuote(ctx, dev, it.ID, maxMinorUnits+1, false)
+	if !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "above zero") {
+		t.Fatalf("SetQuote: %v", err)
+	}
+	if err := f.q.SetQuote(ctx, dev, it.ID, 50000, false); err != nil {
+		t.Fatal(err)
+	}
+	err = f.q.DecidePrice(ctx, superApprover(), it.ID, "pass", maxMinorUnits+1)
+	if !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "above zero") {
+		t.Fatalf("DecidePrice: %v", err)
+	}
+}
+
+func TestLeavingAgreedForAcceptedClearsTheWalk(t *testing.T) {
+	ctx := context.Background()
+	tr := NewFakeTracker()
+	f := pricingFixture(t, tr)
+	it := f.atDeveloper(t, "a")
+	tr.Set(1, func(is *Issue) { is.Quote = &Quote{Amount: 50000, CommentID: 3} })
+	if err := f.q.SyncIssue(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "pay", 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.itemOf(t, "a"); got.State != StateAgreed {
+		t.Fatalf("state = %s", got.State)
+	}
+	tr.Set(1, func(is *Issue) { is.Quote = &Quote{Free: true, CommentID: 4} })
+	if err := f.q.SyncIssue(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	got := f.itemOf(t, "a")
+	if got.State != StateAccepted || got.Quote != nil {
+		t.Fatalf("item = %+v", got)
+	}
+	if s := f.source(t, it.ID, ""); s.Payer != "" || s.Offer != nil || s.Dropped {
+		t.Fatalf("a stale payer survived: %+v", s)
+	}
+	if decs, _ := f.store.Decisions(ctx, it.ID); len(decs) != 0 {
+		t.Fatalf("decisions = %+v", decs)
+	}
+}
+
+func TestAllDeclineIsNotUndoneBySync(t *testing.T) {
+	ctx := context.Background()
+	tr := NewFakeTracker()
+	f := pricingFixture(t, tr)
+	it := f.atDeveloper(t, "a")
+	f.addRequester(t, it, "b")
+	tr.Set(1, func(is *Issue) { is.Quote = &Quote{Amount: 50000, CommentID: 3} })
+	if err := f.q.SyncIssue(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "pass", 50000); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, ownerApprover(), it.ID, "decline", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, ownerT2Approver(), it.ID, "decline", 0); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	state := func() *Item { return f.itemOf(t, "a") }
+	if got := state(); got.State != StateRejected || got.Quote == nil || *got.Quote != 50000 {
+		t.Fatalf("item = %+v", got)
+	}
+	is, _ := tr.Get(ctx, 1)
+	if is.Open || is.CloseReason != "not_planned" {
+		t.Fatalf("issue = %+v", is)
+	}
+	histBefore := len(f.history(t, it.ID))
+	for range 3 {
+		if err := f.q.SyncIssue(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.q.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	if got := state(); got.State != StateRejected || got.RejectReason != "Every requester declined the price." || got.Quote == nil {
+		t.Fatalf("item = %+v", got)
+	}
+	if n := len(f.history(t, it.ID)); n != histBefore {
+		t.Fatalf("history grew %d -> %d", histBefore, n)
+	}
+	if c := tr.Comments(1); len(c) != 1 {
+		t.Fatalf("comments = %q", c)
+	}
+	if n := tr.Count("close"); n != 1 {
+		t.Fatalf("close calls = %d", n)
+	}
+
+	// The issue open again with the same /quote: no revival.
+	tr.Set(1, func(is *Issue) { is.Open, is.CloseReason = true, "" })
+	for range 2 {
+		if err := f.q.SyncIssue(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := state(); got.State != StateRejected {
+		t.Fatalf("revived by the same quote: %+v", got)
+	}
+	if n := len(f.history(t, it.ID)); n != histBefore {
+		t.Fatalf("history grew %d -> %d", histBefore, n)
+	}
+
+	// A different amount brings it back with a new walk, offered to everyone.
+	tr.Set(1, func(is *Issue) { is.Quote = &Quote{Amount: 40000, CommentID: 5} })
+	if err := f.q.SyncIssue(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	got := state()
+	if got.State != StateQuoted || got.Quote == nil || *got.Quote != 40000 || got.RejectedBy != "" || got.RejectReason != "" {
+		t.Fatalf("item = %+v", got)
+	}
+	for _, id := range []string{"", "SRC-b"} {
+		if s := f.source(t, it.ID, id); s.Dropped || s.Payer != "" || s.Offer != nil {
+			t.Fatalf("source %q = %+v", id, s)
+		}
+	}
+	if items, _ := f.q.AwaitingPrice(ctx, superApprover()); len(items) != 1 {
+		t.Fatalf("awaiting = %v", items)
+	}
+}
+
+func TestDeclinedItemFollowsALabelOrAFreeQuote(t *testing.T) {
+	for _, free := range []bool{false, true} {
+		ctx := context.Background()
+		tr := NewFakeTracker()
+		f := pricingFixture(t, tr)
+		it := f.atDeveloper(t, "a")
+		tr.Set(1, func(is *Issue) { is.Quote = &Quote{Amount: 50000, CommentID: 3} })
+		if err := f.q.SyncIssue(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "decline", 0); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.itemOf(t, "a"); got.State != StateRejected {
+			t.Fatalf("state = %s", got.State)
+		}
+		tr.Set(1, func(is *Issue) {
+			is.Open, is.CloseReason = true, ""
+			if free {
+				is.Quote = &Quote{Free: true, CommentID: 6}
+			} else {
+				is.Quote, is.Labels = nil, append(is.Labels, "accepted")
+			}
+		})
+		if err := f.q.SyncIssue(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+		got := f.itemOf(t, "a")
+		if got.State != StateAccepted || got.Quote != nil || got.RejectReason != "" {
+			t.Fatalf("free=%v item = %+v", free, got)
+		}
+		if s := f.source(t, it.ID, ""); s.Dropped {
+			t.Fatalf("source still dropped: %+v", s)
+		}
+	}
+}
+
+func TestReopenedDeclinedItemLosesItsQuote(t *testing.T) {
+	ctx := context.Background()
+	f := pricingFixture(t, nil)
+	it := f.atDeveloper(t, "a")
+	if err := f.q.SetQuote(ctx, dev, it.ID, 50000, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "decline", 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.itemOf(t, "a"); got.State != StateRejected || got.Quote == nil {
+		t.Fatalf("item = %+v", got)
+	}
+	if err := f.q.Reopen(ctx, dev, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.itemOf(t, "a"); got.State != StateWithDeveloper || got.Quote != nil {
+		t.Fatalf("item = %+v", got)
+	}
+	if s := f.source(t, it.ID, ""); s.Dropped {
+		t.Fatalf("source = %+v", s)
+	}
+	if err := f.q.SetQuote(ctx, dev, it.ID, 50000, false); err != nil {
+		t.Fatal(err)
 	}
 }
