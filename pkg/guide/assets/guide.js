@@ -60,8 +60,10 @@
   };
 
   // state is the running walk, kept in sessionStorage so it survives page
-  // loads in this tab: {id, rev, title, path, mode, steps, kinds, userOnly,
-  // index, done, page, expecting, there, mismatch}. See save(). In do mode
+  // loads in this tab: {id, rev, title, path, mode, local, steps, kinds,
+  // userOnly, index, done, page, expecting, there, mismatch}. See save().
+  // local "guide" means this tab runs the walk as guide whatever the
+  // server's mode, until the user presses "Do it for me" here. In do mode
   // the steps hold the values the user gave in the chat (the plan's step
   // values); nothing read from the page is ever stored.
   var state = null;
@@ -81,6 +83,7 @@
   var doing = null; // the do-it step the overlay is about to act on: {step, target, finish}
   var userTurn = false; // a do-it step was handed to the user
   var switching = false; // a "Do it for me" request is on its way
+  var touched = false; // the user touched the page while that request was on its way
   var planEls = {}; // key -> the element reported in the request of the current plan
   var filled = []; // keys the overlay filled on this page, for the "Press it" list
   var showSeq = 0;
@@ -754,6 +757,8 @@
     state = null;
     reports = [];
     planSeq++;
+    filled = []; // nothing of one walk is shown in the next
+    planEls = {};
   }
 
   function reset() {
@@ -836,7 +841,7 @@
     if (state && state.id === w.id) {
       if (state.rev === w.rev) return;
       state.rev = w.rev;
-      state.mode = modeOf(w.mode || state.mode);
+      state.mode = modeOf(w.mode || state.mode, state.local);
       save();
       if (w.state === "paused") return showNeed(w.need);
       minimize(); // the chat had the walk's need; the page has it again
@@ -848,11 +853,11 @@
   // arrive takes up the server's walk on a page load.
   function arrive(w) {
     var s = stored();
-    if (!s || s.id !== w.id) return begin(w);
+    if (!s || s.id !== w.id) return begin(w, true);
     state = s;
     state.title = w.title || state.title;
     state.path = w.path || state.path;
-    state.mode = modeOf(w.mode || state.mode);
+    state.mode = modeOf(w.mode || state.mode, state.local);
     minimize();
     if (w.state === "paused") {
       state.rev = w.rev;
@@ -877,11 +882,15 @@
     plan();
   }
 
-  function begin(w) {
+  // begin starts a walk in this tab. adopted: the tab takes up a walk it
+  // holds no state for (a new tab); a do walk then runs as guide here
+  // until the user asks for do-it in this tab.
+  function begin(w, adopted) {
     reset();
     leaving = false; // a walk starts on a live page; reset cleared any give-up timer
+    var local = adopted && w.mode === "do" ? "guide" : "";
     state = {
-      id: w.id, rev: w.rev, title: w.title || "", path: w.path || "", mode: modeOf(w.mode),
+      id: w.id, rev: w.rev, title: w.title || "", path: w.path || "", mode: modeOf(w.mode, local), local: local,
       steps: [], kinds: {}, userOnly: [], index: 0, done: [], page: location.pathname, expecting: false, there: false, mismatch: ""
     };
     save();
@@ -892,9 +901,10 @@
   }
 
   // modeOf is the mode the overlay runs a walk in: "do" only when the
-  // server says so and the switch allows it here too.
-  function modeOf(m) {
-    return m === "do" && sw === "all" ? "do" : "guide";
+  // server says so, the switch allows it here too, and this tab has no
+  // local guide override.
+  function modeOf(m, local) {
+    return m === "do" && sw === "all" && local !== "guide" ? "do" : "guide";
   }
 
   function linkTo(path) {
@@ -1192,7 +1202,7 @@
   function followable(a) {
     var u;
     try {
-      u = new URL(a.getAttribute("href"), location.href);
+      u = new URL(a.href); // resolved by the browser: honours <base href>
     } catch (e) {
       return false;
     }
@@ -1257,7 +1267,9 @@
         target.click();
         return;
       }
-      if (!write(step, target)) return handOver(step, target, finish);
+      var why = write(step, target);
+      if (why === "refused") report("step", step.control, step.do, "ai", "refused");
+      if (why) return handOver(step, target, finish);
       if (filled.indexOf(step.control) < 0) filled.push(step.control);
       finish("ai");
     }, DO_BEAT);
@@ -1282,51 +1294,76 @@
     return cut((r.labels && r.labels.length ? textOf(r.labels[0]) : "") || norm(r.getAttribute("aria-label")), MAX_LABEL);
   }
 
+  // VERB_KINDS: the kinds of live element each verb may be written to,
+  // whatever the plan says.
+  var VERB_KINDS = {
+    fill: ["text", "number", "date", "textarea"], choose: ["select", "radio"],
+    check: ["checkbox"], uncheck: ["checkbox"]
+  };
+
   // write does a fill, choose, check or uncheck on the marked control
   // itself (or, for a radio group, one radio inside it), with the plan's
-  // value only. false when it cannot: nothing was written then.
+  // value only. It answers "" when done; "user" when it cannot (nothing was
+  // written); "refused" when the browser did not take the value (it is put
+  // back as it was, without events).
   function write(step, target) {
     var kind = kindOf(target);
     var tag = target.tagName;
+    if ((VERB_KINDS[step.do] || []).indexOf(kind) < 0) return "user";
     if (step.do === "fill") {
-      if (!(tag === "INPUT" || tag === "TEXTAREA") || target.readOnly) return false;
+      if (!(tag === "INPUT" || tag === "TEXTAREA") || target.readOnly) return "user";
+      var max = target.maxLength;
+      if (max >= 0 && step.value.length > max) return "refused"; // never cut a value (maxlength counts UTF-16 units)
+      var old = target.value;
       setNative(target, "value", step.value);
+      if (target.value !== step.value) {
+        setNative(target, "value", old);
+        return "refused"; // a number or date the browser did not take
+      }
       fire(target);
-      return true;
+      return "";
     }
-    if (step.do === "choose" && kind === "select" && tag === "SELECT") {
+    if (step.do === "choose" && kind === "select") {
+      if (tag !== "SELECT") return "user";
+      var hit = -1;
       for (var i = 0; i < target.options.length; i++) {
         var o = target.options[i];
         if (!o.hidden && !o.disabled && cut(norm(o.text), MAX_LABEL) === step.value) {
-          setNative(target, "selectedIndex", i);
-          fire(target);
-          return true;
+          if (hit >= 0) return "user"; // two options read the same: the user picks
+          hit = i;
         }
       }
-      return false;
+      if (hit < 0) return "user";
+      setNative(target, "selectedIndex", hit);
+      if (target.selectedIndex !== hit) return "refused";
+      fire(target);
+      return "";
     }
-    if (step.do === "choose" && kind === "radio") {
+    if (step.do === "choose") { // a radio group
       var radios = target.querySelectorAll('input[type="radio"]');
+      var match = null;
       for (var j = 0; j < radios.length; j++) {
         if (usable(radios[j]) && radioLabel(radios[j]) === step.value) {
-          if (!radios[j].checked) {
-            setNative(radios[j], "checked", true);
-            fire(radios[j]);
-          }
-          return true;
+          if (match) return "user";
+          match = radios[j];
         }
       }
-      return false;
-    }
-    if ((step.do === "check" || step.do === "uncheck") && tag === "INPUT" && /^(checkbox|radio)$/.test((target.type || "").toLowerCase())) {
-      var want = step.do === "check";
-      if (target.checked !== want) {
-        setNative(target, "checked", want);
-        fire(target);
+      if (!match) return "user";
+      if (!match.checked) {
+        setNative(match, "checked", true);
+        if (!match.checked) return "refused";
+        fire(match);
       }
-      return true;
+      return "";
     }
-    return false;
+    if (tag !== "INPUT" || !/^(checkbox|radio)$/.test((target.type || "").toLowerCase())) return "user";
+    var want = step.do === "check";
+    if (target.checked !== want) {
+      setNative(target, "checked", want);
+      if (target.checked !== want) return "refused";
+      fire(target);
+    }
+    return "";
   }
 
   // filledPairs lists what the overlay filled on this page as "label:
@@ -1397,21 +1434,34 @@
   function takeOver() {
     if (!state || state.mode !== "do") return;
     state.mode = "guide";
+    state.local = "guide"; // stored before the POST: a lost POST cannot bring do-it back
     save();
     postMode("guide", true).catch(noop);
     var d = doing;
-    if (!d) return; // planning or between steps: the next step is a guiding one
+    if (!d) return; // planning, between steps or waiting on the chat: what comes next is guiding
     clearStep();
     guideStep(d.step, d.target, d.finish);
   }
 
-  // onTouch: a key press or a pointer press by the user on the page (not
-  // on the bubble) during do-it. Not while a step is the user's own, or
-  // while the walk waits on the chat.
+  function within(box, t) {
+    return !!(box && t && t.nodeType && box.contains(t));
+  }
+
+  // onTouch: a key press or a pointer press by the user, not on the
+  // bubble. During do-it it takes the walk back (not while a step is the
+  // user's own; while the walk waits on the chat, not in the chat). While
+  // "Do it for me" is on its way it is noted, and do-it is not started.
   function onTouch(e) {
-    if (!e.isTrusted || !state || state.mode !== "do" || userTurn) return;
+    if (!e.isTrusted || !state) return;
     if (e.type === "keydown" && e.key === "Escape") return; // ends the walk (onKey)
-    if (ui && (ui.free || ui.bubble.contains(e.target))) return;
+    var t = e.target;
+    if (ui && within(ui.bubble, t)) return;
+    if (switching) {
+      touched = true;
+      return;
+    }
+    if (state.mode !== "do" || userTurn) return;
+    if (ui && ui.free && within(chat, t)) return; // the user answers the need in the chat
     takeOver();
   }
 
@@ -1429,16 +1479,26 @@
   function doItForMe() {
     if (switching || !state || state.mode !== "guide" || sw !== "all") return;
     switching = true;
+    touched = false;
     var id = state.id;
     postMode("do", false).then(guard(function (res) {
       switching = false;
       if (!state || state.id !== id || leaving) return;
+      if (touched) {
+        // The user went on by hand meanwhile: the walk stays theirs.
+        touched = false;
+        state.local = "guide";
+        save();
+        if (res.ok) postMode("guide", true).catch(noop);
+        return;
+      }
       if (res.status === 422) {
         sw = "guide";
         return runNext();
       }
       if (!res.ok || state.mode !== "guide") return;
       state.mode = "do";
+      state.local = "";
       save();
       if (reusable()) return runNext();
       plan();

@@ -906,9 +906,12 @@ const checks = {
   },
 
   "commit-list-hides-private": async (page) => {
-    await open(page, "commitlist", "/products/new");
+    // ?turn=1: Price, which the overlay fills, is marked private before the
+    // bubble shows, so the list must leave it out.
+    await open(page, "commitlist", "/products/new?turn=1");
     await startWalk(page, "add a product for me with secret; name=Blue mug zq; price=12; category=Mugs");
     await highlighted(page, "secret");
+    expect(await evaluate(page, `document.getElementById("price").value`) === "12", "the overlay did not fill the price");
     await click(page, "#secret");
     await type(page, "p@ss-XYZ");
     await key(page, "Tab");
@@ -918,7 +921,183 @@ const checks = {
     await key(page, "Tab");
     const c = await waitConfirm(page);
     expect(c.items.includes("Name <b>bold</b>: Blue mug zq"), "the list lacks the name: " + JSON.stringify(c.items));
-    for (const bad of ["p@ss-XYZ", "list-note-qz", "Draft notes", "Secret", "Notes"]) expect(!c.text.includes(bad), "the bubble shows " + bad + ": " + JSON.stringify(c.text));
+    for (const bad of ["p@ss-XYZ", "list-note-qz", "Draft notes", "Secret", "Notes", "Price"]) expect(!c.text.includes(bad), "the bubble shows " + bad + ": " + JSON.stringify(c.text));
+  },
+
+  // ---- do-it, fix round 1 ----
+
+  "touch-during-switch": async (page) => {
+    await open(page, "slowmode", "/products/new");
+    await startWalk(page);
+    await highlighted(page, "name");
+    await click(page, ".gl-guide-doit");
+    await click(page, "#name");
+    await type(page, "Typed-zq");
+    await waitPost(page, "/mode", (b) => b.mode === "guide", "to switch back to guide");
+    await sleep(1200);
+    expect(await evaluate(page, `document.getElementById("name").value`) === "Typed-zq", "the typed text was overwritten: " + (await evaluate(page, FIELDS)).name);
+    expect(await evaluate(page, HIGHLIGHTED) === "name", "the walk moved on");
+    expect(await evaluate(page, `!!document.querySelector(".gl-guide-doit")`), "not a guiding bubble");
+    const id = walkID(page);
+    const end = Date.now() + 6000;
+    let modes = [];
+    while (Date.now() < end) {
+      modes = (await stored(page, id)).filter((a) => a.kind === "mode").map((a) => a.detail);
+      if (modes[modes.length - 1] === "guide") break;
+      await sleep(100);
+    }
+    expect(JSON.stringify(modes) === '["do","guide"]', "server modes " + JSON.stringify(modes));
+  },
+
+  "filled-per-walk": async (page) => {
+    await open(page, "twowalks", "/products/new");
+    await startWalk(page, DO_IT);
+    await skipNotes(page);
+    const first = await waitConfirm(page);
+    expect(first.items.some((i) => i.startsWith("Name")), "the first list lacks the name: " + JSON.stringify(first.items));
+    await startWalk(page, "add a product; name=W2 zq; price=3; category=Plates");
+    await highlighted(page, "name");
+    await click(page, "#name");
+    await type(page, "Hand zq");
+    await key(page, "Tab");
+    await highlighted(page, "price");
+    await click(page, ".gl-guide-doit");
+    await skipNotes(page);
+    const second = await waitConfirm(page);
+    expect(second.items.includes("Price: 3"), "the second list lacks the price: " + JSON.stringify(second.items));
+    expect(!second.items.some((i) => i.startsWith("Name")), "the second list shows the first walk's name: " + JSON.stringify(second.items));
+  },
+
+  "new-tab-no-autowrite": async (page) => {
+    await open(page, "newtabdo", "/products/new");
+    await startWalk(page, DO_IT);
+    await waitFor(page, `document.getElementById("name").value === "Blue mug zq"`, "the name filled in the first tab", 10000);
+    const tab = await page.newTab();
+    await tab.send("Page.navigate", { url: base + "/products/new" });
+    await waitFor(tab, `location.pathname === "/products/new" && document.readyState === "complete"`, "the second tab");
+    await highlighted(tab, "name");
+    await sleep(1500);
+    const f = await evaluate(tab, FIELDS);
+    expect(f.name === "" && f.price === "" && f.category === "" && f.active === false, "the second tab wrote " + JSON.stringify(f));
+    expect(await evaluate(tab, `!!document.querySelector(".gl-guide-doit")`), "the second tab does not offer Do it for me");
+    const st = JSON.parse(await evaluate(tab, `sessionStorage.getItem("gl-guide:/support/guide")`));
+    expect(st.local === "guide" && st.mode === "guide", "second tab state " + JSON.stringify({ local: st.local, mode: st.mode }));
+    expect(!tab.errors.length, "uncaught exception in the second tab: " + tab.errors[0]);
+  },
+
+  "takeover-survives-failed-post": async (page) => {
+    // The demo answers this user's first mode request with 500, so the
+    // server keeps the walk in do mode. A reload of the page (the walk's
+    // own page load, like the next page of a walk) must not bring do-it back.
+    await open(page, "failmode", "/products/new");
+    await startWalk(page, DO_IT);
+    await waitFor(page, `document.getElementById("name").value === "Blue mug zq"`, "the name filled", 10000);
+    await clickAt(page, 5, 5);
+    await waitPost(page, "/mode", (b) => b.mode === "guide", "to try to switch to guide");
+    await highlighted(page, "price");
+    await sleep(300);
+    const modes = (await stored(page, walkID(page))).filter((a) => a.kind === "mode");
+    expect(!modes.length, "the mode request did not fail: " + JSON.stringify(modes));
+    await page.send("Page.reload");
+    await waitFor(page, `document.readyState === "complete" && !!document.querySelector(".gl-guide-bubble")`, "the reloaded page");
+    await waitPost(page, "/plan", () => posts(page, "/plan").length >= 2, "to plan again");
+    await highlighted(page, "price");
+    await sleep(1500);
+    const f = await evaluate(page, FIELDS);
+    expect(f.name === "" && f.price === "" && f.category === "" && f.active === false, "the reloaded page wrote " + JSON.stringify(f));
+    expect(await evaluate(page, `!!document.querySelector(".gl-guide-doit")`), "not a guiding bubble");
+    const st = JSON.parse(await evaluate(page, `sessionStorage.getItem("gl-guide:/support/guide")`));
+    expect(st.local === "guide" && st.mode === "guide", "state " + JSON.stringify({ local: st.local, mode: st.mode }));
+  },
+
+  "need-touch-takeover": async (page) => {
+    await open(page, "needtouch", "/products/new");
+    await startWalk(page, "add a product for me");
+    await waitFor(page, `!!document.querySelector(".gl-guide-list")`, "the need bubble");
+    await waitFor(page, `!document.querySelector(".gl-support-panel").hidden`, "the chat panel");
+    await click(page, ".gl-support-input");
+    await sleep(300);
+    expect(!posts(page, "/mode").length, "a press in the chat took over");
+    const h = await evaluate(page, `innerHeight`);
+    await clickAt(page, 10, h - 10); // the page, away from the bubble (top) and the chat (other corner)
+    await waitPost(page, "/mode", (b) => b.mode === "guide", "to switch to guide");
+  },
+
+  "bad-mode-422": async (page) => {
+    await open(page, "flip", "/products/new");
+    await startWalk(page);
+    await highlighted(page, "name");
+    await waitFor(page, `!!document.querySelector(".gl-guide-doit")`, "Do it for me");
+    await evaluate(page, `fetch("/demo/flip", { credentials: "same-origin" }).then((r) => r.ok)`);
+    await click(page, ".gl-guide-doit");
+    await waitPost(page, "/mode", (b) => b.mode === "do", "to ask for do");
+    await waitFor(page, `!document.querySelector(".gl-guide-doit") && !!document.querySelector(".gl-guide-next")`, "the button to go");
+    await sleep(800);
+    expect(await evaluate(page, `document.getElementById("name").value`) === "", "the name was written");
+    await click(page, "#name");
+    await type(page, "Flip zq");
+    await key(page, "Tab");
+    await highlighted(page, "price");
+  },
+
+  "do-links": async (page) => {
+    await open(page, "links", "/products/new?links=1");
+    await startWalk(page, DO_IT);
+    let stopped = 0;
+    for (const k of ["far-link", "js-link", "blank-link"]) {
+      await highlighted(page, k);
+      await sleep(700);
+      expect(await evaluate(page, HIGHLIGHTED) === k, "the walk moved past " + k + " by itself");
+      expect(await evaluate(page, `(window.glStopped || 0)`) === stopped, "the overlay pressed " + k);
+      await click(page, `[data-guide="${k}"]`);
+      stopped++;
+      await waitFor(page, `(window.glStopped || 0) === ${stopped}`, "the user's press on " + k);
+    }
+    const c = await waitConfirm(page);
+    expect(c.heading.includes("Commit link"), "heading " + JSON.stringify(c.heading));
+    await sleep(700);
+    expect(await evaluate(page, `location.hash`) === "", "the commit link was followed before Press it");
+    await click(page, ".gl-guide-press");
+    await waitFor(page, `location.pathname === "/other"`, "the plain link followed by the overlay", 10000);
+    const acts = posts(page, "/actions").flatMap((b) => b.actions || []);
+    for (const k of ["far-link", "js-link", "blank-link"]) expect(acts.some((a) => a.control === k && a.by === "user" && a.detail === "done"), "no user step for " + k);
+    expect(acts.some((a) => a.kind === "press" && a.control === "commit-link" && a.by === "ai"), "no ai press for the commit link");
+    expect(acts.some((a) => a.kind === "step" && a.control === "plain-link" && a.by === "ai"), "no ai step for the plain link");
+    expect(!(await evaluate(page, `window.glScripted === 1`)), "the javascript: link ran");
+  },
+
+  "do-radio-date-uncheck": async (page) => {
+    await open(page, "kinds", "/products/new?kinds=1");
+    await startWalk(page, DO_IT);
+    await highlighted(page, "code");
+    await waitFor(page, `!!document.querySelector(".gl-guide-next")`, "code handed over");
+    const v = await evaluate(page, `({ size: (document.querySelector('[name="size"]:checked') || {}).value, when: document.querySelector('[data-guide="when"]').value,
+      gift: document.querySelector('[data-guide="gift"]').checked, code: document.querySelector('[data-guide="code"]').value })`);
+    expect(v.size === "l" && v.when === "2026-05-04" && v.gift === false && v.code === "", "values " + JSON.stringify(v));
+    const ev = await evaluate(page, `window.glEvents`);
+    for (const k of ["size", "when", "gift"]) for (const t of ["input", "change"]) expect(ev.some((e) => e.key === k && e.type === t), "no " + t + " on " + k);
+    expect(!ev.some((e) => e.key === "code"), "an event fired on code");
+    await waitPost(page, "/actions", (b) => (b.actions || []).some((a) => a.control === "code" && a.by === "ai" && a.detail === "refused"), "to report code refused");
+    await click(page, ".gl-guide-next");
+    await highlighted(page, "tone");
+    await sleep(700);
+    expect(await evaluate(page, HIGHLIGHTED) === "tone", "the walk moved past the ambiguous tone");
+    expect(!(await evaluate(page, `!!document.querySelector('[name="tone"]:checked')`)), "a tone was chosen");
+    expect(await evaluate(page, `!!document.querySelector(".gl-guide-next")`), "tone not handed over");
+  },
+
+  "fill-wrong-kind": async (page) => {
+    // The server refuses a fill on a checkbox, so the plan cannot say it;
+    // the page turns Price into a checkbox after planning instead.
+    await open(page, "retype", "/products/new?retype=1");
+    await startWalk(page, DO_IT);
+    await waitFor(page, `document.getElementById("price").type === "checkbox"`, "the retyped price", 10000);
+    await waitFor(page, OVERLAY_GONE, "the walk to end", 15000);
+    expect(!(await evaluate(page, `document.getElementById("price").checked`)), "the retyped price was ticked");
+    expect(!(await evaluate(page, `window.glEvents`)).some((e) => e.key === "price"), "an event fired on price");
+    const acts = posts(page, "/actions").flatMap((b) => b.actions || []);
+    expect(acts.some((a) => a.kind === "mismatch" && a.control === "price" && a.detail === "changed"), "no changed mismatch: " + JSON.stringify(acts));
+    expect(posts(page, "/plan").length === 2, "plans: " + posts(page, "/plan").length);
   },
 };
 
