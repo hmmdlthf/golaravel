@@ -66,6 +66,8 @@ type Service struct {
 	instructions func(ctx context.Context, t *Ticket) string
 	parent       func(ctx context.Context, t *Ticket) string
 	defaultPanel string
+
+	ticketLocks sync.Map // ticket ID -> *sync.Mutex
 }
 
 // NewService creates a support service instance.
@@ -94,7 +96,9 @@ func (s *Service) SetSpeechProcessor(sp SpeechProcessor) {
 
 // SetEventDispatcher sets the callback to emit framework events or notifications.
 func (s *Service) SetEventDispatcher(dispatcher func(event any)) {
+	s.mu.Lock()
 	s.eventDispatcher = dispatcher
+	s.mu.Unlock()
 }
 
 // SetProvider sets the AI provider; when unset, ai.Default() is used.
@@ -192,12 +196,20 @@ func (s *Service) KnowledgeBase() *KnowledgeBase {
 	return s.knowledgeBase
 }
 
-// SendUserMessage submits a user inquiry. If in AI mode, generates an intelligent answer or escalates to live support.
+// SendUserMessage stores a user message and returns it with the reply the
+// user should see: the AI's answer, or a system notice when no AI can answer.
+// In live mode the reply is nil. A blank message returns ErrEmptyMessage.
 func (s *Service) SendUserMessage(ctx context.Context, ticketID, userKey, userName, content string, lang ...string) (*SupportMessage, *SupportMessage, error) {
-	userLang := "en"
-	if len(lang) > 0 && lang[0] != "" {
+	if strings.TrimSpace(content) == "" {
+		return nil, nil, ErrEmptyMessage
+	}
+	userLang := ""
+	if len(lang) > 0 {
 		userLang = lang[0]
 	}
+
+	unlock := s.lockTicket(ticketID)
+	defer unlock()
 
 	ticket, err := s.store.GetTicket(ctx, ticketID)
 	if err != nil {
@@ -214,10 +226,15 @@ func (s *Service) SendUserMessage(ctx context.Context, ticketID, userKey, userNa
 			Department: "Customer Support",
 			Language:   userLang,
 		}
+		if ticket.Language == "" {
+			ticket.Language = "en"
+		}
 		if err := s.store.CreateTicket(ctx, ticket); err != nil {
 			return nil, nil, fmt.Errorf("failed creating ticket: %w", err)
 		}
-		s.dispatch(&TicketCreatedEvent{Ticket: ticket})
+		s.dispatch(&TicketCreatedEvent{Ticket: ticket, Timestamp: time.Now()})
+	} else if err := s.reopen(ctx, ticket, userLang); err != nil {
+		return nil, nil, err
 	}
 
 	userMsg := &SupportMessage{
@@ -226,56 +243,63 @@ func (s *Service) SendUserMessage(ctx context.Context, ticketID, userKey, userNa
 		SenderName:       userName,
 		SenderRole:       "customer",
 		Content:          content,
-		OriginalLanguage: userLang,
-		CreatedAt:        time.Now(),
+		OriginalLanguage: ticket.Language,
 	}
-
 	if err := s.addMessage(ctx, ticket, userMsg); err != nil {
 		return nil, nil, fmt.Errorf("failed adding user message: %w", err)
 	}
 
-	// 1. Check for escalation triggers (e.g. customer asks for human or expresses unresolved frustration)
-	if shouldEscalateToLive(content) {
-		escalateMsg := &SupportMessage{
-			TicketID:   ticket.ID,
-			SenderType: "system",
-			SenderName: "Support System",
-			SenderRole: "system",
-			Content:    noticeEscalated(userLang),
-			CreatedAt:  time.Now(),
-		}
-		// The notice is stored first so the escalation event is the last one emitted.
-		_ = s.addMessage(ctx, ticket, escalateMsg)
-		_ = s.EscalateToLive(ctx, ticket.ID, "Customer requested live agent assistance or unresolved inquiry")
-		return userMsg, escalateMsg, nil
-	}
-
-	// 2. If in ModeLive, do not send bot response; queue for human agent
-	if ticket.Mode == ModeLive {
-		return userMsg, nil, nil
-	}
-
-	// 3. AI Automated Concierge Response
-	aiAnswer := s.generateAIResponse(content, userLang)
-	aiMsg := &SupportMessage{
-		TicketID:         ticket.ID,
-		SenderType:       "ai",
-		SenderName:       "GoLaravel AI Concierge",
-		SenderRole:       "ai_concierge",
-		Content:          aiAnswer,
-		OriginalLanguage: userLang,
-		CreatedAt:        time.Now(),
-	}
-
-	if err := s.addMessage(ctx, ticket, aiMsg); err != nil {
-		return userMsg, nil, fmt.Errorf("failed storing AI message: %w", err)
-	}
-
-	return userMsg, aiMsg, nil
+	reply, err := s.respond(ctx, ticket, content)
+	return userMsg, reply, err
 }
 
-// SubmitVoiceFeatureRequest processes an inbound voice recording in any language, evaluates it against the knowledge base,
-// creates a feature request ticket, preserves the original audio file, and replies in the customer's language.
+// reopen puts a resolved or closed ticket back in AI mode and records a
+// change of language. The caller holds the ticket lock.
+func (s *Service) reopen(ctx context.Context, t *Ticket, lang string) error {
+	changed := false
+	if t.Status == StatusResolved || t.Status == StatusClosed {
+		t.Status, t.Mode, t.ResolvedAt = StatusOpen, ModeAI, nil
+		changed = true
+	}
+	if lang != "" && lang != t.Language {
+		t.Language = lang
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	if err := s.store.UpdateTicket(ctx, t); err != nil {
+		return fmt.Errorf("failed updating ticket: %w", err)
+	}
+	return nil
+}
+
+// respond produces the reply to a stored user message: nothing in live mode,
+// a hand-off when no AI provider is configured, else an AI turn. The caller
+// holds the ticket lock.
+func (s *Service) respond(ctx context.Context, t *Ticket, userText string) (*SupportMessage, error) {
+	lang := t.Language
+	if lang == "" {
+		lang = "en"
+	}
+	if t.Mode == ModeLive {
+		if err := s.store.UpdateTicketStatus(ctx, t.ID, StatusOpen); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if s.provider() == nil {
+		if err := s.EscalateToLive(ctx, t.ID, "no assistant configured"); err != nil {
+			return nil, err
+		}
+		return s.systemNotice(ctx, t, noticeEscalated(lang), lang)
+	}
+	return s.runTurn(ctx, t, userText)
+}
+
+// SubmitVoiceFeatureRequest transcribes a voice recording, keeps the audio on
+// the ticket, and passes the transcript through the same AI turn as a typed
+// message. It returns the ticket as stored and the reply the user should see.
 func (s *Service) SubmitVoiceFeatureRequest(ctx context.Context, req VoiceFeatureRequest) (*Ticket, *SupportMessage, error) {
 	lang := req.Language
 	if lang == "" || !isValidLanguage(lang) {
@@ -286,6 +310,9 @@ func (s *Service) SubmitVoiceFeatureRequest(ctx context.Context, req VoiceFeatur
 	originalTranscript, englishTranslation, detectedLang, err := s.speechProcessor.ProcessVoice(ctx, req.AudioBytes, req.MimeType, lang)
 	if err != nil {
 		return nil, nil, fmt.Errorf("speech processing failed: %w", err)
+	}
+	if strings.TrimSpace(originalTranscript) == "" {
+		return nil, nil, ErrEmptyMessage
 	}
 	if detectedLang != "" {
 		lang = detectedLang
@@ -305,60 +332,46 @@ func (s *Service) SubmitVoiceFeatureRequest(ctx context.Context, req VoiceFeatur
 		CreatedAt:         time.Now(),
 	}
 
-	// 3. Knowledge Base Evaluation
-	matchedFeature := s.knowledgeBase.FindMatching(englishTranslation)
-
-	var feasibility string
-	var aiReplyContent string
-
-	if matchedFeature != nil && matchedFeature.Status == "active" {
-		// Case 1: Feature already exists in system!
-		feasibility = FeasibilityExisting
-		aiReplyContent = formatFeatureAlreadyExistsReply(lang, matchedFeature)
-	} else {
-		// Evaluate complexity
-		isComplex := evaluateRequestComplexity(englishTranslation)
-		if isComplex {
-			// Case 2: Complex / requires review
-			feasibility = FeasibilityComplex
-			aiReplyContent = formatComplexFeatureReviewReply(lang, englishTranslation)
-		} else {
-			// Case 3: Simple / planned
-			feasibility = FeasibilitySimple
-			aiReplyContent = formatSimpleFeatureAcceptedReply(lang, englishTranslation)
-		}
-	}
-
-	// 4. Create Feature Request Ticket
-	subject := "Feature Request: " + summarizeText(englishTranslation, 45)
 	ticketID := req.TicketID
 	if ticketID == "" {
 		ticketID = GenerateTicketID()
 	}
-	ticket := &Ticket{
-		ID:              ticketID,
-		TenantID:        req.TenantID,
-		PanelID:         req.PanelID,
-		UserKey:         req.UserKey,
-		UserName:        req.UserName,
-		UserEmail:       req.UserEmail,
-		Subject:         subject,
-		Category:        CategoryFeatureRequest,
-		Mode:            ModeAI,
-		Status:          StatusOpen,
-		Priority:        PriorityNormal,
-		Department:      "Product & Engineering",
-		Language:        lang,
-		Voice:           voiceRec,
-		Feasibility:     feasibility,
-		ComplexityNotes: fmt.Sprintf("Evaluated feasibility: %s. English transcript: %s", feasibility, englishTranslation),
-		CreatedAt:       time.Now(),
-		UpdatedAt:       time.Now(),
+	unlock := s.lockTicket(ticketID)
+	defer unlock()
+
+	ticket, err := s.store.GetTicket(ctx, ticketID)
+	if err != nil {
+		ticket = &Ticket{
+			ID:         ticketID,
+			TenantID:   req.TenantID,
+			PanelID:    req.PanelID,
+			UserKey:    req.UserKey,
+			UserName:   req.UserName,
+			UserEmail:  req.UserEmail,
+			Subject:    "Feature Request: " + summarizeText(originalTranscript, 45),
+			Category:   CategoryFeatureRequest,
+			Mode:       ModeAI,
+			Status:     StatusOpen,
+			Priority:   PriorityNormal,
+			Department: "Product & Engineering",
+			Language:   lang,
+			Voice:      voiceRec,
+		}
+		if err := s.store.CreateTicket(ctx, ticket); err != nil {
+			return nil, nil, fmt.Errorf("failed creating feature request ticket: %w", err)
+		}
+		s.dispatch(&TicketCreatedEvent{Ticket: ticket, Timestamp: time.Now()})
+	} else {
+		ticket.Voice = voiceRec
+		if err := s.reopen(ctx, ticket, lang); err != nil {
+			return nil, nil, err
+		}
+		if err := s.store.UpdateTicket(ctx, ticket); err != nil {
+			return nil, nil, fmt.Errorf("failed updating ticket: %w", err)
+		}
 	}
 
-	// 5. Initial messages
-	userMsg := SupportMessage{
-		ID:                GenerateMessageID(),
+	userMsg := &SupportMessage{
 		TicketID:          ticket.ID,
 		SenderType:        "user",
 		SenderName:        req.UserName,
@@ -366,37 +379,20 @@ func (s *Service) SubmitVoiceFeatureRequest(ctx context.Context, req VoiceFeatur
 		Content:           originalTranscript,
 		OriginalLanguage:  lang,
 		TranslatedEnglish: englishTranslation,
-		CreatedAt:         time.Now(),
+		RecordingID:       recordingID,
+	}
+	if err := s.addMessage(ctx, ticket, userMsg); err != nil {
+		return nil, nil, fmt.Errorf("failed adding user message: %w", err)
 	}
 
-	aiMsg := SupportMessage{
-		ID:                GenerateMessageID(),
-		TicketID:          ticket.ID,
-		SenderType:        "ai",
-		SenderName:        "GoLaravel AI Concierge",
-		SenderRole:        "ai_concierge",
-		Content:           aiReplyContent,
-		OriginalLanguage:  lang,
-		TranslatedEnglish: aiReplyContent,
-		CreatedAt:         time.Now().Add(time.Second),
+	reply, err := s.respond(ctx, ticket, originalTranscript)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	ticket.Messages = []SupportMessage{userMsg, aiMsg}
-
-	if err := s.store.CreateTicket(ctx, ticket); err != nil {
-		return nil, nil, fmt.Errorf("failed creating feature request ticket: %w", err)
+	if stored, gerr := s.store.GetTicket(ctx, ticket.ID); gerr == nil {
+		ticket = stored
 	}
-
-	// 6. Dispatch event alert for administrators
-	s.dispatch(&FeatureRequestLoggedEvent{
-		Ticket:            ticket,
-		OriginalLanguage:  lang,
-		OriginalText:      originalTranscript,
-		TranslatedEnglish: englishTranslation,
-		Feasibility:       feasibility,
-	})
-
-	return ticket, &aiMsg, nil
+	return ticket, reply, nil
 }
 
 // EscalateToLive transitions a ticket from AI bot mode to human live chat agent.
@@ -533,71 +529,15 @@ func (s *Service) ResolveTicket(ctx context.Context, ticketID, notes string) err
 }
 
 func (s *Service) dispatch(event any) {
-	if s.eventDispatcher != nil {
-		s.eventDispatcher(event)
-	}
 	s.mu.RLock()
+	dispatcher := s.eventDispatcher
 	listeners := append([]func(any){}, s.listeners...)
 	s.mu.RUnlock()
+	if dispatcher != nil {
+		dispatcher(event)
+	}
 	for _, fn := range listeners {
 		fn(event)
-	}
-}
-
-// shouldEscalateToLive detects escalation phrases in content.
-func shouldEscalateToLive(content string) bool {
-	c := strings.ToLower(content)
-	triggers := []string{
-		"speak to human", "live agent", "not working", "talk to support",
-		"talk to someone", "escalate", "customer care", "agent please",
-		"call me", "human please", "operator", "speak with agent",
-		"unresolved", "doesn't help", "human support", "human representative",
-		"human agent", "talk to human", "real person", "person please",
-		"connect me to human", "speak with human",
-	}
-	for _, t := range triggers {
-		if strings.Contains(c, t) {
-			return true
-		}
-	}
-	return false
-}
-
-// evaluateRequestComplexity analyzes whether a feature request is simple or architecturally complex.
-func evaluateRequestComplexity(englishText string) bool {
-	txt := strings.ToLower(englishText)
-	complexKeywords := []string{
-		"ai model", "custom neural", "blockchain", "multi-region replication",
-		"distributed lock", "high availability", "zero downtime cluster",
-		"offline sync conflict", "kernel module", "p2p mesh", "video transcoder",
-	}
-	for _, kw := range complexKeywords {
-		if strings.Contains(txt, kw) {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Service) generateAIResponse(question, lang string) string {
-	feat := s.knowledgeBase.FindMatching(question)
-	if feat != nil {
-		return formatFeatureAlreadyExistsReply(lang, feat)
-	}
-
-	switch lang {
-	case "si":
-		return "ඔබගේ පණිවිඩයට ස්තූතියි. අපගේ පද්ධතිය ඔබගේ ගැටලුව පරීක්ෂා කරමින් පවතී. ඔබට සජීවී නියෝජිතයෙකු සමඟ කතා කිරීමට අවශ්‍ය නම් 'Live Agent' ලෙස සටහන් කරන්න."
-	case "ta":
-		return "உங்கள் செய்திக்கு நன்றி. எங்கள் அமைப்பு உங்கள் கோரிக்கையைச் சரிபார்க்கிறது. நேரடி முகவருடன் பேச விரும்பினால் 'Live Agent' என்று தட்டச்சு செய்யவும்."
-	case "ar":
-		return "شكراً لتواصلك معنا. يقوم نظام الذكاء الاصطناعي بمراجعة استفسارك. إذا كنت ترغب في التحدث إلى وكيل مباشر، يرجى كتابة 'وكيل مباشر' وسنقوم بتحويلك فوراً."
-	case "es":
-		return "Gracias por contactarnos. Nuestro asistente virtual está revisando su consulta. Si desea hablar con un agente humano, escriba 'agente en vivo' para ser transferido."
-	case "de":
-		return "Vielen Dank für Ihre Nachricht. Unser System prüft Ihre Anfrage. Wenn Sie mit einem Mitarbeiter sprechen möchten, schreiben Sie bitte 'Live-Agent'."
-	default:
-		return "Thank you for contacting support! Our AI Concierge is processing your inquiry. If you'd like to speak with a human support agent at any time, just type 'live agent' and we will escalate immediately."
 	}
 }
 
@@ -615,57 +555,6 @@ func formatLocalizedEscalationNotice(lang string) string {
 		return "⚠️ Das Gespräch wurde an einen Live-Support-Mitarbeiter weitergeleitet. Ein Agent wird sich in Kürze melden."
 	default:
 		return "⚠️ Conversation escalated to Live Human Support. An agent will join shortly."
-	}
-}
-
-func formatFeatureAlreadyExistsReply(lang string, feat *FeatureKnowledge) string {
-	switch lang {
-	case "si":
-		return fmt.Sprintf("විශේෂ ආරංචියක්! මෙම විශේෂාංගය ('%s') අපගේ පද්ධතියේ දැනටමත් ක්‍රියාත්මකයි (%s හි නිකුත් කර ඇත). වැඩි විස්තර සඳහා: %s", feat.Title, feat.VersionReleased, feat.Description)
-	case "ta":
-		return fmt.Sprintf("நல்ல செய்தி! இந்த அம்சம் ('%s') ஏற்கனவே எங்கள் கணினியில் கிடைக்கிறது (%s இல் வெளியிடப்பட்டது). விவரங்கள்: %s", feat.Title, feat.VersionReleased, feat.Description)
-	case "ar":
-		return fmt.Sprintf("خبر رائع! هذه الميزة ('%s') متوفرة بالفعل في نظامنا (أُطلقت في %s). التفاصيل: %s", feat.Title, feat.VersionReleased, feat.Description)
-	case "es":
-		return fmt.Sprintf("¡Buenas noticias! La función '%s' ya está disponible en nuestro sistema (lanzada en %s). Detalles: %s", feat.Title, feat.VersionReleased, feat.Description)
-	case "de":
-		return fmt.Sprintf("Gute Neuigkeiten! Das Feature '%s' ist bereits in unserem System verfügbar (veröffentlicht in %s). Details: %s", feat.Title, feat.VersionReleased, feat.Description)
-	default:
-		return fmt.Sprintf("Great news! The feature '%s' is already available in our system (released in %s). %s", feat.Title, feat.VersionReleased, feat.Description)
-	}
-}
-
-func formatSimpleFeatureAcceptedReply(lang, englishText string) string {
-	switch lang {
-	case "si":
-		return "ඔබගේ වටිනා යෝජනාවට ස්තූතියි! අපි මෙම විශේෂාංග ඉල්ලීම අපගේ සංවර්ධන සැලැස්මට ඇතුළත් කළ අතර කණ්ඩායම එය එක් කිරීමට කටයුතු කරනු ඇත."
-	case "ta":
-		return "உங்கள் மதிப்புமிக்க அம்சக் கோரிக்கைக்கு நன்றி! இதை எங்கள் மேம்பாட்டுப் பட்டியலில் சேர்த்துள்ளோம், விரைவில் இதைச் சேர்க்க எங்கள் குழு செயல்படும்."
-	case "ar":
-		return "شكراً لاقتراحك القيم! لقد سجلنا طلب هذه الميزة في خطة التطوير القادمة وسيعمل فريقنا على برمجتها قريباً."
-	case "es":
-		return "¡Gracias por su valiosa sugerencia! Hemos registrado esta solicitud de función en nuestra lista de desarrollo y nuestro equipo trabajará para implementarla."
-	case "de":
-		return "Vielen Dank für Ihren wertvollen Vorschlag! Wir haben diesen Feature-Wunsch in unserer Entwicklungs-Roadmap aufgenommen."
-	default:
-		return "Thank you for your valuable suggestion! We have submitted this feature request to our development roadmap and our team will work on adding it."
-	}
-}
-
-func formatComplexFeatureReviewReply(lang, englishText string) string {
-	switch lang {
-	case "si":
-		return "ඔබගේ යෝජනාවට ස්තූතියි! මෙම විශේෂාංගය තාක්ෂණික වශයෙන් සංකීර්ණ බැවින්, අපගේ ඉංජිනේරු කණ්ඩායම එහි හැකියාව සලකා බලා ඉදිරියේදී ඔබට දැනුම් දෙනු ඇත."
-	case "ta":
-		return "உங்கள் யோசனைக்கு நன்றி! இந்த அம்சம் சிக்கலானதாக இருப்பதால், எங்கள் பொறியியல் குழு இதை மதிப்பாய்வு செய்து முடிவை உங்களுக்கு அறிவிக்கும்."
-	case "ar":
-		return "شكراً لاقتراحك! نظراً لأن هذا الطلب يتطلب دراسة معمارية وهندسية متقدمة، سيقوم فريق التطوير بمناقشة إمكانية تنفيذه وسنوافيك بالرد."
-	case "es":
-		return "Gracias por su propuesta. Dado que esta función involucra consideraciones arquitectónicas complejas, nuestro equipo técnico evaluará su viabilidad y le informaremos."
-	case "de":
-		return "Vielen Dank für Ihren Vorschlag. Da dieses Feature komplexe architektonische Anforderungen erfordert, wird unser Entwicklerteam die Machbarkeit prüfen und Sie auf dem Laufenden halten."
-	default:
-		return "Thank you for your feature suggestion. Because this involves complex architectural considerations, our engineering team will discuss and review its feasibility, and we will update you on our progress."
 	}
 }
 
