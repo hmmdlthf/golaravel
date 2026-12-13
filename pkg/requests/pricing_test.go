@@ -1144,3 +1144,46 @@ func TestReopenedDeclinedItemLosesItsQuote(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSecondAllDeclineAtTheSameAmountStillTellsTheTracker(t *testing.T) {
+	ctx := context.Background()
+	tr := NewFakeTracker()
+	f := pricingFixture(t, tr)
+	it := f.atDeveloper(t, "a")
+	declineAt := func(commentID, amount int64) {
+		t.Helper()
+		tr.Set(1, func(is *Issue) {
+			is.Open, is.CloseReason = true, ""
+			is.Quote = &Quote{Amount: amount, CommentID: commentID}
+		})
+		if err := f.q.SyncIssue(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	declineAt(3, 50000)
+	if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "decline", 0); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	declineAt(4, 40000)
+	if got := f.itemOf(t, "a"); got.State != StateQuoted {
+		t.Fatalf("state = %s", got.State)
+	}
+	declineAt(5, 50000)
+	if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "decline", 0); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	if got := f.itemOf(t, "a"); got.State != StateRejected {
+		t.Fatalf("state = %s", got.State)
+	}
+	if c := tr.Comments(1); len(c) != 2 {
+		t.Fatalf("comments = %q", c)
+	}
+	if n := tr.Count("close"); n != 2 {
+		t.Fatalf("close calls = %d", n)
+	}
+	if is, _ := tr.Get(ctx, 1); is.Open {
+		t.Fatal("issue still open")
+	}
+}

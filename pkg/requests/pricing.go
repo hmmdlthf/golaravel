@@ -283,10 +283,10 @@ func (q *Queue) advanceWalk(ctx context.Context, tx Tx, item *Item, now time.Tim
 			return err
 		}
 		amount := *item.Quote
-		if err := q.enqueueIssueJob(ctx, tx, item, JobIssueComment, map[string]string{"text": allDeclined}, declinedJobID(item.ID, "comment", amount), now); err != nil {
+		if err := q.enqueueIssueJob(ctx, tx, item, JobIssueComment, map[string]string{"text": allDeclined}, declinedJobID(item.ID, "comment", amount, item.Version), now); err != nil {
 			return err
 		}
-		return q.enqueueIssueJob(ctx, tx, item, JobIssueClose, map[string]string{"reason": "not_planned"}, declinedJobID(item.ID, "close", amount), now)
+		return q.enqueueIssueJob(ctx, tx, item, JobIssueClose, map[string]string{"reason": "not_planned"}, declinedJobID(item.ID, "close", amount, item.Version), now)
 	case paid == live:
 		if err := q.applyMove(ctx, tx, item, StateAgreed, pricingBy, "", now); err != nil {
 			return err
@@ -308,10 +308,12 @@ func (q *Queue) enqueueIssueJob(ctx context.Context, tx Tx, item *Item, kind str
 	return tx.Enqueue(ctx, &Job{ID: jobID, ItemID: item.ID, Kind: kind, Payload: string(b), RunAt: now})
 }
 
-// declinedJobID is the same for the same item, purpose and declined amount,
-// so the tracker hears of an all-decline once however often it is repeated.
-func declinedJobID(itemID, purpose string, amount int64) string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|declined-%s|%d", itemID, purpose, amount)))
+// declinedJobID is the same for one rejection and different for the next, so
+// a rejection that is retried posts once, and a later all-decline at an amount
+// declined before still posts. version is the item's Version as the rejection
+// wrote it: every write of the item bumps it.
+func declinedJobID(itemID, purpose string, amount int64, version int) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|declined-%s|%d|%d", itemID, purpose, amount, version)))
 	return "JOB-" + hex.EncodeToString(sum[:])[:32]
 }
 
