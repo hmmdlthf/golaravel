@@ -386,7 +386,7 @@ func (r *toolRun) call(ctx context.Context, tc ai.ToolCall) ai.ToolResult {
 	case "hand_to_human":
 		reason := a.str("reason")
 		if err = a.err(); err == nil {
-			if err = r.s.EscalateToLive(ctx, r.ticketID, reason); err == nil {
+			if err = r.s.escalateToLive(ctx, r.ticketID, reason); err == nil {
 				r.handedOff = true
 				content = "handed to a person"
 			}

@@ -41,3 +41,8 @@ type IntakeRecordedEvent struct {
 	Intake    *Intake   `json:"intake"`
 	Timestamp time.Time `json:"timestamp"`
 }
+
+// ticketResolvedEvent is emitted after ResolveTicket stores a resolved ticket.
+type ticketResolvedEvent struct {
+	Ticket *Ticket
+}

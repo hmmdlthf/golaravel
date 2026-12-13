@@ -291,7 +291,7 @@ func (s *Service) respond(ctx context.Context, t *Ticket, userText string) (*Sup
 		return nil, nil
 	}
 	if s.provider() == nil {
-		if err := s.EscalateToLive(ctx, t.ID, "no assistant configured"); err != nil {
+		if err := s.escalateToLive(ctx, t.ID, "no assistant configured"); err != nil {
 			return nil, err
 		}
 		return s.systemNotice(ctx, t, noticeEscalated(lang), lang)
@@ -301,6 +301,13 @@ func (s *Service) respond(ctx context.Context, t *Ticket, userText string) (*Sup
 
 // EscalateToLive transitions a ticket from AI bot mode to human live chat agent.
 func (s *Service) EscalateToLive(ctx context.Context, ticketID, reason string) error {
+	unlock := s.lockTicket(ticketID)
+	defer unlock()
+	return s.escalateToLive(ctx, ticketID, reason)
+}
+
+// escalateToLive is EscalateToLive for callers that hold the ticket lock.
+func (s *Service) escalateToLive(ctx context.Context, ticketID, reason string) error {
 	ticket, err := s.store.GetTicket(ctx, ticketID)
 	if err != nil {
 		return err
@@ -377,6 +384,8 @@ func (s *Service) EscalateToSuperAdmin(ctx context.Context, ticketID, superAdmin
 
 // SendAgentMessage records a live human operator response.
 func (s *Service) SendAgentMessage(ctx context.Context, ticketID, agentID, agentName, agentRole, content string) (*SupportMessage, error) {
+	unlock := s.lockTicket(ticketID)
+	defer unlock()
 	ticket, err := s.store.GetTicket(ctx, ticketID)
 	if err != nil {
 		return nil, err
@@ -407,6 +416,8 @@ func (s *Service) SendAgentMessage(ctx context.Context, ticketID, agentID, agent
 
 // ResolveTicket marks a ticket as resolved with optional resolution notes.
 func (s *Service) ResolveTicket(ctx context.Context, ticketID, notes string) error {
+	unlock := s.lockTicket(ticketID)
+	defer unlock()
 	now := time.Now()
 	ticket, err := s.store.GetTicket(ctx, ticketID)
 	if err != nil {
@@ -429,7 +440,11 @@ func (s *Service) ResolveTicket(ctx context.Context, ticketID, notes string) err
 		_ = s.addMessage(ctx, ticket, msg)
 	}
 
-	return s.store.UpdateTicket(ctx, ticket)
+	if err := s.store.UpdateTicket(ctx, ticket); err != nil {
+		return err
+	}
+	s.dispatch(&ticketResolvedEvent{Ticket: ticket})
+	return nil
 }
 
 func (s *Service) dispatch(event any) {

@@ -1,0 +1,683 @@
+package support
+
+import (
+	"errors"
+	"io"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/golaravel/golaravel/pkg/broadcast"
+	gcontext "github.com/golaravel/golaravel/pkg/context"
+	"github.com/golaravel/golaravel/pkg/ratelimit"
+	"github.com/golaravel/golaravel/pkg/router"
+)
+
+// Identity is the signed-in user of the support chat.
+type Identity struct{ UserKey, UserName, UserEmail, TenantID, PanelID string }
+
+// StaffIdentity is a staff member answering handed-off tickets.
+type StaffIdentity struct {
+	ID, Name, Role, Panel string
+	TenantID              string // "" = all tenants
+}
+
+// Options configures Mount.
+type Options struct {
+	User  func(c *gcontext.Context) (*Identity, error)      // required; Mount panics when nil
+	Staff func(c *gcontext.Context) (*StaffIdentity, error) // nil = no staff routes
+	Hub   *broadcast.Hub                                    // default broadcast.DefaultHub()
+
+	MaxMessageLen       int     // default 4000 (runes)
+	MaxRecordingBytes   int64   // default 10 << 20
+	MaxRecordingSeconds float64 // default 120
+	MessagesPerMinute   int     // default 20, per user key
+	VoicePerMinute      int     // default 5, per user key
+}
+
+const (
+	maxJSONBody        = 1 << 20  // bytes of a JSON request body
+	multipartAllowance = 64 << 10 // form framing and fields around a recording
+	ticketChannelBase  = "private-support.ticket."
+	userKey            = "support.user"
+	staffKey           = "support.staff"
+)
+
+// TicketChannel returns the broadcast channel of a ticket's live updates.
+func TicketChannel(ticketID string) string { return ticketChannelBase + ticketID }
+
+// Mount registers the support chat routes under prefix:
+//
+//	POST /tickets, GET /tickets, GET /tickets/{id},
+//	POST /tickets/{id}/messages, /voice and /human,
+//	GET /events (server-sent events), GET /recordings/{id},
+//	and, when Options.Staff is set, GET /staff/tickets, GET /staff/tickets/{id},
+//	POST /staff/tickets/{id}/messages and /resolve.
+//
+// Each ticket's messages and state changes are broadcast on
+// TicketChannel(id) through Options.Hub.
+func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
+	if opts.User == nil {
+		panic("support: Mount needs Options.User")
+	}
+	if opts.Hub == nil {
+		opts.Hub = broadcast.DefaultHub()
+	}
+	if opts.MaxMessageLen <= 0 {
+		opts.MaxMessageLen = 4000
+	}
+	if opts.MaxRecordingBytes <= 0 {
+		opts.MaxRecordingBytes = 10 << 20
+	}
+	if opts.MaxRecordingSeconds <= 0 {
+		opts.MaxRecordingSeconds = 120
+	}
+	if opts.MessagesPerMinute <= 0 {
+		opts.MessagesPerMinute = 20
+	}
+	if opts.VoicePerMinute <= 0 {
+		opts.VoicePerMinute = 5
+	}
+	prefix = strings.TrimRight(prefix, "/")
+	h := &handlers{svc: svc, opts: opts, prefix: prefix}
+
+	svc.OnEvent(h.broadcast)
+
+	msgLimit := ratelimit.ThrottleMax(opts.MessagesPerMinute, time.Minute, func(c *gcontext.Context) string {
+		return "support:msg:" + currentUser(c).UserKey
+	})
+	voiceLimit := ratelimit.ThrottleMax(opts.VoicePerMinute, time.Minute, func(c *gcontext.Context) string {
+		return "support:voice:" + currentUser(c).UserKey
+	})
+
+	r.POST(prefix+"/tickets", h.requireUser, msgLimit, h.createTicket)
+	r.GET(prefix+"/tickets", h.requireUser, h.listTickets)
+	r.GET(prefix+"/tickets/{id}", h.requireUser, h.showTicket)
+	r.POST(prefix+"/tickets/{id}/messages", h.requireUser, msgLimit, h.postMessage)
+	r.POST(prefix+"/tickets/{id}/voice", h.requireUser, voiceLimit, h.postVoice)
+	r.POST(prefix+"/tickets/{id}/human", h.requireUser, h.requestHuman)
+	r.GET(prefix+"/events", h.requireAny, broadcast.SSEHandlerWith(broadcast.Options{Hub: opts.Hub, Authorize: h.authorizeChannel}))
+	r.GET(prefix+"/recordings/{id}", h.requireAny, h.recording)
+
+	if opts.Staff != nil {
+		r.GET(prefix+"/staff/tickets", h.requireStaff, h.staffList)
+		r.GET(prefix+"/staff/tickets/{id}", h.requireStaff, h.staffShow)
+		r.POST(prefix+"/staff/tickets/{id}/messages", h.requireStaff, h.staffMessage)
+		r.POST(prefix+"/staff/tickets/{id}/resolve", h.requireStaff, h.staffResolve)
+	}
+}
+
+type handlers struct {
+	svc    *Service
+	opts   Options
+	prefix string
+}
+
+// broadcast sends ticket events to the ticket's channel.
+func (h *handlers) broadcast(event any) {
+	switch e := event.(type) {
+	case *MessageAddedEvent:
+		if e.Message == nil {
+			return
+		}
+		id := e.Message.TicketID
+		if e.Ticket != nil {
+			id = e.Ticket.ID
+		}
+		h.opts.Hub.Broadcast(TicketChannel(id), "message", h.messageJSON(e.Message))
+	case *TicketEscalatedEvent:
+		if e.Ticket != nil {
+			h.broadcastTicket(e.Ticket)
+		}
+	case *ticketResolvedEvent:
+		if e.Ticket != nil {
+			h.broadcastTicket(e.Ticket)
+		}
+	}
+}
+
+func (h *handlers) broadcastTicket(t *Ticket) {
+	h.opts.Hub.Broadcast(TicketChannel(t.ID), "ticket", map[string]any{"mode": t.Mode, "status": t.Status})
+}
+
+// --- identities ---
+
+func (h *handlers) user(c *gcontext.Context) *Identity {
+	id, err := h.opts.User(c)
+	if err != nil || id == nil || id.UserKey == "" {
+		return nil
+	}
+	return id
+}
+
+func (h *handlers) staff(c *gcontext.Context) *StaffIdentity {
+	if h.opts.Staff == nil {
+		return nil
+	}
+	s, err := h.opts.Staff(c)
+	if err != nil || s == nil || s.Panel == "" {
+		return nil
+	}
+	return s
+}
+
+func currentUser(c *gcontext.Context) *Identity {
+	if v, ok := c.Get(userKey); ok {
+		if id, ok := v.(*Identity); ok {
+			return id
+		}
+	}
+	return &Identity{}
+}
+
+func currentStaff(c *gcontext.Context) *StaffIdentity {
+	if v, ok := c.Get(staffKey); ok {
+		if s, ok := v.(*StaffIdentity); ok {
+			return s
+		}
+	}
+	return nil
+}
+
+func unauthenticated(c *gcontext.Context) error {
+	c.Abort()
+	return c.JSON(http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
+}
+
+func (h *handlers) requireUser(c *gcontext.Context) error {
+	id := h.user(c)
+	if id == nil {
+		return unauthenticated(c)
+	}
+	c.Set(userKey, id)
+	return c.Next()
+}
+
+func (h *handlers) requireStaff(c *gcontext.Context) error {
+	s := h.staff(c)
+	if s == nil {
+		return unauthenticated(c)
+	}
+	c.Set(staffKey, s)
+	return c.Next()
+}
+
+// requireAny accepts a user or a staff member.
+func (h *handlers) requireAny(c *gcontext.Context) error {
+	id, s := h.user(c), h.staff(c)
+	if id == nil && s == nil {
+		return unauthenticated(c)
+	}
+	if id != nil {
+		c.Set(userKey, id)
+	}
+	if s != nil {
+		c.Set(staffKey, s)
+	}
+	return c.Next()
+}
+
+// --- access ---
+
+func userMay(id *Identity, t *Ticket) bool {
+	return id != nil && id.UserKey != "" && t.UserKey == id.UserKey && t.TenantID == id.TenantID
+}
+
+func (h *handlers) staffMay(s *StaffIdentity, t *Ticket) bool {
+	if s == nil {
+		return false
+	}
+	target := t.TargetPanel
+	if target == "" {
+		target = h.svc.DefaultPanel()
+	}
+	return target == s.Panel && (s.TenantID == "" || t.TenantID == s.TenantID)
+}
+
+// mayAccess reports whether the identities set on the request may see t.
+func (h *handlers) mayAccess(c *gcontext.Context, t *Ticket) bool {
+	return userMay(currentUser(c), t) || h.staffMay(currentStaff(c), t)
+}
+
+// userTicket loads the ticket named in the path when the user may touch it.
+func (h *handlers) userTicket(c *gcontext.Context) (*Ticket, bool) {
+	t, err := h.svc.Store().GetTicket(c.Context(), c.Param("id"))
+	if err != nil || !userMay(currentUser(c), t) {
+		return nil, false
+	}
+	return t, true
+}
+
+// staffTicket loads the ticket named in the path when the staff member may touch it.
+func (h *handlers) staffTicket(c *gcontext.Context) (*Ticket, bool) {
+	t, err := h.svc.Store().GetTicket(c.Context(), c.Param("id"))
+	if err != nil || !h.staffMay(currentStaff(c), t) {
+		return nil, false
+	}
+	return t, true
+}
+
+// authorizeChannel lets the caller listen only on the channel of a ticket it may see.
+func (h *handlers) authorizeChannel(c *gcontext.Context, channel string) bool {
+	id, ok := strings.CutPrefix(channel, ticketChannelBase)
+	if !ok || id == "" {
+		return false
+	}
+	t, err := h.svc.Store().GetTicket(c.Context(), id)
+	return err == nil && h.mayAccess(c, t)
+}
+
+// --- responses ---
+
+func respondNotFound(c *gcontext.Context) error {
+	return c.JSON(http.StatusNotFound, map[string]string{"error": "not_found"})
+}
+
+func failure(c *gcontext.Context, status int, code string) error {
+	return c.JSON(status, map[string]string{"error": code})
+}
+
+func serverError(c *gcontext.Context) error {
+	return failure(c, http.StatusInternalServerError, "server_error")
+}
+
+// messageJSON is the public form of a message: never inline audio, and an
+// audio_url when it has a recording.
+func (h *handlers) messageJSON(m *SupportMessage) map[string]any {
+	out := map[string]any{
+		"id":          m.ID,
+		"ticket_id":   m.TicketID,
+		"sender_type": m.SenderType,
+		"sender_name": m.SenderName,
+		"content":     m.Content,
+		"created_at":  m.CreatedAt,
+	}
+	if m.SenderRole != "" {
+		out["sender_role"] = m.SenderRole
+	}
+	if m.OriginalLanguage != "" {
+		out["original_language"] = m.OriginalLanguage
+	}
+	if m.TranslatedEnglish != "" {
+		out["translated_english"] = m.TranslatedEnglish
+	}
+	if m.RecordingID != "" {
+		out["recording_id"] = m.RecordingID
+		out["audio_url"] = h.prefix + "/recordings/" + m.RecordingID
+	}
+	return out
+}
+
+// ticketJSON is the public form of a ticket, with its messages when withMessages.
+func (h *handlers) ticketJSON(t *Ticket, withMessages bool) map[string]any {
+	out := map[string]any{
+		"id":          t.ID,
+		"tenant_id":   t.TenantID,
+		"panel_id":    t.PanelID,
+		"user_key":    t.UserKey,
+		"user_name":   t.UserName,
+		"user_email":  t.UserEmail,
+		"subject":     t.Subject,
+		"category":    t.Category,
+		"mode":        t.Mode,
+		"status":      t.Status,
+		"priority":    t.Priority,
+		"department":  t.Department,
+		"language":    t.Language,
+		"created_at":  t.CreatedAt,
+		"updated_at":  t.UpdatedAt,
+		"resolved_at": t.ResolvedAt,
+	}
+	if t.TargetPanel != "" {
+		out["target_panel"] = t.TargetPanel
+	}
+	if t.EscalatedAt != nil {
+		out["escalated_at"] = t.EscalatedAt
+		out["escalated_reason"] = t.EscalatedReason
+	}
+	if t.Feasibility != "" {
+		out["feasibility"] = t.Feasibility
+	}
+	if withMessages {
+		msgs := make([]map[string]any, 0, len(t.Messages))
+		for i := range t.Messages {
+			msgs = append(msgs, h.messageJSON(&t.Messages[i]))
+		}
+		out["messages"] = msgs
+	}
+	return out
+}
+
+func (h *handlers) optionalMessage(m *SupportMessage) any {
+	if m == nil {
+		return nil
+	}
+	return h.messageJSON(m)
+}
+
+// reload returns the stored ticket, with messages, after a change.
+func (h *handlers) reload(c *gcontext.Context, id string) (map[string]any, error) {
+	t, err := h.svc.Store().GetTicket(c.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	return h.ticketJSON(t, true), nil
+}
+
+// --- request bodies ---
+
+// bindJSON decodes a JSON body. An empty body decodes to the zero value
+// when allowEmpty. It writes the error response and returns false on failure.
+func bindJSON(c *gcontext.Context, v any, allowEmpty bool) bool {
+	if c.Request.Body != nil {
+		c.Request.Body = http.MaxBytesReader(&c.Response, c.Request.Body, maxJSONBody)
+	}
+	err := c.BindJSON(v)
+	if err == nil || (allowEmpty && errors.Is(err, io.EOF)) {
+		return true
+	}
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		_ = failure(c, http.StatusRequestEntityTooLarge, "body_too_large")
+		return false
+	}
+	_ = failure(c, http.StatusBadRequest, "invalid_json")
+	return false
+}
+
+// checkMessage validates message text and writes the 422 when it fails.
+func (h *handlers) checkMessage(c *gcontext.Context, msg string) bool {
+	switch {
+	case strings.TrimSpace(msg) == "":
+		_ = failure(c, http.StatusUnprocessableEntity, "empty_message")
+		return false
+	case utf8.RuneCountInString(msg) > h.opts.MaxMessageLen:
+		_ = failure(c, http.StatusUnprocessableEntity, "message_too_long")
+		return false
+	}
+	return true
+}
+
+type messageBody struct {
+	Message  string `json:"message"`
+	Language string `json:"language"`
+}
+
+// --- user handlers ---
+
+func (h *handlers) createTicket(c *gcontext.Context) error {
+	var body messageBody
+	if !bindJSON(c, &body, false) || !h.checkMessage(c, body.Message) {
+		return nil
+	}
+	id := currentUser(c)
+	lang := ResolveSupportLanguage(c.Request)
+	if IsValidLanguage(body.Language) {
+		lang = NormalizeLanguage(body.Language)
+	}
+	if !IsValidLanguage(lang) {
+		lang = "en"
+	}
+	t := &Ticket{
+		ID:         GenerateTicketID(),
+		TenantID:   id.TenantID,
+		PanelID:    id.PanelID,
+		UserKey:    id.UserKey,
+		UserName:   id.UserName,
+		UserEmail:  id.UserEmail,
+		Subject:    deriveSubject(body.Message),
+		Category:   CategorySupport,
+		Mode:       ModeAI,
+		Status:     StatusOpen,
+		Priority:   PriorityNormal,
+		Department: "Customer Support",
+		Language:   lang,
+	}
+	if err := h.svc.Store().CreateTicket(c.Context(), t); err != nil {
+		return serverError(c)
+	}
+	h.svc.dispatch(&TicketCreatedEvent{Ticket: t, Timestamp: time.Now()})
+
+	_, reply, err := h.svc.SendUserMessage(c.Context(), t.ID, id.UserKey, id.UserName, body.Message, lang)
+	if err != nil {
+		return serverError(c)
+	}
+	tj, err := h.reload(c, t.ID)
+	if err != nil {
+		return serverError(c)
+	}
+	return c.JSON(http.StatusCreated, map[string]any{"ticket": tj, "reply": h.optionalMessage(reply)})
+}
+
+func (h *handlers) listTickets(c *gcontext.Context) error {
+	id := currentUser(c)
+	list, err := h.svc.Store().ListTickets(c.Context(), TicketFilter{UserKey: id.UserKey, TenantID: id.TenantID})
+	if err != nil {
+		return serverError(c)
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, t := range list {
+		// The tenant filter is strict, but an empty tenant means no filter.
+		if userMay(id, t) {
+			out = append(out, h.ticketJSON(t, false))
+		}
+	}
+	return c.JSON(http.StatusOK, map[string]any{"tickets": out})
+}
+
+func (h *handlers) showTicket(c *gcontext.Context) error {
+	t, ok := h.userTicket(c)
+	if !ok {
+		return respondNotFound(c)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ticket": h.ticketJSON(t, true)})
+}
+
+func (h *handlers) postMessage(c *gcontext.Context) error {
+	t, ok := h.userTicket(c)
+	if !ok {
+		return respondNotFound(c)
+	}
+	var body messageBody
+	if !bindJSON(c, &body, false) || !h.checkMessage(c, body.Message) {
+		return nil
+	}
+	id := currentUser(c)
+	msg, reply, err := h.svc.SendUserMessage(c.Context(), t.ID, id.UserKey, id.UserName, body.Message)
+	if err != nil {
+		return serverError(c)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"message": h.messageJSON(msg), "reply": h.optionalMessage(reply)})
+}
+
+func (h *handlers) postVoice(c *gcontext.Context) error {
+	t, ok := h.userTicket(c)
+	if !ok {
+		return respondNotFound(c)
+	}
+	limit := h.opts.MaxRecordingBytes
+	c.Request.Body = http.MaxBytesReader(&c.Response, c.Request.Body, limit+multipartAllowance)
+	if err := c.Request.ParseMultipartForm(limit + multipartAllowance); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return failure(c, http.StatusRequestEntityTooLarge, "recording_too_large")
+		}
+		return failure(c, http.StatusBadRequest, "invalid_form")
+	}
+	defer func() { _ = c.Request.MultipartForm.RemoveAll() }()
+
+	file, fh, err := c.Request.FormFile("audio")
+	if err != nil {
+		return failure(c, http.StatusUnprocessableEntity, "missing_audio")
+	}
+	defer file.Close()
+	if fh.Size > limit {
+		return failure(c, http.StatusRequestEntityTooLarge, "recording_too_large")
+	}
+	mimeType := fh.Header.Get("Content-Type")
+	if !strings.HasPrefix(strings.ToLower(mimeType), "audio/") {
+		return failure(c, http.StatusUnprocessableEntity, "not_audio")
+	}
+	duration, err := strconv.ParseFloat(c.Request.FormValue("duration"), 64)
+	if err != nil || math.IsNaN(duration) || duration < 0 {
+		duration = 0
+	}
+	if duration > h.opts.MaxRecordingSeconds {
+		return failure(c, http.StatusUnprocessableEntity, "recording_too_long")
+	}
+	audio, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return serverError(c)
+	}
+	if int64(len(audio)) > limit {
+		return failure(c, http.StatusRequestEntityTooLarge, "recording_too_large")
+	}
+
+	lang := c.Request.FormValue("language")
+	if !IsValidLanguage(lang) {
+		lang = ""
+	}
+	id := currentUser(c)
+	msg, reply, err := h.svc.SendVoiceMessage(c.Context(), VoiceFeatureRequest{
+		TicketID:        t.ID,
+		AudioBytes:      audio,
+		MimeType:        mimeType,
+		DurationSeconds: duration,
+		Language:        lang,
+		UserKey:         id.UserKey,
+		UserName:        id.UserName,
+		UserEmail:       id.UserEmail,
+		TenantID:        id.TenantID,
+		PanelID:         id.PanelID,
+	})
+	switch {
+	case errors.Is(err, ErrVoiceNotConfigured):
+		noticeLang := lang
+		if noticeLang == "" {
+			noticeLang = ticketLang(t)
+		}
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "voice_unavailable", "notice": noticeVoiceUnavailable(noticeLang)})
+	case errors.Is(err, ErrEmptyTranscript):
+		return failure(c, http.StatusUnprocessableEntity, "empty_transcript")
+	case err != nil:
+		return serverError(c)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"message": h.messageJSON(msg), "reply": h.optionalMessage(reply)})
+}
+
+func (h *handlers) requestHuman(c *gcontext.Context) error {
+	t, ok := h.userTicket(c)
+	if !ok {
+		return respondNotFound(c)
+	}
+	if err := h.svc.EscalateToLive(c.Context(), t.ID, "requested by user"); err != nil {
+		return serverError(c)
+	}
+	tj, err := h.reload(c, t.ID)
+	if err != nil {
+		return serverError(c)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ticket": tj})
+}
+
+// recording serves a recording's audio to whoever may see its ticket.
+func (h *handlers) recording(c *gcontext.Context) error {
+	rs, ok := h.svc.Store().(RecordingStore)
+	if !ok {
+		return respondNotFound(c)
+	}
+	ticketID, _, err := rs.GetRecording(c.Context(), c.Param("id"))
+	if err != nil {
+		return respondNotFound(c)
+	}
+	t, err := h.svc.Store().GetTicket(c.Context(), ticketID)
+	if err != nil || !h.mayAccess(c, t) {
+		return respondNotFound(c)
+	}
+	_, rec, audio, err := h.svc.OpenRecording(c.Context(), c.Param("id"))
+	if err != nil {
+		return respondNotFound(c)
+	}
+	// Only audio types are served as such; anything else is a download.
+	ctype := rec.MimeType
+	if !strings.HasPrefix(strings.ToLower(ctype), "audio/") {
+		ctype = "application/octet-stream"
+	}
+	c.SetHeader("Cache-Control", "private, no-store")
+	c.SetHeader("X-Content-Type-Options", "nosniff")
+	return c.Bytes(http.StatusOK, ctype, audio)
+}
+
+// --- staff handlers ---
+
+func (h *handlers) staffList(c *gcontext.Context) error {
+	s := currentStaff(c)
+	list, err := h.svc.Store().ListTickets(c.Context(), TicketFilter{
+		TenantID:           s.TenantID,
+		Mode:               ModeLive,
+		TargetPanel:        s.Panel,
+		IncludeEmptyTarget: s.Panel == h.svc.DefaultPanel(),
+	})
+	if err != nil {
+		return serverError(c)
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, t := range list {
+		if t.Mode == ModeLive && h.staffMay(s, t) {
+			out = append(out, h.ticketJSON(t, false))
+		}
+	}
+	return c.JSON(http.StatusOK, map[string]any{"tickets": out})
+}
+
+func (h *handlers) staffShow(c *gcontext.Context) error {
+	t, ok := h.staffTicket(c)
+	if !ok {
+		return respondNotFound(c)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ticket": h.ticketJSON(t, true)})
+}
+
+func (h *handlers) staffMessage(c *gcontext.Context) error {
+	t, ok := h.staffTicket(c)
+	if !ok {
+		return respondNotFound(c)
+	}
+	var body messageBody
+	if !bindJSON(c, &body, false) || !h.checkMessage(c, body.Message) {
+		return nil
+	}
+	s := currentStaff(c)
+	msg, err := h.svc.SendAgentMessage(c.Context(), t.ID, s.ID, s.Name, s.Role, body.Message)
+	if err != nil {
+		return serverError(c)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"message": h.messageJSON(msg)})
+}
+
+func (h *handlers) staffResolve(c *gcontext.Context) error {
+	t, ok := h.staffTicket(c)
+	if !ok {
+		return respondNotFound(c)
+	}
+	var body struct {
+		Notes string `json:"notes"`
+	}
+	if !bindJSON(c, &body, true) {
+		return nil
+	}
+	if utf8.RuneCountInString(body.Notes) > h.opts.MaxMessageLen {
+		return failure(c, http.StatusUnprocessableEntity, "message_too_long")
+	}
+	if err := h.svc.ResolveTicket(c.Context(), t.ID, strings.TrimSpace(body.Notes)); err != nil {
+		return serverError(c)
+	}
+	tj, err := h.reload(c, t.ID)
+	if err != nil {
+		return serverError(c)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"ticket": tj})
+}
