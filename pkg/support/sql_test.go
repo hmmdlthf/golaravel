@@ -189,14 +189,14 @@ func storeContract(t *testing.T, s fullStore) {
 	// Listing filters.
 	want("by user", list(TicketFilter{UserKey: "u2"}), "T2", "T3")
 	want("by status", list(TicketFilter{Status: StatusEscalated}), "T4")
-	want("by tenant", list(TicketFilter{TenantID: "other"}), "T3", "T2", "T4") // a ticket without a tenant matches any
+	want("by tenant", list(TicketFilter{TenantID: "other"}), "T3")
 	want("by category", list(TicketFilter{Category: CategoryBug}), "T1")
 	want("by mode", list(TicketFilter{Mode: ModeLive}), "T2", "T4")
 	want("by department", list(TicketFilter{Department: "Customer Support"}), "T1")
 	want("by target", list(TicketFilter{TargetPanel: "owner"}), "T1", "T4")
 	want("by target, empty included", list(TicketFilter{TargetPanel: "owner", IncludeEmptyTarget: true}), "T1", "T2", "T3", "T4")
-	want("by panel", list(TicketFilter{PanelID: "client"}), "T1", "T2", "T3", "T4")
-	want("by panel, other", list(TicketFilter{PanelID: "admin"}), "T2", "T3", "T4")
+	want("by panel", list(TicketFilter{PanelID: "client"}), "T1")
+	want("by panel, other", list(TicketFilter{PanelID: "admin"}))
 	want("search 50%", list(TicketFilter{Search: "50%"}), "T2")
 	want("search _", list(TicketFilter{Search: "5_ off"}))
 	want("search subject", list(TicketFilter{Search: "500 OFF"}), "T3")
@@ -209,6 +209,26 @@ func storeContract(t *testing.T, s fullStore) {
 			}
 		}
 	}
+
+	// Tenant and panel filters are strict: a ticket with none matches neither.
+	for _, x := range []*Ticket{
+		{ID: "S1", TenantID: "t1", PanelID: "p1"}, {ID: "S2", TenantID: "t2", PanelID: "p2"}, {ID: "S3"},
+	} {
+		x.Mode, x.Status = ModeAI, StatusOpen
+		must(s.CreateTicket(ctx, x))
+	}
+	scoped := func(f TicketFilter) map[string]bool {
+		got := list(f)
+		for id := range got {
+			if id[0] != 'S' {
+				delete(got, id)
+			}
+		}
+		return got
+	}
+	want("strict tenant", scoped(TicketFilter{TenantID: "t1"}), "S1")
+	want("strict panel", scoped(TicketFilter{PanelID: "p2"}), "S2")
+	want("no filter", scoped(TicketFilter{}), "S1", "S2", "S3")
 
 	// Intakes, oldest first, filtered.
 	for _, i := range []*Intake{

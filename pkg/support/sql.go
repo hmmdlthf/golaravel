@@ -309,8 +309,8 @@ func likeEscape(v string) string {
 }
 
 // ListTickets returns the matching tickets without messages, most recently
-// updated first. As in the memory store, a ticket with no tenant or panel
-// matches every tenant or panel filter.
+// updated first. A tenant or panel filter matches only tickets with exactly
+// that tenant or panel.
 func (s *SQLStore) ListTickets(ctx context.Context, f TicketFilter) ([]*Ticket, error) {
 	var where []string
 	var args []any
@@ -320,14 +320,8 @@ func (s *SQLStore) ListTickets(ctx context.Context, f TicketFilter) ([]*Ticket, 
 			args = append(args, v)
 		}
 	}
-	orEmpty := func(col, v string) {
-		if v != "" {
-			where = append(where, "("+col+" = '' OR "+col+" = ?)")
-			args = append(args, v)
-		}
-	}
-	orEmpty("tenant_id", f.TenantID)
-	orEmpty("panel_id", f.PanelID)
+	eq("tenant_id", f.TenantID)
+	eq("panel_id", f.PanelID)
 	eq("category", f.Category)
 	eq("mode", f.Mode)
 	eq("status", f.Status)

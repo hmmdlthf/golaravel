@@ -253,10 +253,10 @@ func (s *MemorySupportStore) ListTickets(ctx context.Context, filter TicketFilte
 
 	list := make([]*Ticket, 0, len(s.tickets))
 	for _, t := range s.tickets {
-		if filter.TenantID != "" && t.TenantID != "" && t.TenantID != filter.TenantID {
+		if filter.TenantID != "" && t.TenantID != filter.TenantID {
 			continue
 		}
-		if filter.PanelID != "" && t.PanelID != "" && t.PanelID != filter.PanelID {
+		if filter.PanelID != "" && t.PanelID != filter.PanelID {
 			continue
 		}
 		if filter.Category != "" && t.Category != filter.Category {
