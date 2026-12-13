@@ -134,3 +134,40 @@ func endNotice(lang, state, title string) string {
 	}
 	return strings.ReplaceAll(text, "{title}", title)
 }
+
+// planTexts holds the lines the planner itself shows the user, by language
+// and then key.
+var planTexts = map[string]map[string]string{
+	"en": {
+		"limit":  "I have planned this walk as far as I can. Tell me in the chat what you still need and we will start again.",
+		"failed": "I could not work out the steps for this page. Tell me in the chat what you are trying to do.",
+	},
+	"si": {
+		"limit":  "මට මෙම මඟපෙන්වීම සැලසුම් කළ හැකි උපරිමයට සැලසුම් කළා. ඔබට තවත් අවශ්‍ය දේ චැට් එකේ කියන්න, අපි නැවත ආරම්භ කරමු.",
+		"failed": "මට මෙම පිටුවේ පියවර සකස් කළ නොහැකි විය. ඔබ කරන්නට යන දේ චැට් එකේ කියන්න.",
+	},
+	"ta": {
+		"limit":  "இந்த வழிகாட்டலை என்னால் முடிந்தவரை திட்டமிட்டுவிட்டேன். இன்னும் என்ன தேவை என்பதை அரட்டையில் சொல்லுங்கள், மீண்டும் தொடங்குவோம்.",
+		"failed": "இந்தப் பக்கத்திற்கான படிகளை என்னால் தீர்மானிக்க முடியவில்லை. நீங்கள் என்ன செய்ய முயல்கிறீர்கள் என்பதை அரட்டையில் சொல்லுங்கள்.",
+	},
+	"ar": {
+		"limit":  "خططت لهذا الإرشاد قدر ما أستطيع. أخبرني في المحادثة بما تحتاجه بعد ذلك وسنبدأ من جديد.",
+		"failed": "لم أتمكن من تحديد خطوات هذه الصفحة. أخبرني في المحادثة بما تحاول فعله.",
+	},
+	"es": {
+		"limit":  "He planificado esta guía hasta donde puedo. Dígame en el chat qué necesita todavía y empezaremos de nuevo.",
+		"failed": "No pude determinar los pasos de esta página. Dígame en el chat qué intenta hacer.",
+	},
+	"de": {
+		"limit":  "Ich habe diese Anleitung so weit geplant, wie ich kann. Schreiben Sie mir im Chat, was Sie noch brauchen, dann beginnen wir von vorn.",
+		"failed": "Ich konnte die Schritte für diese Seite nicht bestimmen. Schreiben Sie mir im Chat, was Sie vorhaben.",
+	},
+}
+
+// planText returns a planner line in lang; English is the fallback.
+func planText(lang, key string) string {
+	if text, ok := planTexts[strings.ToLower(strings.TrimSpace(lang))][key]; ok {
+		return text
+	}
+	return planTexts["en"][key]
+}

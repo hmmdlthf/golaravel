@@ -17,7 +17,6 @@ import (
 const (
 	maxFound       = 5                // screens find_screen returns
 	maxActions     = 50               // actions Report stores per call
-	maxDetailRunes = 100              // Action.Detail
 	maxGoalRunes   = 300              // Walk.Goal
 	maxValuesRunes = 4000             // Walk.Values
 	updateTries    = 5                // Store.Update attempts on ErrStale
@@ -590,6 +589,11 @@ func actionOK(a Action) bool {
 	}
 }
 
+// End ends the viewer's walk in state, one of done, stuck, stopped, left,
+// mismatch or failed. A walk that already ended is left as it is and nil is
+// returned. The walk is stored as ended first; the log row is best effort,
+// the event and the notice go out whatever happens to it, and its error is
+// returned last.
 func (g *Guide) End(ctx context.Context, v Viewer, walkID, state string) error {
 	w, v, err := g.owned(ctx, v, walkID)
 	if err != nil {
@@ -604,7 +608,14 @@ func (g *Guide) End(ctx context.Context, v Viewer, walkID, state string) error {
 	if g.idle(w) {
 		return g.expire(ctx, w.ID, true, v.Ticket)
 	}
-	w, wrote, err := g.mutate(ctx, w.ID, func(w *Walk) bool {
+	_, err = g.endWalk(ctx, w.ID, state, v.Ticket)
+	return err
+}
+
+// endWalk ends the walk when it still runs: state, event, log row and
+// notice. ended is false when the walk had already ended.
+func (g *Guide) endWalk(ctx context.Context, id, state string, t *support.Ticket) (ended bool, err error) {
+	w, wrote, err := g.mutate(ctx, id, func(w *Walk) bool {
 		if !isActive(w) {
 			return false
 		}
@@ -612,19 +623,17 @@ func (g *Guide) End(ctx context.Context, v Viewer, walkID, state string) error {
 		return true
 	})
 	if err != nil || !wrote {
-		return err
+		return false, err
 	}
 	by := ActorAI
 	if state == StateStopped || state == StateLeft {
 		by = ActorUser
 	}
-	// The walk is stored as ended. The log is best effort: the event and the
-	// notice go out whatever happens to it, and its error is returned last.
 	a := &Action{ID: newID("A-"), WalkID: w.ID, Kind: ActionEnd, By: by, Detail: state, At: g.cfg.Now()}
 	logErr := g.cfg.Store.AddActions(ctx, a)
 	g.emit(WalkEndedEvent{Walk: cloneForEvent(w)})
 	if logErr == nil {
 		g.emit(ActionEvent{Walk: cloneForEvent(w), Action: *a})
 	}
-	return errors.Join(logErr, g.notice(ctx, w, v.Ticket))
+	return true, errors.Join(logErr, g.notice(ctx, w, t))
 }
