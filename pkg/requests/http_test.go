@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	gcontext "github.com/golaravel/golaravel/pkg/context"
 	"github.com/golaravel/golaravel/pkg/ratelimit"
@@ -920,4 +921,90 @@ type failingStore struct{ *MemoryStore }
 
 func (failingStore) Items(context.Context, ItemFilter) ([]*Item, error) {
 	return nil, errors.New("secret-token exploded")
+}
+
+func TestHistoryFor(t *testing.T) {
+	at := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	rows := []*History{
+		{From: "", To: StatePending, By: "chat", At: at},
+		{From: StatePending, To: StatePending, Stage: ownerT1, By: "own", At: at},
+		{From: StateQuoted, To: StateQuoted, Stage: superAdmin, By: "sup", Reason: "pass 60000", At: at},
+		{From: StateQuoted, To: StateQuoted, Stage: ownerT1, By: "own", Reason: "pay", At: at},
+		{From: StateQuoted, To: StateQuoted, By: "requester", Reason: "accept", At: at},
+		{From: StateWithDeveloper, To: StateQuoted, Stage: Stage{Name: StageDeveloper}, By: "dev", Reason: "quote", At: at},
+		{From: StateQuoted, To: StateQuoted, Stage: Stage{Name: StageDeveloper}, By: "dev", Reason: "new quote", At: at},
+	}
+	reasons := func(a *Approver) string {
+		var parts []string
+		for _, x := range historyFor(a, rows) {
+			parts = append(parts, x.Stage+"/"+x.By+"/"+x.Reason)
+		}
+		return strings.Join(parts, " ")
+	}
+	// A level sees its own rows whole, its own price decisions, and bare rows
+	// for the rest; other levels' price decisions and requesters' answers are gone.
+	if got, want := reasons(ownerT2Approver()), "// // // //"; got != want {
+		t.Errorf("owner t2: %q, want %q", got, want)
+	}
+	if got, want := reasons(ownerApprover()), "// owner/own/ owner/own/pay // //"; got != want {
+		t.Errorf("owner t1: %q, want %q", got, want)
+	}
+	if got, want := reasons(superApprover()), "// // super_admin/sup/pass 60000 // //"; got != want {
+		t.Errorf("super admin: %q, want %q", got, want)
+	}
+	// The developer sees everything but the levels' price decisions.
+	if got, want := reasons(devApprover()), "/chat/ owner/own/ developer/dev/quote developer/dev/new quote"; got != want {
+		t.Errorf("developer: %q, want %q", got, want)
+	}
+	// A bare row carries no stage, no approver and no reason.
+	b, _ := json.Marshal(historyFor(ownerT2Approver(), rows[1:2])[0])
+	if strings.Contains(string(b), "own") || strings.Contains(string(b), "stage") || strings.Contains(string(b), "reason") {
+		t.Errorf("bare row = %s", b)
+	}
+}
+
+func TestItemHistoryAndQuoteAreFilteredPerViewer(t *testing.T) {
+	ctx := context.Background()
+	f := pricingFixture(t, nil)
+	a := newHTTPApp(t, f, Options{})
+	it := f.atDeveloper(t, "a")
+	f.addRequester(t, it, "b")
+	wantResp(t, a.do("POST", itemPath(it.ID, "/quote"), hDev(), map[string]any{"amount": 500}), 200, "")
+	wantResp(t, a.do("POST", itemPath(it.ID, "/price"), hSuper(), map[string]any{"choice": "pass", "amount": 60000}), 200, "")
+	owner2 := map[string]string{"X-Approver": "own2", "X-Stage": "owner", "X-Tenant": "t2"}
+
+	body := func(who map[string]string) string {
+		w := a.do("GET", itemPath(it.ID, ""), who, nil)
+		wantResp(t, w, 200, "")
+		return w.Body.String()
+	}
+	b2 := body(owner2)
+	for _, bad := range []string{`"quote"`, `"by":"own"`, `"by":"sup"`, `"by":"dev"`, "pass", `"pay"`, "60000"} {
+		if strings.Contains(b2, bad) {
+			t.Errorf("owner t2 sees %q: %s", bad, b2)
+		}
+	}
+	if list := a.do("GET", "/requests/items?view=price", owner2, nil).Body.String(); strings.Contains(list, `"quote"`) {
+		t.Errorf("list leaks the quote: %s", list)
+	}
+	if bs := body(hSuper()); !strings.Contains(bs, `"reason":"pass 60000"`) || strings.Contains(bs, `"quote"`) || strings.Contains(bs, `"by":"own"`) {
+		t.Errorf("super admin: %s", bs)
+	}
+	bd := body(hDev())
+	if !strings.Contains(bd, `"quote":500`) || strings.Contains(bd, "pass") {
+		t.Errorf("developer: %s", bd)
+	}
+
+	// A stage whose only requester dropped can no longer open the item.
+	src := f.source(t, it.ID, "SRC-b")
+	src.Dropped = true
+	if err := f.store.Tx(ctx, func(tx Tx) error { return tx.UpdateSource(ctx, src) }); err != nil {
+		t.Fatal(err)
+	}
+	unknown := a.do("GET", itemPath("REQ-00000000000000000000000000000000", ""), owner2, nil).Body.String()
+	for _, rest := range []string{"", "/price"} {
+		if w := a.do("GET", itemPath(it.ID, rest), owner2, nil); w.Code != 404 || w.Body.String() != unknown {
+			t.Errorf("dropped%s: %d %q", rest, w.Code, w.Body.String())
+		}
+	}
 }

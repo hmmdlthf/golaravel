@@ -167,9 +167,13 @@ func waitingStages(a *Approver, item *Item, sources []*Source, decs []*Decision)
 	return out
 }
 
-// onLadder reports whether the approver's stage is on a requester's ladder.
+// onLadder reports whether the approver's stage is on the ladder of a
+// requester who has not dropped.
 func (a *Approver) onLadder(sources []*Source) bool {
 	for _, s := range sources {
+		if s.Dropped {
+			continue
+		}
 		for _, st := range s.Ladder {
 			if a.stageMatches(st) {
 				return true
