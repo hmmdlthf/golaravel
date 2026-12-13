@@ -58,6 +58,9 @@ type WebhookTracker interface {
 	Webhook(h http.Header, body []byte) (issue int, relevant bool, err error)
 }
 
+// agreedLabel is the label put on an issue whose price every requester agreed to.
+const agreedLabel = "agreed"
+
 // ErrBadSignature is returned by a WebhookTracker for a call it cannot trust.
 var ErrBadSignature = errors.New("requests: bad webhook signature")
 
@@ -87,7 +90,7 @@ func neutralise(s string) string {
 		next := i + 1
 		digitNext := next < len(rs) && rs[next] >= '0' && rs[next] <= '9'
 		switch {
-		case r == '@', r == '#' && digitNext:
+		case r == '@', r == '#' && digitNext, r == ']' && next < len(rs) && rs[next] == '(': // [x](/path)
 			sb.WriteRune(zeroWidth)
 		case r == '-' && digitNext && i >= 2 && lower(i-2) == 'g' && lower(i-1) == 'h': // GH-12
 			sb.WriteRune(zeroWidth)
@@ -183,6 +186,12 @@ func Resolve(i *Item, is *Issue, pricing bool, acceptedLabel string) (to State, 
 		}
 		return StateRejected, i.Quote, ""
 	}
+	labelled := false
+	for _, l := range is.Labels {
+		if acceptedLabel != "" && strings.EqualFold(l, acceptedLabel) {
+			labelled = true
+		}
+	}
 	free := false
 	if q := is.Quote; q != nil && (q.Free || q.Amount > 0) {
 		if !pricing || i.Kind != "feature" {
@@ -192,6 +201,9 @@ func Resolve(i *Item, is *Issue, pricing bool, acceptedLabel string) (to State, 
 		} else {
 			amount := q.Amount
 			if declinedQuote(i) && *i.Quote == amount {
+				if labelled {
+					return StateAccepted, i.Quote, note // the label still revives it
+				}
 				return keep() // every requester declined this very price
 			}
 			if i.State == StateAgreed {
@@ -203,13 +215,8 @@ func Resolve(i *Item, is *Issue, pricing bool, acceptedLabel string) (to State, 
 			return StateQuoted, &amount, ""
 		}
 	}
-	if free {
+	if free || labelled {
 		return StateAccepted, i.Quote, note
-	}
-	for _, l := range is.Labels {
-		if acceptedLabel != "" && strings.EqualFold(l, acceptedLabel) {
-			return StateAccepted, i.Quote, note
-		}
 	}
 	return StateWithDeveloper, i.Quote, note
 }
@@ -236,8 +243,13 @@ func noteJobID(itemID, note string, commentID int64) string {
 
 // ---- sync ----
 
-// syncWindow is how long an item that nobody touches is still synced.
-const syncWindow = 90 * 24 * time.Hour
+// syncWindow is how long an item that nobody touches is still synced;
+// endedSyncWindow is the same for a done or rejected item, whose issue is
+// closed and rarely changes again.
+const (
+	syncWindow      = 90 * 24 * time.Hour
+	endedSyncWindow = 7 * 24 * time.Hour
+)
 
 // SyncIssue reads the issue and moves its item to the state the issue's facts
 // give. An issue no item owns is not an error. It does nothing without a
@@ -265,8 +277,9 @@ func (q *Queue) syncIssue(ctx context.Context, number int) (bool, error) {
 	}
 	var after *Item
 	var from State
+	var offers []*PriceOfferedEvent
 	err = q.cfg.Store.Tx(ctx, func(tx Tx) error {
-		after = nil
+		after, offers = nil, nil
 		cur, err := tx.Item(ctx, item.ID)
 		if err != nil {
 			return err
@@ -307,7 +320,7 @@ func (q *Queue) syncIssue(ctx context.Context, number int) (bool, error) {
 			}
 		}
 		if to == StateQuoted {
-			if err := q.startQuoteWalk(ctx, tx, cur); err != nil {
+			if offers, err = q.startQuoteWalk(ctx, tx, cur); err != nil {
 				return err
 			}
 		}
@@ -321,6 +334,7 @@ func (q *Queue) syncIssue(ctx context.Context, number int) (bool, error) {
 		return false, nil
 	}
 	q.emit(&ItemChangedEvent{Item: after, From: from, To: after.State})
+	q.emitOffers(offers)
 	return from != after.State, nil
 }
 
@@ -359,7 +373,8 @@ func (q *Queue) enqueueNote(ctx context.Context, tx Tx, i *Item, is *Issue, note
 }
 
 // Sync reads every issue that could have changed without telling us (an
-// event that was missed) and applies it. It returns how many items changed
+// event that was missed) and applies it: items at the developer stage untouched
+// for at most 90 days, done or rejected ones for at most 7 days. It returns how many items changed
 // state. A failing issue is reported as an ErrorEvent and does not stop the
 // others; the first error is returned at the end.
 func (q *Queue) Sync(ctx context.Context) (changed int, err error) {
@@ -372,7 +387,8 @@ func (q *Queue) Sync(ctx context.Context) (changed int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	cutoff := q.cfg.Now().Add(-syncWindow)
+	now := q.cfg.Now()
+	cutoff, endedCutoff := now.Add(-syncWindow), now.Add(-endedSyncWindow)
 	var first error
 	for _, i := range items {
 		if ctx.Err() != nil {
@@ -381,7 +397,9 @@ func (q *Queue) Sync(ctx context.Context) (changed int, err error) {
 			}
 			break
 		}
-		if i.IssueNumber <= 0 || i.UpdatedAt.Before(cutoff) || (i.State == StateRejected && i.RejectedBy != StageDeveloper) {
+		ended := i.State == StateDone || i.State == StateRejected
+		if i.IssueNumber <= 0 || i.UpdatedAt.Before(cutoff) || (ended && i.UpdatedAt.Before(endedCutoff)) ||
+			(i.State == StateRejected && i.RejectedBy != StageDeveloper) {
 			continue
 		}
 		moved, err := q.syncIssue(ctx, i.IssueNumber)
@@ -465,9 +483,17 @@ func (q *Queue) ensureIssue(ctx context.Context, item *Item) (*Item, error) {
 				return err
 			}
 			if cur.IssueNumber == 0 {
-				cur.IssueNumber, cur.IssueURL, cur.UpdatedAt = is.Number, is.URL, q.cfg.Now()
+				now := q.cfg.Now()
+				cur.IssueNumber, cur.IssueURL, cur.UpdatedAt = is.Number, is.URL, now
 				if err := tx.UpdateItem(ctx, cur); err != nil {
 					return err
+				}
+				if cur.State == StateMerged {
+					// Merged while the issue was being made: the merge saw no
+					// issue to close, so close it now.
+					if err := q.enqueueMergedIssueJobs(ctx, tx, cur, now); err != nil {
+						return err
+					}
 				}
 			}
 			stored = cur
@@ -546,6 +572,9 @@ func (q *Queue) handleIssueClose(ctx context.Context, j *Job) error {
 	if err != nil || item == nil {
 		return err
 	}
+	if item.State != StateMerged && item.State != StateRejected {
+		return nil // the item moved on since the close was queued
+	}
 	is, err := q.cfg.Tracker.Get(ctx, item.IssueNumber)
 	if err != nil {
 		return err
@@ -569,6 +598,9 @@ func (q *Queue) handleIssueLabel(ctx context.Context, j *Job) error {
 	item, err := q.issueTarget(ctx, j, false)
 	if err != nil || item == nil {
 		return err
+	}
+	if p.Label == agreedLabel && item.State != StateAgreed {
+		return nil // the item moved on since the label was queued
 	}
 	return q.cfg.Tracker.AddLabel(ctx, item.IssueNumber, p.Label)
 }

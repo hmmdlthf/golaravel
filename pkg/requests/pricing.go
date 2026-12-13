@@ -219,10 +219,11 @@ func (q *Queue) resetWalk(ctx context.Context, tx Tx, item *Item) error {
 
 // startQuoteWalk starts the price walk of an item that entered the quoted
 // state or got another quote: the old walk is forgotten, every requester is
-// in again, and the quote goes down the ladders.
-func (q *Queue) startQuoteWalk(ctx context.Context, tx Tx, item *Item) error {
+// in again, and the quote goes down the ladders. It returns the offers made,
+// to be published once the transaction commits.
+func (q *Queue) startQuoteWalk(ctx context.Context, tx Tx, item *Item) ([]*PriceOfferedEvent, error) {
 	if err := q.resetWalk(ctx, tx, item); err != nil {
-		return err
+		return nil, err
 	}
 	return q.advanceWalk(ctx, tx, item, q.cfg.Now())
 }
@@ -230,18 +231,20 @@ func (q *Queue) startQuoteWalk(ctx context.Context, tx Tx, item *Item) error {
 // advanceWalk applies the decisions so far to every requester still in the
 // walk, tells the ones whose fate changed, and settles the item when every
 // requester is dropped or has a payer. Each notice is queued when the fate
-// changes, so it is sent once per requester and walk.
-func (q *Queue) advanceWalk(ctx context.Context, tx Tx, item *Item, now time.Time) error {
+// changes, so it is sent once per requester and walk. It returns one
+// PriceOfferedEvent per requester offered a price in this call, for the caller
+// to publish after the commit.
+func (q *Queue) advanceWalk(ctx context.Context, tx Tx, item *Item, now time.Time) (offers []*PriceOfferedEvent, err error) {
 	if item.State != StateQuoted || item.Quote == nil {
-		return nil
+		return nil, nil
 	}
 	sources, err := tx.Sources(ctx, item.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	decs, err := tx.Decisions(ctx, item.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	dm := decisionMap(decs)
 	for _, s := range sources {
@@ -259,14 +262,17 @@ func (q *Queue) advanceWalk(ctx context.Context, tx Tx, item *Item, now time.Tim
 		case w.offer != nil:
 			s.Offer, key = w.offer, "price"
 			args = map[string]string{"amount": formatAmount(*w.offer), "currency": q.cfg.Pricing.Currency}
+			offers = append(offers, &PriceOfferedEvent{
+				Item: item, SourceID: s.ID, TicketID: s.TicketID, Amount: *w.offer, Currency: q.cfg.Pricing.Currency,
+			})
 		default:
 			continue
 		}
 		if err := tx.UpdateSource(ctx, s); err != nil {
-			return err
+			return nil, err
 		}
 		if err := q.noticeFor(ctx, tx, item, s, now, key, args); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	live, paid := 0, 0
@@ -284,20 +290,27 @@ func (q *Queue) advanceWalk(ctx context.Context, tx Tx, item *Item, now time.Tim
 		// The item keeps the declined amount, so the issue that still shows
 		// the same /quote does not bring it back.
 		if err := q.applyMove(ctx, tx, item, StateRejected, pricingBy, allDeclined, now); err != nil {
-			return err
+			return nil, err
 		}
 		amount := *item.Quote
 		if err := q.enqueueIssueJob(ctx, tx, item, JobIssueComment, map[string]string{"text": allDeclined}, declinedJobID(item.ID, "comment", amount, item.Version), now); err != nil {
-			return err
+			return nil, err
 		}
-		return q.enqueueIssueJob(ctx, tx, item, JobIssueClose, map[string]string{"reason": "not_planned"}, declinedJobID(item.ID, "close", amount, item.Version), now)
+		return offers, q.enqueueIssueJob(ctx, tx, item, JobIssueClose, map[string]string{"reason": "not_planned"}, declinedJobID(item.ID, "close", amount, item.Version), now)
 	case paid == live:
 		if err := q.applyMove(ctx, tx, item, StateAgreed, pricingBy, "", now); err != nil {
-			return err
+			return nil, err
 		}
-		return q.enqueueIssueJob(ctx, tx, item, JobIssueLabel, map[string]string{"label": "agreed"}, newID("JOB-"), now)
+		return offers, q.enqueueIssueJob(ctx, tx, item, JobIssueLabel, map[string]string{"label": agreedLabel}, newID("JOB-"), now)
 	}
-	return nil
+	return offers, nil
+}
+
+// emitOffers publishes the offers a committed transaction made.
+func (q *Queue) emitOffers(offers []*PriceOfferedEvent) {
+	for _, o := range offers {
+		q.emit(o)
+	}
 }
 
 // enqueueIssueJob adds a tracker job; without a tracker there is nothing to do.
@@ -354,8 +367,9 @@ func (q *Queue) SetQuote(ctx context.Context, a *Approver, id string, amount int
 	}
 	var changed *Item
 	var from State
+	var offers []*PriceOfferedEvent
 	err := q.cfg.Store.Tx(ctx, func(tx Tx) error {
-		changed = nil
+		changed, offers = nil, nil
 		item, err := tx.Item(ctx, id)
 		if err != nil {
 			return err
@@ -395,7 +409,7 @@ func (q *Queue) SetQuote(ctx context.Context, a *Approver, id string, amount int
 			if err := q.applyMove(ctx, tx, item, to, a.ID, "", now); err != nil {
 				return err
 			}
-			if err := q.startQuoteWalk(ctx, tx, item); err != nil {
+			if offers, err = q.startQuoteWalk(ctx, tx, item); err != nil {
 				return err
 			}
 		}
@@ -407,6 +421,7 @@ func (q *Queue) SetQuote(ctx context.Context, a *Approver, id string, amount int
 	}
 	if changed != nil {
 		q.emit(&ItemChangedEvent{Item: changed, From: from, To: changed.State})
+		q.emitOffers(offers)
 	}
 	return nil
 }
@@ -538,8 +553,9 @@ func (q *Queue) DecidePrice(ctx context.Context, a *Approver, id, choice string,
 	}
 	var changed *Item
 	var from State
+	var offers []*PriceOfferedEvent
 	err := q.cfg.Store.Tx(ctx, func(tx Tx) error {
-		changed = nil
+		changed, offers = nil, nil
 		item, _, stage, above, err := q.waitingFor(ctx, tx, a, id)
 		if err != nil {
 			return err
@@ -561,7 +577,7 @@ func (q *Queue) DecidePrice(ctx context.Context, a *Approver, id, choice string,
 		}); err != nil {
 			return err
 		}
-		if err := q.advanceWalk(ctx, tx, item, now); err != nil {
+		if offers, err = q.advanceWalk(ctx, tx, item, now); err != nil {
 			return err
 		}
 		changed = item
@@ -573,6 +589,7 @@ func (q *Queue) DecidePrice(ctx context.Context, a *Approver, id, choice string,
 	if changed.State != from {
 		q.emit(&ItemChangedEvent{Item: changed, From: from, To: changed.State})
 	}
+	q.emitOffers(offers)
 	return nil
 }
 
@@ -589,8 +606,9 @@ func (q *Queue) RequesterAnswer(ctx context.Context, user *support.Identity, id 
 	}
 	var changed *Item
 	var from State
+	var offers []*PriceOfferedEvent
 	err := q.cfg.Store.Tx(ctx, func(tx Tx) error {
-		changed = nil
+		changed, offers = nil, nil
 		item, err := tx.Item(ctx, id)
 		if err != nil {
 			return err
@@ -645,7 +663,7 @@ func (q *Queue) RequesterAnswer(ctx context.Context, user *support.Identity, id 
 		}); err != nil {
 			return err
 		}
-		if err := q.advanceWalk(ctx, tx, item, now); err != nil {
+		if offers, err = q.advanceWalk(ctx, tx, item, now); err != nil {
 			return err
 		}
 		changed = item
@@ -657,5 +675,6 @@ func (q *Queue) RequesterAnswer(ctx context.Context, user *support.Identity, id 
 	if changed.State != from {
 		q.emit(&ItemChangedEvent{Item: changed, From: from, To: changed.State})
 	}
+	q.emitOffers(offers)
 	return nil
 }

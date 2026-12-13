@@ -121,3 +121,73 @@ func TestDeveloperActionsRefusedWithTracker(t *testing.T) {
 		t.Errorf("state = %s", got)
 	}
 }
+
+func TestAcceptOnAQuotedItemClearsTheWalk(t *testing.T) {
+	ctx := context.Background()
+	f := pricingFixture(t, nil)
+	it := f.atDeveloper(t, "a")
+	f.addRequester(t, it, "b")
+	if err := f.q.SetQuote(ctx, dev, it.ID, 50000, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "pass", 50000); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, ownerApprover(), it.ID, "decline", 0); err != nil {
+		t.Fatal(err)
+	}
+	if s := f.source(t, it.ID, ""); !s.Dropped {
+		t.Fatalf("source not dropped: %+v", s)
+	}
+	if err := f.q.Accept(ctx, dev, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := f.itemOf(t, "a")
+	if got.State != StateAccepted || got.Quote != nil {
+		t.Fatalf("item = %+v", got)
+	}
+	for _, id := range []string{"", "SRC-b"} {
+		if s := f.source(t, it.ID, id); s.Dropped || s.Payer != "" || s.Offer != nil {
+			t.Fatalf("source %q = %+v", id, s)
+		}
+	}
+	if decs, _ := f.store.Decisions(ctx, it.ID); len(decs) != 0 {
+		t.Fatalf("decisions = %+v", decs)
+	}
+	f.work(t)
+	for _, id := range []string{"a", "b"} {
+		if noticeCount(f, t, id, "was accepted and is planned") != 1 {
+			t.Errorf("requester %s was not told: %q", id, f.notices(t, id))
+		}
+	}
+}
+
+func TestReopenAfterAgreedAndDoneClearsTheWalk(t *testing.T) {
+	ctx := context.Background()
+	f := pricingFixture(t, nil)
+	it := f.atDeveloper(t, "a")
+	if err := f.q.SetQuote(ctx, dev, it.ID, 50000, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.DecidePrice(ctx, superApprover(), it.ID, "pay", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.Done(ctx, dev, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.itemOf(t, "a"); got.State != StateDone || got.Quote == nil {
+		t.Fatalf("done item lost its price: %+v", got)
+	}
+	if err := f.q.Reopen(ctx, dev, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.itemOf(t, "a"); got.State != StateWithDeveloper || got.Quote != nil {
+		t.Fatalf("item = %+v", got)
+	}
+	if s := f.source(t, it.ID, ""); s.Payer != "" || s.Offer != nil {
+		t.Fatalf("source = %+v", s)
+	}
+	if decs, _ := f.store.Decisions(ctx, it.ID); len(decs) != 0 {
+		t.Fatalf("decisions = %+v", decs)
+	}
+}

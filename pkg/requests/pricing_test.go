@@ -775,6 +775,43 @@ func TestPriceNoticeIsSentOncePerWalk(t *testing.T) {
 	}
 }
 
+func TestPriceOfferedEventOncePerRequesterAndWalk(t *testing.T) {
+	ctx := context.Background()
+	f := pricingFixture(t, nil)
+	it := f.atDeveloper(t, "a")
+	f.addRequester(t, it, "b")
+	var got []*PriceOfferedEvent
+	f.q.OnEvent(func(e any) {
+		if ev, ok := e.(*PriceOfferedEvent); ok {
+			// Published after the commit: the store already holds the offer.
+			if s := f.source(t, ev.Item.ID, ev.SourceID); s.Offer == nil || *s.Offer != ev.Amount {
+				t.Errorf("event before the offer was stored: %+v", s)
+			}
+			got = append(got, ev)
+		}
+	})
+	if err := f.q.SetQuote(ctx, dev, it.ID, 50000, false); err != nil {
+		t.Fatal(err)
+	}
+	f.passedToRequesterRest(t, it)
+	if err := f.q.DecidePrice(ctx, ownerT2Approver(), it.ID, "pass", 60000); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.q.RequesterAnswer(ctx, requester("a", "t1"), it.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("%d events: %+v", len(got), got)
+	}
+	a, b := got[0], got[1]
+	if a.TicketID != "T-a" || a.Amount != 50000 || a.Currency != "EUR" || a.Item.ID != it.ID || a.SourceID == "" {
+		t.Errorf("a = %+v", a)
+	}
+	if b.TicketID != "T-b" || b.SourceID != "SRC-b" || b.Amount != 60000 {
+		t.Errorf("b = %+v", b)
+	}
+}
+
 func TestQuoteAfterAgreedIsRefusedWithANote(t *testing.T) {
 	ctx := context.Background()
 	tr := NewFakeTracker()
@@ -1102,7 +1139,7 @@ func TestDeclinedItemFollowsALabelOrAFreeQuote(t *testing.T) {
 			if free {
 				is.Quote = &Quote{Free: true, CommentID: 6}
 			} else {
-				is.Quote, is.Labels = nil, append(is.Labels, "accepted")
+				is.Labels = append(is.Labels, "accepted") // the old /quote is still the latest
 			}
 		})
 		if err := f.q.SyncIssue(ctx, 1); err != nil {

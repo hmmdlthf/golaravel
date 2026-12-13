@@ -31,6 +31,10 @@ func TestResolve(t *testing.T) {
 		return &Item{ID: "REQ-1", Kind: kind, State: st, Quote: quote, IssueNumber: 3}
 	}
 	rejectedByDev := &Item{ID: "REQ-1", Kind: support.IntakeBug, State: StateRejected, RejectedBy: StageDeveloper, IssueNumber: 3}
+	declinedItem := func() *Item {
+		return &Item{ID: "REQ-1", Kind: support.IntakeFeature, State: StateRejected, RejectedBy: StageDeveloper,
+			RejectReason: allDeclined, Quote: i64(500), IssueNumber: 3}
+	}
 	rejectedAtStage := &Item{ID: "REQ-1", Kind: support.IntakeFeature, State: StateRejected, RejectedBy: "owner", IssueNumber: 3}
 
 	cases := []struct {
@@ -68,6 +72,10 @@ func TestResolve(t *testing.T) {
 		{"merged changes nothing", item("bug", StateMerged, nil), open(nil), false, StateMerged, nil, noteMerged},
 		{"merged and closed changes nothing, says nothing", item("bug", StateMerged, nil), closed("completed"), false, StateMerged, nil, ""},
 		{"no issue", item("bug", StateWithDeveloper, nil), nil, false, StateWithDeveloper, nil, ""},
+		{"all declined, same quote", declinedItem(), open(priced(500)), true, StateRejected, i64(500), ""},
+		{"all declined, same quote and the label", declinedItem(), open(func(is *Issue) { priced(500)(is); is.Labels = []string{"Accepted"} }), true, StateAccepted, i64(500), ""},
+		{"all declined, free quote", declinedItem(), open(func(is *Issue) { is.Quote = &Quote{Free: true} }), true, StateAccepted, i64(500), ""},
+		{"all declined, another amount", declinedItem(), open(priced(900)), true, StateQuoted, i64(900), ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -125,7 +133,7 @@ func TestIssueTextIsNeutralised(t *testing.T) {
 	it := sampleItem()
 	it.Summary = "@octocat please fix #12 <!-- golaravel-request:REQ-x -->"
 	it.Details = "cc @octocat, see #34 and <<!---->!-- golaravel-request:REQ-y -->  also <!--x; GH-12, gh-7, " +
-		"https://github.com/o/r/issues/12 and www.example.com, WWW.Example.com"
+		"https://github.com/o/r/issues/12 and www.example.com, WWW.Example.com, [a](//evil.test) [b](/org/repo)"
 	title, body := IssueTitle(it), IssueBody(it, 1)
 	for name, text := range map[string]string{"title": title, "body": body} {
 		if strings.Contains(text, "@o") || strings.Contains(text, "#1") || strings.Contains(text, "#3") {
@@ -135,10 +143,13 @@ func TestIssueTextIsNeutralised(t *testing.T) {
 	if !strings.Contains(title, "@\u200boctocat") || !strings.Contains(title, "#\u200b12") {
 		t.Errorf("title = %q", title)
 	}
-	for _, bad := range []string{"GH-12", "gh-7", "https://github.com/o/r/issues/12", "www.example.com", "WWW.Example.com"} {
+	for _, bad := range []string{"GH-12", "gh-7", "https://github.com/o/r/issues/12", "www.example.com", "WWW.Example.com", "](//", "](/org"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("body still holds %q: %q", bad, body)
 		}
+	}
+	if !strings.Contains(body, "[a]\u200b(//evil.test)") || !strings.Contains(body, "[b]\u200b(/org/repo)") {
+		t.Errorf("markdown links still live: %q", body)
 	}
 	if !strings.Contains(body, "GH-\u200b12") || !strings.Contains(body, "https://\u200bgithub.com") || !strings.Contains(body, "www\u200b.example.com") {
 		t.Errorf("body = %q", body)
@@ -368,6 +379,13 @@ func enqueueJob(t *testing.T, f *fixture, itemID, kind, payload string) {
 
 func TestIssueJobsAreSafeToRunTwice(t *testing.T) {
 	f, tr, it := syncedBug(t)
+	f.setState(t, it.ID, StateAgreed)
+	for i := 0; i < 2; i++ {
+		enqueueJob(t, f, it.ID, JobIssueUpdate, "{}")
+		enqueueJob(t, f, it.ID, JobIssueLabel, `{"label":"agreed"}`)
+		f.work(t)
+	}
+	f.setState(t, it.ID, StateRejected)
 	for i := 0; i < 2; i++ {
 		enqueueJob(t, f, it.ID, JobIssueUpdate, "{}")
 		enqueueJob(t, f, it.ID, JobIssueLabel, `{"label":"agreed"}`)
@@ -392,6 +410,70 @@ func TestIssueJobsAreSafeToRunTwice(t *testing.T) {
 	}
 	if !strings.Contains(tr.Body(1), "Requests: 1") {
 		t.Errorf("body = %q", tr.Body(1))
+	}
+}
+
+func TestStaleCloseAndAgreedLabelDoNothing(t *testing.T) {
+	f, tr, it := syncedBug(t)
+	// Queued while the item was rejected or agreed; it has moved on since.
+	f.setState(t, it.ID, StateQuoted)
+	enqueueJob(t, f, it.ID, JobIssueClose, `{"reason":"not_planned"}`)
+	enqueueJob(t, f, it.ID, JobIssueLabel, `{"label":"agreed"}`)
+	f.work(t)
+	is, _ := tr.Get(context.Background(), 1)
+	if !is.Open || hasLabel(is, "agreed") || tr.Count("close") != 0 || tr.Count("label") != 0 {
+		t.Fatalf("stale jobs reached the tracker: %+v, calls %v", is, tr.Calls())
+	}
+	// Another label is still added whatever the state.
+	enqueueJob(t, f, it.ID, JobIssueLabel, `{"label":"planned"}`)
+	f.work(t)
+	if is, _ := tr.Get(context.Background(), 1); !hasLabel(is, "planned") {
+		t.Fatalf("labels = %v", is.Labels)
+	}
+}
+
+// mergingTracker merges the item while its issue is being created.
+type mergingTracker struct {
+	*FakeTracker
+	merge func()
+}
+
+func (m *mergingTracker) Create(ctx context.Context, in NewIssue) (*Issue, error) {
+	if m.merge != nil {
+		m.merge()
+		m.merge = nil
+	}
+	return m.FakeTracker.Create(ctx, in)
+}
+
+func TestItemMergedWhileItsIssueIsCreatedGetsItClosed(t *testing.T) {
+	ctx := context.Background()
+	fake := NewFakeTracker()
+	mt := &mergingTracker{FakeTracker: fake}
+	f := newFixture(t, ladderOf(), mt)
+	f.q.retryDelays = nil
+	f.ingestKind(t, "w", support.IntakeBug)
+	f.work(t) // the survivor gets issue 1
+	w := f.itemOf(t, "w")
+	f.ingestKind(t, "a", support.IntakeBug)
+	a := f.itemOf(t, "a")
+	mt.merge = func() {
+		a.State, a.MergedInto = StateMerged, w.ID
+		if err := f.store.Tx(ctx, func(tx Tx) error { return tx.UpdateItem(ctx, a) }); err != nil {
+			t.Error(err)
+		}
+	}
+	f.work(t)
+	got := f.itemOf(t, "a")
+	if got.State != StateMerged || got.IssueNumber != 2 {
+		t.Fatalf("item = %s, issue %d", got.State, got.IssueNumber)
+	}
+	is, _ := fake.Get(ctx, 2)
+	if is.Open || is.CloseReason != "not_planned" {
+		t.Fatalf("issue 2 not closed: %+v", is)
+	}
+	if c := fake.Comments(2); len(c) != 1 || c[0] != "Duplicate of #1. This request was merged into it." {
+		t.Fatalf("comments = %q", c)
 	}
 }
 
@@ -528,6 +610,41 @@ func TestSyncRepairsAMissedEvent(t *testing.T) {
 	f.now = f.now.Add(91 * 24 * time.Hour)
 	if n, err = f.q.Sync(ctx); err != nil || n != 0 {
 		t.Errorf("Sync after 91 days = %d, %v", n, err)
+	}
+}
+
+func TestSyncLeavesEndedItemsAfterAWeek(t *testing.T) {
+	ctx := context.Background()
+	f, tr, _ := syncedBug(t)
+	f.ingestKind(t, "b", support.IntakeBug)
+	f.work(t) // issue 2
+	tr.Set(1, func(is *Issue) { is.Open, is.CloseReason = false, "completed" })
+	if n, err := f.q.Sync(ctx); err != nil || n != 1 {
+		t.Fatalf("Sync = %d, %v", n, err)
+	}
+	f.now = f.now.Add(8 * 24 * time.Hour)
+	tr.Set(1, func(is *Issue) { is.Open, is.CloseReason = true, "" })
+	tr.Set(2, func(is *Issue) { is.Labels = append(is.Labels, "accepted") })
+	before := tr.Count("get")
+	n, err := f.q.Sync(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("Sync after 8 days = %d, %v", n, err)
+	}
+	if got := f.itemOf(t, "a").State; got != StateDone {
+		t.Errorf("done item older than a week was synced: %s", got)
+	}
+	if got := f.itemOf(t, "b").State; got != StateAccepted {
+		t.Errorf("open item was not synced: %s", got)
+	}
+	if n := tr.Count("get") - before; n != 1 {
+		t.Errorf("%d issues read, want 1: %v", n, tr.Calls())
+	}
+	// SyncIssue (a webhook) still applies it.
+	if err := f.q.SyncIssue(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.itemOf(t, "a").State; got != StateWithDeveloper {
+		t.Errorf("webhook sync: %s", got)
 	}
 }
 

@@ -431,15 +431,32 @@ func (q *Queue) foldInto(ctx context.Context, tx Tx, l, w *Item, by string) erro
 		}
 	}
 	if l.IssueNumber > 0 {
-		text := "Duplicate of another request that has no issue yet. It was merged into it."
-		if w.IssueNumber > 0 {
-			text = fmt.Sprintf("Duplicate of #%d. This request was merged into it.", w.IssueNumber)
-		}
-		if err := q.enqueueIssueJobs(ctx, tx, l.ID, now, issueJob{JobIssueComment, map[string]string{"text": text}}, issueJob{JobIssueClose, map[string]string{"reason": "not_planned"}}); err != nil {
-			return err
-		}
+		return q.enqueueDuplicateClose(ctx, tx, l, w, now)
 	}
 	return nil
+}
+
+// enqueueDuplicateClose adds the comment that points the merged item's issue
+// at the survivor, and the close.
+func (q *Queue) enqueueDuplicateClose(ctx context.Context, tx Tx, l, w *Item, now time.Time) error {
+	text := "Duplicate of another request that has no issue yet. It was merged into it."
+	if w != nil && w.IssueNumber > 0 {
+		text = fmt.Sprintf("Duplicate of #%d. This request was merged into it.", w.IssueNumber)
+	}
+	return q.enqueueIssueJobs(ctx, tx, l.ID, now, issueJob{JobIssueComment, map[string]string{"text": text}}, issueJob{JobIssueClose, map[string]string{"reason": "not_planned"}})
+}
+
+// enqueueMergedIssueJobs closes the issue of an item that is already merged.
+func (q *Queue) enqueueMergedIssueJobs(ctx context.Context, tx Tx, l *Item, now time.Time) error {
+	var w *Item
+	if l.MergedInto != "" {
+		found, err := tx.Item(ctx, l.MergedInto)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		w = found
+	}
+	return q.enqueueDuplicateClose(ctx, tx, l, w, now)
 }
 
 // issueJob is a tracker job and its payload.
