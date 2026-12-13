@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.40.0] - 2026-12-13
+
 ### Added
 
 - **`pkg/requests`**: a queue for the bugs and feature requests the support chat records. See
