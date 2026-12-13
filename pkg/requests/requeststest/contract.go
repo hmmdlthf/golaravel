@@ -41,6 +41,8 @@ func RunStoreContract(t *testing.T, open func(t *testing.T) requests.Store) {
 		{"EnqueueSameIDOnce", enqueueSameIDOnce},
 		{"FinishedJobIDStaysUsed", finishedJobIDStaysUsed},
 		{"ConcurrentClaims", concurrentClaims},
+		{"ClaimNeedsPositiveLease", claimNeedsPositiveLease},
+		{"ConcurrentPutDecision", concurrentPutDecision},
 		{"BoundariesAndMark", boundariesAndMark},
 		{"RefusalsNewestFirst", refusalsNewestFirst},
 	}
@@ -952,5 +954,40 @@ func refusalsNewestFirst(t *testing.T, s requests.Store) {
 	})
 	if got := summaries(0, 0); got != "[refusal 4 refusal 3 refusal 2 refusal 1 refusal 0]" {
 		t.Errorf("after a repeated intake: %s", got)
+	}
+}
+
+func claimNeedsPositiveLease(t *testing.T, s requests.Store) {
+	enqueue(t, s, job("j", "REQ-a"))
+	for _, lease := range []time.Duration{0, -time.Second} {
+		j, err := s.ClaimJob(context.Background(), "w", lease, claimAt)
+		if !errors.Is(err, requests.ErrInvalid) || j != nil {
+			t.Errorf("lease %v: want ErrInvalid and no job, got %v, %v", lease, j, err)
+		}
+	}
+	wantClaim(t, s, "w", claimAt, "j") // the job is untouched
+}
+
+func concurrentPutDecision(t *testing.T, s requests.Store) {
+	ctx := context.Background()
+	insertItems(t, s, bareItem("REQ-a", support.IntakeBug, "normal", requests.StatePending, t0))
+	stage := requests.Stage{Name: "lead", TenantID: "t-1"}
+	var wg sync.WaitGroup
+	for n := 0; n < 10; n++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := s.Tx(ctx, func(tx requests.Tx) error {
+				return tx.PutDecision(ctx, &requests.Decision{ItemID: "REQ-a", Stage: stage, Choice: "pay", Price: int64(n), By: "u", At: t0})
+			})
+			if err != nil {
+				t.Errorf("PutDecision %d: %v", n, err)
+			}
+		}()
+	}
+	wg.Wait()
+	decs, err := s.Decisions(ctx, "REQ-a")
+	if err != nil || len(decs) != 1 {
+		t.Fatalf("want exactly one decision, got %v, %v", decs, err)
 	}
 }

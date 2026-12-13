@@ -24,8 +24,8 @@ import (
 // Times are Unix microseconds (0 = none). Ladders and the boundaries are
 // JSON text. Rows whose order matters (jobs, sources, history, refusals,
 // decisions) take a number from one counter row in the settings table, so
-// the order of the calls holds even when times are equal, and writers that
-// add such rows queue up behind each other until they commit.
+// the order of the calls holds even when times are equal. Every Tx locks that
+// row first, so write transactions queue up behind each other until commit.
 type SQLStore struct {
 	db *sql.DB
 	d  database.Dialect
@@ -503,18 +503,18 @@ type sqlTx struct {
 
 var _ Tx = (*sqlTx)(nil)
 
-// Tx runs fn in a transaction. On SQLite it begins with a write, so two
-// transactions never both read first and then fight over the write lock.
+// Tx runs fn in a transaction. It begins by locking the counter row, on every
+// dialect, so every transaction takes that lock before any item row lock (no
+// lock-order deadlocks) and, on SQLite, never reads first and then fights
+// over the write lock. Transactions therefore run one after another.
 func (s *SQLStore) Tx(ctx context.Context, fn func(tx Tx) error) error {
 	t, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if s.d == database.SQLite {
-		if _, err := t.ExecContext(ctx, "UPDATE "+s.settings+" SET num = num WHERE name = '"+settingSeq+"'"); err != nil {
-			_ = t.Rollback()
-			return err
-		}
+	if _, err := t.ExecContext(ctx, "UPDATE "+s.settings+" SET num = num WHERE name = '"+settingSeq+"'"); err != nil {
+		_ = t.Rollback()
+		return err
 	}
 	if err := fn(&sqlTx{reader{s, t}}); err != nil {
 		_ = t.Rollback()
@@ -737,6 +737,11 @@ func scanJob(r scanner) (*Job, error) {
 // pick and the claim may still be claimed once; the worker handles jobs
 // idempotently.
 func (s *SQLStore) ClaimJob(ctx context.Context, holder string, lease time.Duration, now time.Time) (*Job, error) {
+	// A zero lease would write the values the row already has, which MySQL
+	// reports as no change, and the loop below would pick the row forever.
+	if lease <= 0 {
+		return nil, fmt.Errorf("%w: lease must be positive", ErrInvalid)
+	}
 	const batch = 10
 	pick := s.q(`SELECT j.id FROM ` + s.jobs + ` j WHERE j.done = 0 AND j.parked = 0 AND j.run_at <= ? AND j.lease_until <= ?
 		AND (j.item_id = '' OR NOT EXISTS (SELECT 1 FROM ` + s.jobs + ` o WHERE o.item_id = j.item_id AND o.seq < j.seq

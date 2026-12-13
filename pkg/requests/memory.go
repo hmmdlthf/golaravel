@@ -2,6 +2,7 @@ package requests
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -483,6 +484,9 @@ func (s *MemoryStore) Tx(_ context.Context, fn func(tx Tx) error) error {
 }
 
 func (s *MemoryStore) ClaimJob(_ context.Context, holder string, lease time.Duration, now time.Time) (*Job, error) {
+	if lease <= 0 {
+		return nil, fmt.Errorf("%w: lease must be positive", ErrInvalid)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, j := range s.d.jobs {

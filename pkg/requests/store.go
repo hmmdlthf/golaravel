@@ -54,7 +54,11 @@ type Tx interface {
 type Store interface {
 	Reader
 	// Tx runs fn and commits when it returns nil; any error rolls back
-	// everything fn wrote and is returned unchanged.
+	// everything fn wrote and is returned unchanged. The SQL store locks one
+	// counter row first in every Tx, so transactions never deadlock on lock
+	// order, and they run one after another. After a Tx that returned an
+	// error, re-read any item before retrying: UpdateItem bumps the caller's
+	// Version in memory, and the rollback does not undo that.
 	Tx(ctx context.Context, fn func(tx Tx) error) error
 
 	// ClaimJob returns the lowest-Seq job that is not parked, has RunAt <=
