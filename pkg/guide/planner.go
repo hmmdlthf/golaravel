@@ -341,6 +341,23 @@ func assistantMessage(res *ai.Response) ai.Message {
 // apply stores what a plan that passed its check does to the walk.
 func (g *Guide) apply(ctx context.Context, w *Walk, t *support.Ticket, controls []Control, p *Plan) (*Plan, error) {
 	switch p.Result {
+	case ResultSteps:
+		// The walk may have ended while the provider answered (the user
+		// pressed Stop): steps for it must not go out. A paused walk that
+		// gets steps runs again.
+		w, _, err := g.mutate(ctx, w.ID, func(w *Walk) bool {
+			if !isActive(w) || (w.State == StateActive && len(w.Need) == 0) {
+				return false
+			}
+			w.State, w.Need = StateActive, nil
+			return true
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !isActive(w) {
+			return nil, ErrNotFound
+		}
 	case ResultNeed:
 		labels := make([]string, 0, len(p.Need))
 		for _, k := range p.Need {

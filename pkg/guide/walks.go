@@ -428,7 +428,7 @@ func ownedBy(id *support.Identity, t *support.Ticket) bool {
 }
 
 // owned loads the walk and its ticket and checks that the viewer's identity
-// owns an open ticket. Anything else is ErrNotFound, whether the walk exists
+// owns an open ticket and that the switch is not Off. Anything else is ErrNotFound, whether the walk exists
 // or not. The returned Viewer carries the ticket.
 func (g *Guide) owned(ctx context.Context, v Viewer, walkID string) (*Walk, Viewer, error) {
 	if v.Identity == nil {
@@ -449,6 +449,9 @@ func (g *Guide) owned(ctx context.Context, v Viewer, walkID string) (*Walk, View
 		return nil, v, ErrNotFound
 	}
 	v.Ticket = t
+	if g.switchFor(ctx, v) == Off {
+		return nil, v, ErrNotFound
+	}
 	return w, v, nil
 }
 

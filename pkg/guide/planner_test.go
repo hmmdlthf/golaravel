@@ -606,3 +606,54 @@ func TestPlanTextsInAllLanguages(t *testing.T) {
 		}
 	}
 }
+
+// A paused walk that gets steps runs again, with its need cleared.
+func TestPlanStepsResumePausedWalk(t *testing.T) {
+	f := newPlanFix(t, ModeDo)
+	f.fake.Push(planCall(map[string]any{"result": "need", "need": []any{"price"}})).Push(goodSteps())
+	if p, err := f.plan(t, f.page()); err != nil || p.Result != ResultNeed {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if w := f.stored(t); w.State != StatePaused || len(w.Need) != 1 {
+		t.Fatalf("paused: %+v", w)
+	}
+	p, err := f.plan(t, f.page())
+	if err != nil || p.Result != ResultSteps {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if w := f.stored(t); w.State != StateActive || len(w.Need) != 0 || w.Turn != 1 {
+		t.Fatalf("resumed: %+v", w)
+	}
+}
+
+// endingProvider ends the walk while it is "answering".
+type endingProvider struct {
+	inner *aiFake
+	end   func()
+}
+
+func (p endingProvider) Complete(ctx context.Context, req ai.Request) (*ai.Response, error) {
+	p.end()
+	return p.inner.Complete(ctx, req)
+}
+
+type aiFake = ai.Fake
+
+// A walk that ended while the provider answered gets no steps.
+func TestPlanEndedWhileAnswering(t *testing.T) {
+	f := newPlanFix(t, ModeGuide)
+	f.fake.Push(goodSteps())
+	f.e.g.cfg.Provider = func() ai.Provider {
+		return endingProvider{inner: f.fake, end: func() {
+			if err := f.e.g.End(context.Background(), f.v, f.w.ID, StateStopped); err != nil {
+				t.Error(err)
+			}
+		}}
+	}
+	if p, err := f.plan(t, f.page()); !errors.Is(err, ErrNotFound) || p != nil {
+		t.Fatalf("plan: %+v %v", p, err)
+	}
+	if w := f.stored(t); w.State != StateStopped {
+		t.Errorf("state %s", w.State)
+	}
+}
