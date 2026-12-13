@@ -459,3 +459,89 @@ func TestSQLStore_Turn(t *testing.T) {
 		t.Fatalf("message order: %+v", tk.Messages)
 	}
 }
+
+// intakeStores runs fn on the memory store and on a SQLite store.
+func intakeStores(t *testing.T, fn func(t *testing.T, s IntakeStore)) {
+	t.Run("memory", func(t *testing.T) { fn(t, NewMemorySupportStore()) })
+	t.Run("sql", func(t *testing.T) {
+		st, _ := newSQLiteStore(t)
+		fn(t, st)
+	})
+}
+
+func TestListIntakesSince(t *testing.T) {
+	intakeStores(t, func(t *testing.T, s IntakeStore) {
+		ctx := context.Background()
+		base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+		for i, name := range []string{"a", "b", "c"} {
+			if err := s.AddIntake(ctx, &Intake{TicketID: "T1", Kind: IntakeBug, Summary: name,
+				CreatedAt: base.Add(time.Duration(i) * time.Hour)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := s.ListIntakes(ctx, IntakeFilter{Since: base.Add(time.Hour)})
+		if err != nil || len(got) != 2 || got[0].Summary != "b" || got[1].Summary != "c" {
+			t.Fatalf("since: %v %+v", err, got)
+		}
+		if got, _ = s.ListIntakes(ctx, IntakeFilter{}); len(got) != 3 {
+			t.Fatalf("no bound: %d", len(got))
+		}
+	})
+}
+
+func TestIntakeRoundTripsReasonAndRecording(t *testing.T) {
+	intakeStores(t, func(t *testing.T, s IntakeStore) {
+		ctx := context.Background()
+		in := &Intake{TicketID: "T1", Kind: IntakeFeature, Summary: "s", Reason: "core change", RecordingID: "REC-1"}
+		if err := s.AddIntake(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.ListIntakes(ctx, IntakeFilter{TicketID: "T1"})
+		if err != nil || len(got) != 1 || got[0].Reason != "core change" || got[0].RecordingID != "REC-1" {
+			t.Fatalf("round trip: %v %+v", err, got)
+		}
+	})
+}
+
+// v1390Intakes is the support_intakes table as v1.39.0 created it.
+const v1390Intakes = `CREATE TABLE x_support_intakes (
+	id VARCHAR(191) PRIMARY KEY, ticket_id VARCHAR(191) NOT NULL DEFAULT '', tenant_id VARCHAR(191) NOT NULL DEFAULT '',
+	kind VARCHAR(191) NOT NULL DEFAULT '', summary TEXT NOT NULL, details TEXT NOT NULL, level VARCHAR(191) NOT NULL DEFAULT '',
+	original TEXT NOT NULL, app_name VARCHAR(191) NOT NULL DEFAULT '', app_version VARCHAR(191) NOT NULL DEFAULT '',
+	status VARCHAR(191) NOT NULL DEFAULT '', created_at BIGINT NOT NULL)`
+
+func TestMigrateUpgradesV1390Intakes(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "old.db")+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(v1390Intakes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO x_support_intakes (id, ticket_id, kind, summary, details, original, status, created_at)
+		VALUES ('INT-old', 'T1', 'bug', 'old', 'd', 'o', 'new', 1000)`); err != nil {
+		t.Fatal(err)
+	}
+	st, err := NewSQLStore(db, database.SQLite, "x_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := st.Migrate(ctx); err != nil {
+			t.Fatalf("Migrate: %v", err)
+		}
+	}
+	got, err := st.ListIntakes(ctx, IntakeFilter{})
+	if err != nil || len(got) != 1 || got[0].ID != "INT-old" || got[0].Reason != "" || got[0].RecordingID != "" {
+		t.Fatalf("old row: %v %+v", err, got)
+	}
+	if err := st.AddIntake(ctx, &Intake{TicketID: "T1", Kind: IntakeBug, Summary: "new", Reason: "r", RecordingID: "REC-2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = st.ListIntakes(ctx, IntakeFilter{TicketID: "T1"}); len(got) != 2 || got[1].Reason != "r" || got[1].RecordingID != "REC-2" {
+		t.Fatalf("new row: %+v", got)
+	}
+}

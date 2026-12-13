@@ -87,7 +87,7 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 		Messages: withUserText(history(fresh.Messages), userText),
 		Tools:    turnTools,
 	}
-	run := &toolRun{s: s, ticketID: t.ID, userText: userText, lang: lang}
+	run := &toolRun{s: s, ticketID: t.ID, userText: userText, lang: lang, recordingID: turnRecording(fresh.Messages)}
 
 	for range maxTurnRounds {
 		res, err := p.Complete(ctx, req)
@@ -322,14 +322,25 @@ var turnTools = []ai.Tool{
 	},
 }
 
+// turnRecording returns the recording of the last stored user message.
+func turnRecording(msgs []SupportMessage) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].SenderType == "user" {
+			return msgs[i].RecordingID
+		}
+	}
+	return ""
+}
+
 // toolRun runs the tools of one turn.
 type toolRun struct {
-	s         *Service
-	ticketID  string
-	userText  string
-	lang      string
-	handedOff bool // hand_to_human succeeded
-	recorded  bool // report_bug or request_feature recorded something
+	s           *Service
+	ticketID    string
+	userText    string
+	lang        string
+	recordingID string // the voice recording of this turn's user message, if any
+	handedOff   bool   // hand_to_human succeeded
+	recorded    bool   // report_bug or request_feature recorded something
 }
 
 // toolStoreFailure is the tool result the model gets when storing failed.
@@ -466,7 +477,7 @@ func (r *toolRun) newIntake(t *Ticket, kind, summary, details, level string) *In
 		TicketID: t.ID, TenantID: t.TenantID, Kind: kind,
 		Summary: summary, Details: details, Level: level,
 		Original: r.userText, AppName: name, AppVersion: version,
-		Status: IntakeStatusNew,
+		Status: IntakeStatusNew, RecordingID: r.recordingID,
 	}
 }
 

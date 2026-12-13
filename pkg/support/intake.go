@@ -13,6 +13,8 @@ const (
 	IntakeBug       = "bug"
 	IntakeFeature   = "feature"
 	IntakeStatusNew = "new"
+	// IntakeStatusRefused marks an intake the request queue turned away.
+	IntakeStatusRefused = "refused"
 )
 
 // Intake is a bug report or feature request recorded from a conversation.
@@ -25,11 +27,17 @@ type Intake struct {
 	Original               string // the user's latest message, in their language
 	AppName, AppVersion    string
 	Status                 string
+	Reason                 string // why the intake has its status, when a queue sets one
+	RecordingID            string // the voice recording the report came from, if any
 	CreatedAt              time.Time
 }
 
-// IntakeFilter selects intakes; empty fields match everything.
-type IntakeFilter struct{ TicketID, TenantID, Kind, Status string }
+// IntakeFilter selects intakes; empty fields match everything. A non-zero
+// Since keeps only intakes created at or after it.
+type IntakeFilter struct {
+	TicketID, TenantID, Kind, Status string
+	Since                            time.Time
+}
 
 // IntakeStore stores intakes. Stores that also implement it are found by type assertion.
 type IntakeStore interface {
@@ -86,7 +94,8 @@ func (s *MemorySupportStore) ListIntakes(ctx context.Context, f IntakeFilter) ([
 		if f.TicketID != "" && in.TicketID != f.TicketID ||
 			f.TenantID != "" && in.TenantID != f.TenantID ||
 			f.Kind != "" && in.Kind != f.Kind ||
-			f.Status != "" && in.Status != f.Status {
+			f.Status != "" && in.Status != f.Status ||
+			!f.Since.IsZero() && in.CreatedAt.Before(f.Since) {
 			continue
 		}
 		out = append(out, in)
