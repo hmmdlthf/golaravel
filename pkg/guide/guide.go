@@ -202,3 +202,16 @@ func New(cfg Config) (*Guide, error) {
 	cfg.Screens = append([]Screen(nil), cfg.Screens...)
 	return &Guide{cfg: cfg}, nil
 }
+
+// Action kinds.
+const (
+	ActionStep     = "step"
+	ActionPress    = "press"
+	ActionMode     = "mode"
+	ActionMismatch = "mismatch"
+	ActionEnd      = "end"
+)
+
+// ActionReasons are the only Detail strings a step, press or mismatch action
+// may carry. A mode action carries a mode, an end action an end state.
+var ActionReasons = []string{"", "done", "skipped", "missing", "changed", "refused"}

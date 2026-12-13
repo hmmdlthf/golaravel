@@ -20,14 +20,17 @@ type Walk struct {
 	CreatedAt, UpdatedAt time.Time
 }
 
-// Action is one entry in a walk's log. Detail never holds a typed value.
+// Action is one entry in a walk's log. It holds no free text: Kind, Do and
+// By come from fixed lists, Control is a control key (guide.ValidKey), and
+// Detail is a mode (kind "mode"), an end state (kind "end") or one of
+// ActionReasons (the other kinds). Guide.Report drops anything else.
 type Action struct {
 	ID, WalkID string
 	Kind       string // "step", "press", "mode", "mismatch", "end"
 	Control    string
 	Do         string
 	By         string // ActorAI or ActorUser
-	Detail     string // end reason, new mode; never a value
+	Detail     string // see above; never a value
 	At         time.Time
 }
 

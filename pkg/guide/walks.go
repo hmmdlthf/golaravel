@@ -26,7 +26,7 @@ const (
 
 var (
 	endStates   = []string{StateDone, StateStuck, StateStopped, StateLeft, StateMismatch, StateFailed}
-	actionKinds = []string{"step", "press", "mode", "mismatch", "end"}
+	actionKinds = []string{ActionStep, ActionPress, ActionMode, ActionMismatch, ActionEnd}
 	actionDos   = []string{"", DoFill, DoChoose, DoCheck, DoUncheck, DoPress}
 	actors      = []string{ActorAI, ActorUser}
 )
@@ -238,19 +238,23 @@ func (g *Guide) StartWalk(ctx context.Context, t *support.Ticket, screen, goal, 
 }
 
 // ContinueWalk adds values (and maybe a mode) to the ticket's walk and
-// resumes it when it was paused. It posts no notice.
+// resumes it when it was paused. It posts no notice. A saved change is
+// reported as saved even when its log entry could not be stored.
 func (g *Guide) ContinueWalk(ctx context.Context, t *support.Ticket, values, mode string) (*support.GuideWalk, error) {
-	v := Viewer{Ticket: t}
-	sw := g.switchFor(ctx, v)
+	sw := g.switchFor(ctx, Viewer{Ticket: t})
+	if sw == Off {
+		return nil, support.ErrGuideNoWalk
+	}
 	w, err := g.activeFor(ctx, t.ID, false, t)
 	if err != nil {
 		return nil, err
 	}
-	if w == nil || sw == Off {
+	if w == nil {
 		return nil, support.ErrGuideNoWalk
 	}
 	changedMode := false
 	w, wrote, err := g.mutate(ctx, w.ID, func(w *Walk) bool {
+		changedMode = false // mutate may run this again after ErrStale
 		if !isActive(w) {
 			return false
 		}
@@ -276,9 +280,7 @@ func (g *Guide) ContinueWalk(ctx context.Context, t *support.Ticket, values, mod
 		return nil, support.ErrGuideNoWalk
 	}
 	if changedMode {
-		if err := g.logMode(ctx, w, ActorAI); err != nil {
-			return nil, err
-		}
+		_ = g.logMode(ctx, w, ActorAI) // best effort: the change is saved
 	}
 	return g.toSupport(w), nil
 }
@@ -406,7 +408,7 @@ func (g *Guide) notice(ctx context.Context, w *Walk, t *support.Ticket) error {
 }
 
 func (g *Guide) logMode(ctx context.Context, w *Walk, by string) error {
-	a := &Action{ID: newID("A-"), WalkID: w.ID, Kind: "mode", By: by, Detail: w.Mode, At: g.cfg.Now()}
+	a := &Action{ID: newID("A-"), WalkID: w.ID, Kind: ActionMode, By: by, Detail: w.Mode, At: g.cfg.Now()}
 	if err := g.cfg.Store.AddActions(ctx, a); err != nil {
 		return err
 	}
@@ -423,7 +425,7 @@ func ticketOpen(t *support.Ticket) bool {
 
 // ownedBy reports whether the identity owns the open ticket.
 func ownedBy(id *support.Identity, t *support.Ticket) bool {
-	return id != nil && t != nil && ticketOpen(t) && t.UserKey == id.UserKey && t.TenantID == id.TenantID
+	return id != nil && id.UserKey != "" && t != nil && ticketOpen(t) && t.UserKey == id.UserKey && t.TenantID == id.TenantID
 }
 
 // owned loads the walk and its ticket and checks that the viewer's identity
@@ -451,21 +453,29 @@ func (g *Guide) owned(ctx context.Context, v Viewer, walkID string) (*Walk, View
 	return w, v, nil
 }
 
-// ownedActive is owned for a walk that must still run: one that ended or
-// idled out is ErrNotFound.
+// live checks that an owned walk still runs: one that ended is ErrNotFound,
+// one idle for too long is ended as expired (notice posted) and is too.
+func (g *Guide) live(ctx context.Context, w *Walk, v Viewer) error {
+	if !isActive(w) {
+		return ErrNotFound
+	}
+	if g.idle(w) {
+		if err := g.expire(ctx, w.ID, true, v.Ticket); err != nil {
+			return err
+		}
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ownedActive is owned followed by live.
 func (g *Guide) ownedActive(ctx context.Context, v Viewer, walkID string) (*Walk, Viewer, error) {
 	w, v, err := g.owned(ctx, v, walkID)
 	if err != nil {
 		return nil, v, err
 	}
-	if isActive(w) && g.idle(w) {
-		if err := g.expire(ctx, w.ID, true, v.Ticket); err != nil {
-			return nil, v, err
-		}
-		return nil, v, ErrNotFound
-	}
-	if !isActive(w) {
-		return nil, v, ErrNotFound
+	if err := g.live(ctx, w, v); err != nil {
+		return nil, v, err
 	}
 	return w, v, nil
 }
@@ -485,9 +495,10 @@ func (g *Guide) Walk(ctx context.Context, v Viewer) (*Walk, error) {
 	return w, nil
 }
 
-// SetMode changes the mode of the viewer's walk.
+// SetMode changes the mode of the viewer's walk. A saved change is reported
+// as saved even when its log entry could not be stored.
 func (g *Guide) SetMode(ctx context.Context, v Viewer, walkID, mode string) (*Walk, error) {
-	w, v, err := g.ownedActive(ctx, v, walkID)
+	w, v, err := g.owned(ctx, v, walkID)
 	if err != nil {
 		return nil, err
 	}
@@ -495,18 +506,17 @@ func (g *Guide) SetMode(ctx context.Context, v Viewer, walkID, mode string) (*Wa
 	if sw == Off {
 		return nil, ErrNotFound
 	}
+	if err := g.live(ctx, w, v); err != nil {
+		return nil, err
+	}
 	if (mode != ModeGuide && mode != ModeDo) || (mode == ModeDo && sw != All) {
 		return nil, ErrBadMode
 	}
-	changed := false
-	w, _, err = g.mutate(ctx, w.ID, func(w *Walk) bool {
-		if !isActive(w) {
+	w, wrote, err := g.mutate(ctx, w.ID, func(w *Walk) bool {
+		if !isActive(w) || w.Mode == mode {
 			return false
 		}
-		if w.Mode == mode {
-			return false
-		}
-		w.Mode, changed = mode, true
+		w.Mode = mode
 		return true
 	})
 	if err != nil {
@@ -515,17 +525,16 @@ func (g *Guide) SetMode(ctx context.Context, v Viewer, walkID, mode string) (*Wa
 	if !isActive(w) {
 		return nil, ErrNotFound
 	}
-	if changed {
-		if err := g.logMode(ctx, w, ActorUser); err != nil {
-			return nil, err
-		}
+	if wrote {
+		_ = g.logMode(ctx, w, ActorUser) // best effort: the change is saved
 	}
 	return w, nil
 }
 
 // Report stores what the overlay did. The caller's IDs and times are
-// ignored. An action with a kind, verb or actor outside the allowed lists is
-// dropped; Detail is cut to 100 runes; only the first 50 are taken.
+// ignored. An action is dropped unless its kind, verb, actor, control key and
+// detail all come from the fixed lists (see Action); only the first 50 are
+// taken. No free text is ever stored.
 func (g *Guide) Report(ctx context.Context, v Viewer, walkID string, actions []Action) error {
 	w, _, err := g.ownedActive(ctx, v, walkID)
 	if err != nil {
@@ -537,12 +546,12 @@ func (g *Guide) Report(ctx context.Context, v Viewer, walkID string, actions []A
 	now := g.cfg.Now()
 	var keep []*Action
 	for _, a := range actions {
-		if !has(actionKinds, a.Kind) || !has(actionDos, a.Do) || !has(actors, a.By) {
+		if !actionOK(a) {
 			continue
 		}
 		keep = append(keep, &Action{
 			ID: newID("A-"), WalkID: w.ID, Kind: a.Kind, Do: a.Do, By: a.By,
-			Control: truncRunes(a.Control, MaxKeyRunes), Detail: truncRunes(a.Detail, maxDetailRunes), At: now,
+			Control: a.Control, Detail: a.Detail, At: now,
 		})
 	}
 	if len(keep) == 0 {
@@ -564,8 +573,23 @@ func (g *Guide) Report(ctx context.Context, v Viewer, walkID string, actions []A
 	return nil
 }
 
-// End ends the viewer's walk in state and posts the end notice to its
-// ticket. Ending a walk that has ended is a no-op.
+// actionOK reports whether a reported action holds only allowed strings.
+func actionOK(a Action) bool {
+	if !has(actionKinds, a.Kind) || !has(actionDos, a.Do) || !has(actors, a.By) {
+		return false
+	}
+	switch a.Kind {
+	case ActionMode:
+		return a.Control == "" && has([]string{ModeGuide, ModeDo}, a.Detail)
+	case ActionEnd:
+		return a.Control == "" && has(endStates, a.Detail)
+	case ActionStep, ActionPress:
+		return ValidKey(a.Control) && has(ActionReasons, a.Detail)
+	default: // mismatch: the control is optional
+		return (a.Control == "" || ValidKey(a.Control)) && has(ActionReasons, a.Detail)
+	}
+}
+
 func (g *Guide) End(ctx context.Context, v Viewer, walkID, state string) error {
 	w, v, err := g.owned(ctx, v, walkID)
 	if err != nil {
@@ -594,11 +618,13 @@ func (g *Guide) End(ctx context.Context, v Viewer, walkID, state string) error {
 	if state == StateStopped || state == StateLeft {
 		by = ActorUser
 	}
-	a := &Action{ID: newID("A-"), WalkID: w.ID, Kind: "end", By: by, Detail: state, At: g.cfg.Now()}
-	if err := g.cfg.Store.AddActions(ctx, a); err != nil {
-		return err
-	}
+	// The walk is stored as ended. The log is best effort: the event and the
+	// notice go out whatever happens to it, and its error is returned last.
+	a := &Action{ID: newID("A-"), WalkID: w.ID, Kind: ActionEnd, By: by, Detail: state, At: g.cfg.Now()}
+	logErr := g.cfg.Store.AddActions(ctx, a)
 	g.emit(WalkEndedEvent{Walk: cloneForEvent(w)})
-	g.emit(ActionEvent{Walk: cloneForEvent(w), Action: *a})
-	return g.notice(ctx, w, v.Ticket)
+	if logErr == nil {
+		g.emit(ActionEvent{Walk: cloneForEvent(w), Action: *a})
+	}
+	return errors.Join(logErr, g.notice(ctx, w, v.Ticket))
 }

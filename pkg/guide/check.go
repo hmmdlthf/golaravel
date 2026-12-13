@@ -166,6 +166,13 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// ValidKey reports whether k can be a control key: not empty, at most
+// MaxKeyRunes runes.
+func ValidKey(k string) bool {
+	n := len([]rune(k))
+	return n > 0 && n <= MaxKeyRunes
+}
+
 // cleanDone keeps the usable done keys, at most MaxDone of them.
 func cleanDone(done []string) []string {
 	if len(done) == 0 {
@@ -173,7 +180,7 @@ func cleanDone(done []string) []string {
 	}
 	out := done[:0]
 	for _, k := range done {
-		if n := len([]rune(k)); n == 0 || n > MaxKeyRunes {
+		if !ValidKey(k) {
 			continue
 		}
 		if len(out) == MaxDone {

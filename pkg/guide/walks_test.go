@@ -350,7 +350,7 @@ func TestViewerOwnership(t *testing.T) {
 	ctx := context.Background()
 	tk := e.ticket(t, "T1", "u1", "t1", "client", "en")
 	w, _ := e.g.StartWalk(ctx, tk, "invoice.new", "g", ModeGuide, "")
-	acts := []Action{{Kind: "step", By: ActorAI}}
+	acts := []Action{{Kind: "step", Control: "k", By: ActorAI}}
 
 	for name, id := range map[string]*support.Identity{
 		"other user": ident("u2", "t1"), "other tenant": ident("u1", "t2"), "nobody": nil,
@@ -380,7 +380,13 @@ func TestViewerOwnership(t *testing.T) {
 		t.Fatalf("owner: %+v %v", got, err)
 	}
 	// resolved tickets are closed to the overlay
-	tk.Status = support.StatusResolved
+	setStatus := func(st string) {
+		if err := e.svc.Store().UpdateTicketStatus(ctx, "T1", st); err != nil {
+			t.Fatal(err)
+		}
+		tk, _ = e.svc.Store().GetTicket(ctx, "T1")
+	}
+	setStatus(support.StatusResolved)
 	if _, err := e.g.SetMode(ctx, v, w.ID, ModeGuide); !errors.Is(err, ErrNotFound) {
 		t.Errorf("resolved SetMode: %v", err)
 	}
@@ -390,7 +396,7 @@ func TestViewerOwnership(t *testing.T) {
 	if got, _ := e.g.Walk(ctx, Viewer{Ticket: tk, Identity: v.Identity}); got != nil {
 		t.Error("resolved Walk")
 	}
-	tk.Status = support.StatusClosed
+	setStatus(support.StatusClosed)
 	if err := e.g.Report(ctx, v, w.ID, acts); !errors.Is(err, ErrNotFound) {
 		t.Errorf("closed Report: %v", err)
 	}
@@ -457,14 +463,13 @@ func TestReport(t *testing.T) {
 	e.events = nil
 	e.mu.Unlock()
 
-	long := strings.Repeat("é", 150)
 	in := []Action{
-		{ID: "mine", WalkID: "other", At: time.Unix(1, 0), Kind: "step", Control: "amount", Do: DoFill, By: ActorAI, Detail: "filled"},
-		{Kind: "press", Control: "save", Do: DoPress, By: ActorUser, Detail: long},
+		{ID: "mine", WalkID: "other", At: time.Unix(1, 0), Kind: "step", Control: "amount", Do: DoFill, By: ActorAI, Detail: "done"},
+		{Kind: "press", Control: "save", Do: DoPress, By: ActorUser},
 		{Kind: "bogus", By: ActorAI},
-		{Kind: "step", Do: "type", By: ActorAI},
-		{Kind: "step", By: "robot"},
-		{Kind: "end", By: ActorUser},
+		{Kind: "step", Control: "amount", Do: "type", By: ActorAI},
+		{Kind: "step", Control: "amount", By: "robot"},
+		{Kind: "end", By: ActorUser, Detail: StateStopped},
 	}
 	if err := e.g.Report(ctx, v, w.ID, in); err != nil {
 		t.Fatal(err)
@@ -479,9 +484,6 @@ func TestReport(t *testing.T) {
 			t.Errorf("action: %+v", a)
 		}
 		seen[a.ID] = true
-		if a.Kind == "press" && len([]rune(a.Detail)) != 100 {
-			t.Errorf("detail: %d runes", len([]rune(a.Detail)))
-		}
 	}
 	n := 0
 	for _, ev := range e.evs() {
@@ -500,7 +502,7 @@ func TestReport(t *testing.T) {
 	// only the first 50 are taken
 	many := make([]Action, 80)
 	for i := range many {
-		many[i] = Action{Kind: "step", By: ActorAI}
+		many[i] = Action{Kind: "step", Control: "k", By: ActorAI}
 	}
 	if err := e.g.Report(ctx, v, w.ID, many); err != nil {
 		t.Fatal(err)
@@ -758,7 +760,7 @@ func TestTurnOnlyChangesOnStartAndContinue(t *testing.T) {
 	if w.Rev != 1 || turn() != 1 {
 		t.Fatalf("start: %d %d", w.Rev, turn())
 	}
-	if err := e.g.Report(ctx, v, w.ID, []Action{{Kind: "step", By: ActorAI}}); err != nil || turn() != 1 {
+	if err := e.g.Report(ctx, v, w.ID, []Action{{Kind: "step", Control: "k", By: ActorAI}}); err != nil || turn() != 1 {
 		t.Fatalf("report: %v turn %d", err, turn())
 	}
 	if _, err := e.g.SetMode(ctx, v, w.ID, ModeDo); err != nil || turn() != 1 {
@@ -780,5 +782,221 @@ func TestTurnOnlyChangesOnStartAndContinue(t *testing.T) {
 	_, _ = e.g.ActiveWalk(ctx, tk)
 	if s, _ := e.store.Walk(ctx, w2.ID); s.State != StateExpired || s.Turn != 1 {
 		t.Fatalf("expiry: %+v", s)
+	}
+}
+
+func TestEmptyUserKeyOwnsNothing(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	anon := e.ticket(t, "T9", "", "", "client", "en")
+	w, err := e.g.StartWalk(ctx, anon, "profile", "g", ModeGuide, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := Viewer{Identity: ident("", "")}
+	if _, err := e.g.SetMode(ctx, v, w.ID, ModeDo); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetMode: %v", err)
+	}
+	if err := e.g.End(ctx, v, w.ID, StateStopped); !errors.Is(err, ErrNotFound) {
+		t.Errorf("End: %v", err)
+	}
+	if got, _ := e.g.Walk(ctx, Viewer{Ticket: anon, Identity: v.Identity}); got != nil {
+		t.Error("Walk")
+	}
+	// an empty tenant on both sides is fine
+	tk := e.ticket(t, "T10", "u1", "", "client", "en")
+	w2, _ := e.g.StartWalk(ctx, tk, "profile", "g", ModeGuide, "")
+	if _, err := e.g.SetMode(ctx, Viewer{Identity: ident("u1", "")}, w2.ID, ModeDo); err != nil {
+		t.Errorf("empty tenant: %v", err)
+	}
+}
+
+func TestReportStoresNoFreeText(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tk := e.ticket(t, "T1", "u1", "t1", "client", "en")
+	w, _ := e.g.StartWalk(ctx, tk, "invoice.new", "g", ModeDo, "")
+	v := Viewer{Identity: ident("u1", "t1")}
+	e.mu.Lock()
+	e.events = nil
+	e.mu.Unlock()
+	typed := "4111 1111 1111 1111"
+	long := strings.Repeat("k", MaxKeyRunes+1)
+	var bad []Action
+	for _, kind := range []string{"step", "press", "mismatch", "mode", "end"} {
+		bad = append(bad,
+			Action{Kind: kind, Control: "amount", By: ActorAI, Detail: typed},
+			Action{Kind: kind, Control: typed + " " + long, By: ActorAI},
+			Action{Kind: kind, Control: long, By: ActorAI, Detail: "done"},
+		)
+	}
+	// controls on kinds that have none
+	bad = append(bad, Action{Kind: "mode", Control: "amount", By: ActorAI, Detail: ModeDo},
+		Action{Kind: "end", Control: "amount", By: ActorUser, Detail: StateDone},
+		Action{Kind: "step", By: ActorAI}, // a step needs a control
+		Action{Kind: "mode", By: ActorAI, Detail: "fly"},
+		Action{Kind: "end", By: ActorAI, Detail: StateExpired})
+	if err := e.g.Report(ctx, v, w.ID, bad); err != nil {
+		t.Fatal(err)
+	}
+	if acts, _ := e.store.Actions(ctx, w.ID); len(acts) != 0 {
+		t.Fatalf("stored: %+v", acts)
+	}
+	for _, ev := range e.evs() {
+		if _, ok := ev.(ActionEvent); ok {
+			t.Fatalf("event for refused action: %#v", ev)
+		}
+	}
+	if s, _ := e.store.Walk(ctx, w.ID); s.Rev != 1 {
+		t.Errorf("walk written for nothing: rev %d", s.Rev)
+	}
+	good := []Action{
+		{Kind: "step", Control: "amount", Do: DoFill, By: ActorAI, Detail: "done"},
+		{Kind: "press", Control: "save", Do: DoPress, By: ActorUser, Detail: "refused"},
+		{Kind: "mismatch", By: ActorAI, Detail: "changed"},
+		{Kind: "mismatch", Control: "amount", By: ActorAI},
+		{Kind: "mode", By: ActorUser, Detail: ModeGuide},
+		{Kind: "end", By: ActorUser, Detail: StateLeft},
+	}
+	if err := e.g.Report(ctx, v, w.ID, good); err != nil {
+		t.Fatal(err)
+	}
+	if acts, _ := e.store.Actions(ctx, w.ID); len(acts) != len(good) {
+		t.Fatalf("good stored: %d", len(acts))
+	}
+}
+
+// failingLog is a store whose AddActions fails.
+type failingLog struct{ Store }
+
+func (failingLog) AddActions(context.Context, ...*Action) error { return errors.New("log down") }
+
+func countEvents[T any](e *env) int {
+	n := 0
+	for _, ev := range e.evs() {
+		if _, ok := ev.(T); ok {
+			n++
+		}
+	}
+	return n
+}
+
+func TestEndSurvivesLogFailure(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tk := e.ticket(t, "T1", "u1", "t1", "client", "en")
+	w, _ := e.g.StartWalk(ctx, tk, "invoice.new", "g", ModeGuide, "")
+	e.g.cfg.Store = failingLog{e.store}
+	err := e.g.End(ctx, Viewer{Identity: ident("u1", "t1")}, w.ID, StateDone)
+	if err == nil || !strings.Contains(err.Error(), "log down") {
+		t.Fatalf("err: %v", err)
+	}
+	if s, _ := e.store.Walk(ctx, w.ID); s.State != StateDone {
+		t.Fatalf("state %s", s.State)
+	}
+	if countEvents[WalkEndedEvent](e) != 1 || countEvents[ActionEvent](e) != 0 {
+		t.Fatalf("events: %v", e.evs())
+	}
+	if n := e.notices(t, "T1"); len(n) != 1 {
+		t.Fatalf("notices: %v", n)
+	}
+}
+
+func TestContinueAndSetModeSurviveLogFailure(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tk := e.ticket(t, "T1", "u1", "t1", "client", "en")
+	w, _ := e.g.StartWalk(ctx, tk, "invoice.new", "g", ModeGuide, "")
+	e.g.cfg.Store = failingLog{e.store}
+	c, err := e.g.ContinueWalk(ctx, tk, "a: b", ModeDo)
+	if err != nil || c.Mode != ModeDo || c.Rev != 2 {
+		t.Fatalf("continue: %+v %v", c, err)
+	}
+	got, err := e.g.SetMode(ctx, Viewer{Identity: ident("u1", "t1")}, w.ID, ModeGuide)
+	if err != nil || got.Mode != ModeGuide {
+		t.Fatalf("setmode: %+v %v", got, err)
+	}
+	if countEvents[ActionEvent](e) != 0 {
+		t.Error("action event for a log that failed")
+	}
+}
+
+// racing changes the stored walk right before the first Update, as a
+// concurrent writer would, and so makes that Update stale.
+type racing struct {
+	Store
+	hit  bool
+	race func(ctx context.Context)
+}
+
+func (r *racing) Update(ctx context.Context, w *Walk, rev int) error {
+	if !r.hit {
+		r.hit = true
+		r.race(ctx)
+		return ErrStale
+	}
+	return r.Store.Update(ctx, w, rev)
+}
+
+func TestRetryDoesNotLogAWriteItDidNotMake(t *testing.T) {
+	ctx := context.Background()
+	setMode := func(e *env, id, mode string) func(context.Context) {
+		return func(ctx context.Context) {
+			w, _ := e.store.Walk(ctx, id)
+			old := w.Rev
+			w.Mode, w.Rev = mode, old+1
+			if err := e.store.Update(ctx, w, old); err != nil {
+				panic(err)
+			}
+		}
+	}
+	t.Run("SetMode", func(t *testing.T) {
+		e := newEnv(t)
+		tk := e.ticket(t, "T1", "u1", "t1", "client", "en")
+		w, _ := e.g.StartWalk(ctx, tk, "invoice.new", "g", ModeGuide, "")
+		e.g.cfg.Store = &racing{Store: e.store, race: setMode(e, w.ID, ModeDo)}
+		got, err := e.g.SetMode(ctx, Viewer{Identity: ident("u1", "t1")}, w.ID, ModeDo)
+		if err != nil || got.Mode != ModeDo {
+			t.Fatalf("%+v %v", got, err)
+		}
+		if acts, _ := e.store.Actions(ctx, w.ID); len(acts) != 0 {
+			t.Errorf("logged: %+v", acts)
+		}
+		if countEvents[ActionEvent](e) != 0 {
+			t.Error("action event")
+		}
+	})
+	t.Run("ContinueWalk", func(t *testing.T) {
+		e := newEnv(t)
+		tk := e.ticket(t, "T1", "u1", "t1", "client", "en")
+		w, _ := e.g.StartWalk(ctx, tk, "invoice.new", "g", ModeGuide, "")
+		e.g.cfg.Store = &racing{Store: e.store, race: setMode(e, w.ID, ModeDo)}
+		if _, err := e.g.ContinueWalk(ctx, tk, "a: b", ModeDo); err != nil {
+			t.Fatal(err)
+		}
+		if acts, _ := e.store.Actions(ctx, w.ID); len(acts) != 0 {
+			t.Errorf("logged: %+v", acts)
+		}
+	})
+}
+
+func TestOffChecksComeFirst(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tk := e.ticket(t, "T1", "u1", "t1", "client", "en")
+	w, _ := e.g.StartWalk(ctx, tk, "invoice.new", "g", ModeGuide, "")
+	e.advance(31 * time.Minute)
+	e.sw = Off
+	if _, err := e.g.ContinueWalk(ctx, tk, "a: b", ""); !errors.Is(err, support.ErrGuideNoWalk) {
+		t.Fatalf("continue: %v", err)
+	}
+	if _, err := e.g.SetMode(ctx, Viewer{Identity: ident("u1", "t1")}, w.ID, ModeDo); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("setmode: %v", err)
+	}
+	if s, _ := e.store.Walk(ctx, w.ID); s.State != StateActive {
+		t.Fatalf("Off expired the walk: %s", s.State)
+	}
+	if len(e.notices(t, "T1")) != 0 || countEvents[WalkEndedEvent](e) != 0 {
+		t.Fatal("Off posted or fired")
 	}
 }
