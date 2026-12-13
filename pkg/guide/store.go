@@ -23,7 +23,9 @@ type Walk struct {
 // Action is one entry in a walk's log. It holds no free text: Kind, Do and
 // By come from fixed lists, Control is a control key (guide.ValidKey), and
 // Detail is a mode (kind "mode"), an end state (kind "end") or one of
-// ActionReasons (the other kinds). Guide.Report drops anything else.
+// ActionReasons (the other kinds). Guide.Report drops anything else. The one
+// gap: a browser may report a short key token that its page never had; the
+// log is a browser-reported record.
 type Action struct {
 	ID, WalkID string
 	Kind       string // "step", "press", "mode", "mismatch", "end"

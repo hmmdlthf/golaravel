@@ -1000,3 +1000,44 @@ func TestOffChecksComeFirst(t *testing.T) {
 		t.Fatal("Off posted or fired")
 	}
 }
+
+func TestValidKey(t *testing.T) {
+	for _, k := range []string{"user.email", "save-btn", "form:name_1", "A", strings.Repeat("k", 64)} {
+		if !ValidKey(k) {
+			t.Errorf("%q refused", k)
+		}
+	}
+	for _, k := range []string{"", "my secret", "a b", "john@example.com", "caf\u00e9", "\u0b95", "a/b", "a,b", "a\n", strings.Repeat("k", 65)} {
+		if ValidKey(k) {
+			t.Errorf("%q accepted", k)
+		}
+	}
+	for _, k := range []string{"my secret", "a@b", "caf\u00e9", strings.Repeat("k", 65)} {
+		if err := CheckPage(&Page{Path: "/p", Controls: []Control{{Key: k, Label: "L", Kind: KindText}}}); err == nil {
+			t.Errorf("CheckPage accepted key %q", k)
+		}
+	}
+	if err := CheckPage(&Page{Path: "/p", Controls: []Control{{Key: "form:name_1", Label: "L", Kind: KindText}}}); err != nil {
+		t.Errorf("CheckPage: %v", err)
+	}
+}
+
+func TestReportDropsBadControlKeys(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	tk := e.ticket(t, "T1", "u1", "t1", "client", "en")
+	w, _ := e.g.StartWalk(ctx, tk, "invoice.new", "g", ModeDo, "")
+	err := e.g.Report(ctx, Viewer{Identity: ident("u1", "t1")}, w.ID, []Action{
+		{Kind: "step", Control: "john@example.com", By: ActorAI},
+		{Kind: "press", Control: "my secret", By: ActorAI},
+		{Kind: "mismatch", Control: "caf\u00e9", By: ActorAI},
+		{Kind: "step", Control: "user.email", By: ActorAI},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acts, _ := e.store.Actions(ctx, w.ID)
+	if len(acts) != 1 || acts[0].Control != "user.email" {
+		t.Fatalf("stored: %+v", acts)
+	}
+}

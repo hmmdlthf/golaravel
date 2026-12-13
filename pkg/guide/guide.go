@@ -107,7 +107,7 @@ const (
 
 // Control is one marked control as the page reports it.
 type Control struct {
-	Key     string   `json:"key"`
+	Key     string   `json:"key"` // 1 to 64 characters of A-Z a-z 0-9 _ . : - (see ValidKey)
 	Label   string   `json:"label"`
 	Kind    string   `json:"kind"`
 	Choices []string `json:"choices,omitempty"`

@@ -40,8 +40,8 @@ func CheckPage(p *Page) error {
 		if seen[c.Key] {
 			return fmt.Errorf("%w: key %s is reported twice", ErrBadPage, quote(c.Key))
 		}
-		if n := len([]rune(c.Key)); n > MaxKeyRunes {
-			return fmt.Errorf("%w: control key is %d runes, limit %d", ErrBadPage, n, MaxKeyRunes)
+		if !ValidKey(c.Key) {
+			return fmt.Errorf("%w: control key %s is not 1 to %d characters of A-Z a-z 0-9 _ . : -", ErrBadPage, quote(c.Key), MaxKeyRunes)
 		}
 		seen[c.Key] = true
 		if _, ok := allowedVerbs[c.Kind]; !ok {
@@ -166,11 +166,23 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// ValidKey reports whether k can be a control key: not empty, at most
-// MaxKeyRunes runes.
+// ValidKey reports whether k can be a control key: 1 to MaxKeyRunes (64)
+// characters, each one of A-Z a-z 0-9 _ . : - (no spaces, no other
+// punctuation, no non-ASCII).
 func ValidKey(k string) bool {
-	n := len([]rune(k))
-	return n > 0 && n <= MaxKeyRunes
+	if k == "" || len(k) > MaxKeyRunes {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		b := k[i]
+		switch {
+		case b >= 'a' && b <= 'z', b >= 'A' && b <= 'Z', b >= '0' && b <= '9',
+			b == '_', b == '.', b == ':', b == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // cleanDone keeps the usable done keys, at most MaxDone of them.
