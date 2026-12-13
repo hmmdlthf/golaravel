@@ -97,6 +97,11 @@ type requestBody struct {
 	System    string    `json:"system,omitempty"`
 	Messages  []message `json:"messages"`
 	Tools     []tool    `json:"tools,omitempty"`
+	Thinking  *thinking `json:"thinking,omitempty"`
+}
+
+type thinking struct {
+	Type string `json:"type"`
 }
 
 type responseBlock struct {
@@ -129,6 +134,12 @@ func (p *Provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, 
 		maxTokens = p.cfg.MaxTokens
 	}
 	body := requestBody{Model: p.cfg.Model, MaxTokens: maxTokens, System: req.System}
+	// Claude Sonnet 5.5 rejects thinking {type:"disabled"}; "between_tools" is
+	// its way to turn thinking off, so replies carry no thinking blocks that a
+	// tool loop would have to send back. Other models keep their default.
+	if strings.HasPrefix(p.cfg.Model, DefaultModel) {
+		body.Thinking = &thinking{Type: "between_tools"}
+	}
 	for _, m := range req.Messages {
 		msg := message{Role: string(m.Role)}
 		for _, part := range m.Parts {

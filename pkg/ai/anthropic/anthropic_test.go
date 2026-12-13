@@ -89,6 +89,9 @@ func TestCompleteMapsTextAndToolUse(t *testing.T) {
 	if b := body.Messages[2].Content[0]; b["type"] != "tool_result" || b["tool_use_id"] != "tu_0" || b["content"] != "none" || body.Messages[2].Role != "user" {
 		t.Errorf("msg2 = %v", b)
 	}
+	if !strings.Contains(string(req.Body()), `"thinking":{"type":"between_tools"}`) {
+		t.Errorf("thinking field missing: %s", req.Body())
+	}
 	if len(body.Tools) != 1 || body.Tools[0].Name != "report_bug" || body.Tools[0].InputSchema["type"] != "object" {
 		t.Errorf("tools = %+v", body.Tools)
 	}
@@ -144,6 +147,18 @@ func TestToolCallWithoutArgsSendsEmptyInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(c.Recorded()[0].Request.Body()), `"input":{}`) {
+		t.Errorf("body = %s", c.Recorded()[0].Request.Body())
+	}
+}
+
+func TestThinkingFieldOnlyForSonnet55(t *testing.T) {
+	c := glhttp.NewClient()
+	c.Fake("*", glhttp.MockResponse(`{"content":[],"usage":{}}`, 200))
+	p, _ := anthropic.New(anthropic.Config{APIKey: "k", Model: "claude-haiku-5-5", Client: c})
+	if _, err := p.Complete(context.Background(), ai.Request{Messages: []ai.Message{ai.Text(ai.RoleUser, "x")}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(c.Recorded()[0].Request.Body()), "thinking") {
 		t.Errorf("body = %s", c.Recorded()[0].Request.Body())
 	}
 }
