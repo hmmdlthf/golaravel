@@ -3,10 +3,11 @@
    mounts the guide routes. No framework, no build step, no globals.
 
    Map:
-   - reading the page:  readPage, describe, kindOf, labelOf, choicesOf,
-                        isPrivate, usable, statusText, findControl
-   - the walk:          startup, onWalk, arrive, begin, getThere, plan,
-                        runNext, checkControl, mismatch, stepDone, end
+   - reading the page:  readPage, describe, kindOf, isCommit, labelOf,
+                        choicesOf, isPrivate, usable, statusText, findControl
+   - the walk:          startup, onWalk, arrive, replan, begin, getThere,
+                        plan, runNext, afterPress, checkControl, mismatch,
+                        stepDone, end; onLeave/onShow (page loads, bfcache)
    - performing a step: perform (the one place a step is carried out; it
                         picks a performer by mode: guideStep for "guide")
    - the overlay:       show, place, hide
@@ -36,14 +37,16 @@
   var MAX_REPORTS = 50; // actions per request
   var MISMATCH_WAIT = 3000; // ms a missing control may take to appear
   var PRESS_SETTLE = 1500; // ms a press may take to start a page load
+  var STEP_SETTLE = 300; // ms after a press before the next step shows
+  var LEAVE_GIVE_UP = 10000; // ms after beforeunload when a page load is taken as cancelled
   var KEY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
-  var KINDS = ["text", "number", "date", "textarea", "select", "radio", "checkbox", "button", "link", "custom"];
+  var KIND_OVERRIDES = ["radio", "custom"]; // the only data-guide-kind values (spec section 2)
   var PRIVATE_AUTOCOMPLETE = ["current-password", "new-password", "one-time-code"];
 
   // English fallbacks; GET /walk sends the labels in the user's language.
   var labels = {
     step: "Step {n} of {m}", stop: "Stop", take_me: "Take me there", need: "I need a little more from you.",
-    tell_me: "Tell me in the chat, then I will go on.", your_turn: "Your turn",
+    tell_me: "Tell me in the chat, then I will go on.", your_turn: "Your turn", next: "Next",
     planning: "Working out the next steps...", ended: "The walk has ended."
   };
 
@@ -60,7 +63,9 @@
   var reports = [];
   var planSeq = 0;
   var minimized = false;
+  var leaving = false; // the page is unloading: no step or plan may start
   var warned = {};
+  var uid = Math.random().toString(36).slice(2, 10); // for element ids
 
   // ---- small helpers ----
 
@@ -211,8 +216,10 @@
       if (res.status !== 429) return res;
       var secs = parseInt(res.retry, 10);
       if (!(secs >= 0)) secs = 1;
+      // The wait is a walk timer: ending or resetting the walk cancels it,
+      // and the request is then never repeated.
       return new Promise(function (resolve) {
-        setTimeout(resolve, Math.min(secs, 10) * 1000);
+        timers.push(setTimeout(resolve, Math.min(secs, 10) * 1000));
       }).then(function () {
         return call(method, path, body, keepalive);
       });
@@ -260,7 +267,10 @@
 
   function kindOf(el) {
     var override = el.getAttribute("data-guide-kind");
-    if (override && KINDS.indexOf(override) >= 0) return override;
+    if (override) {
+      if (KIND_OVERRIDES.indexOf(override) >= 0) return override;
+      warnOnce("kind", "ignored a data-guide-kind other than radio or custom");
+    }
     var tag = el.tagName;
     if (tag === "TEXTAREA") return "textarea";
     if (tag === "SELECT") return "select";
@@ -319,22 +329,22 @@
     if (kind === "select") {
       var sel = el.tagName === "SELECT" ? el : el.querySelector("select");
       if (!sel) return out;
-      for (var i = 0; i < sel.options.length && out.length < MAX_CHOICES; i++) {
+      for (var i = 0; i < sel.options.length && out.length <= MAX_CHOICES; i++) {
         var o = sel.options[i];
         if (o.hidden || o.disabled) continue;
         var t = norm(o.text);
         if (t) out.push(cut(t, MAX_LABEL));
       }
-      return out;
+      return out.length > MAX_CHOICES ? [] : out; // a control with more sends none
     }
     var radios = el.querySelectorAll('input[type="radio"]');
-    for (var j = 0; j < radios.length && out.length < MAX_CHOICES; j++) {
+    for (var j = 0; j < radios.length && out.length <= MAX_CHOICES; j++) {
       var r = radios[j];
       if (!usable(r)) continue;
       var lt = (r.labels && r.labels.length ? textOf(r.labels[0]) : "") || norm(r.getAttribute("aria-label"));
       if (lt) out.push(cut(lt, MAX_LABEL));
     }
-    return out;
+    return out.length > MAX_CHOICES ? [] : out;
   }
 
   function isPrivate(el) {
@@ -361,10 +371,18 @@
       var choices = choicesOf(el, kind);
       if (choices.length) c.choices = choices;
     }
-    if ((kind === "button" && !el.hasAttribute("data-guide-safe")) || (kind === "link" && el.hasAttribute("data-guide-commit"))) {
-      c.commit = true;
-    }
+    if (isCommit(el)) c.commit = true;
     return c;
+  }
+
+  // isCommit reads the element, never the kind (which an override can
+  // change): every button without data-guide-safe, every link with
+  // data-guide-commit.
+  function isCommit(el) {
+    var t = (el.getAttribute("type") || "").toLowerCase();
+    var button = el.tagName === "BUTTON" || (el.tagName === "INPUT" && /^(submit|button|reset|image)$/.test(t));
+    if (button) return !el.hasAttribute("data-guide-safe");
+    return el.tagName === "A" && el.hasAttribute("data-guide-commit");
   }
 
   // marked returns the usable marked elements by key, first one per key,
@@ -490,16 +508,18 @@
   }
 
   // show puts the bubble up: o.target is highlighted (the rest dimmed);
-  // o.dimAll dims the whole page; o.count, o.text, o.list and o.buttons
-  // fill the bubble. Stop is always there.
+  // o.dimAll dims the whole page; o.free leaves the page's fields usable;
+  // o.count, o.text, o.list and o.buttons ({text, cls, run}) fill the
+  // bubble. Stop is always there.
   function show(o) {
     var u = build();
     u.target = o.target || null;
     u.dimAll = !!o.dimAll;
+    u.free = !!o.free;
     var b = u.bubble;
     b.textContent = "";
     var heading = el("p", "gl-guide-count", o.count || state.title || "");
-    heading.id = "gl-guide-heading";
+    heading.id = "gl-guide-heading-" + uid;
     b.setAttribute("aria-labelledby", heading.id);
     b.appendChild(heading);
     if (o.text) b.appendChild(el("p", "gl-guide-text", o.text));
@@ -513,7 +533,7 @@
     if (o.after) b.appendChild(el("p", "gl-guide-text", o.after));
     var actions = el("div", "gl-guide-actions");
     (o.buttons || []).forEach(function (btn) {
-      var n = el("button", "gl-guide-btn gl-guide-btn-main", btn.text);
+      var n = el("button", "gl-guide-btn gl-guide-btn-main " + btn.cls, btn.text);
       n.type = "button";
       n.addEventListener("click", guard(btn.run));
       actions.appendChild(n);
@@ -611,29 +631,59 @@
     }
   }
 
-  // Only the highlighted control, the bubble and the chat take focus while
-  // a step is shown.
+  // Only the highlighted control (if any), the bubble and the chat take
+  // focus while the overlay is up; a paused walk leaves the page free.
   function guardFocus(e) {
-    if (!ui || !ui.target) return;
+    if (!ui || ui.free) return;
     var t = e.target;
-    if (!t || t === window || t === document || ui.target.contains(t) || ui.root.contains(t) || chat.contains(t)) return;
+    if (!t || t === window || t === document || ui.root.contains(t) || chat.contains(t)) return;
+    if (ui.target && ui.target.contains(t)) return;
     ui.bubble.focus();
   }
 
   function onKey(e) {
-    if (state && ui && e.key === "Escape" && e.isTrusted) {
+    if (state && ui && e.key === "Escape" && e.isTrusted && !chat.contains(e.target)) {
       e.preventDefault();
       e.stopPropagation();
       end("stopped");
     }
   }
 
-  // A form sent during a walk loads a page the walk expects.
+  // A form sent during a walk loads a page the walk expects, unless the
+  // page's own script cancels the submit.
   function onSubmit(e) {
     if (!state || state.there || !e.target || chat.contains(e.target)) return;
     state.expecting = true;
     save();
     flush();
+    later(function () {
+      if (state && e.defaultPrevented && !leaving) {
+        state.expecting = false;
+        save();
+      }
+    }, 0);
+  }
+
+  // A page load starts: nothing new may start on this page. If the page is
+  // still here much later, the load was cancelled (a download, a 204).
+  function onLeave() {
+    leaving = true;
+    setTimeout(function () {
+      leaving = false;
+    }, LEAVE_GIVE_UP);
+  }
+
+  // A page restored from the back/forward cache still holds the overlay
+  // and the walk as they were when it was left: drop them and take the
+  // walk up again as on a fresh load.
+  function onShow(e) {
+    if (!e.persisted) return;
+    leaving = false;
+    drop();
+    minimized = false;
+    ready = false;
+    pending = null;
+    startup();
   }
 
   // ---- ending ----
@@ -647,7 +697,7 @@
 
   // reset removes the overlay and forgets the walk, without telling the
   // server; teardown also gives the chat panel back.
-  function reset() {
+  function drop() {
     clearStep();
     timers.forEach(clearTimeout);
     timers = [];
@@ -655,6 +705,10 @@
     state = null;
     reports = [];
     planSeq++;
+  }
+
+  function reset() {
+    drop();
     forget();
   }
 
@@ -735,7 +789,7 @@
       state.mode = w.mode || state.mode;
       save();
       if (w.state === "paused") return showNeed(w.need);
-      return plan();
+      return replan();
     }
     begin(w);
   }
@@ -757,15 +811,19 @@
     if (state.rev !== w.rev) {
       state.rev = w.rev;
       save();
-      return plan();
+      return replan();
     }
-    if (state.expecting) {
-      // the page load a step started
-      state.expecting = false;
-      return plan();
-    }
+    if (state.expecting) return plan(); // the page load a step started
+    if (state.there && samePath(location.pathname, state.path)) return plan(); // got there another way
     if (samePath(location.pathname, state.page)) return state.there ? getThere() : plan(); // a reload
     end("left"); // a page load the walk did not cause
+  }
+
+  // replan follows a new rev: still getting there, the walk keeps leading
+  // to the screen; on it (or past it), it plans.
+  function replan() {
+    if (state.there && !samePath(location.pathname, state.path)) return getThere();
+    plan();
   }
 
   function begin(w) {
@@ -812,7 +870,7 @@
     if (!link) {
       return show({
         count: state.title, dimAll: true,
-        buttons: [{ text: text("take_me"), run: function () {
+        buttons: [{ text: text("take_me"), cls: "gl-guide-take", run: function () {
           state.expecting = true;
           save();
           location.assign(state.path);
@@ -827,12 +885,18 @@
       if (key && KEY_RE.test(key) && state.done.indexOf(key) < 0) state.done.push(key);
       save();
       if (key && KEY_RE.test(key)) report("step", key, "press", "user", "done");
+      // A click that loads no page (a script's link) leaves nothing pending.
+      later(function check() {
+        if (leaving) return later(check, 500);
+        state.expecting = false;
+        save();
+      }, PRESS_SETTLE);
     }, true);
   }
 
   function showNeed(need) {
     clearStep();
-    show({ count: text("need"), list: (need || []).map(String), after: text("tell_me") });
+    show({ count: text("need"), list: (need || []).map(String), after: text("tell_me"), free: true });
     restore();
   }
 
@@ -843,6 +907,7 @@
     state.there = false;
     if (!samePath(state.page, location.pathname)) state.mismatch = "";
     state.page = location.pathname;
+    state.expecting = false; // no page load happened since: a later one is not the walk's
     save();
     show({ count: state.title, text: text("planning"), dimAll: true });
     var page = readPage();
@@ -882,17 +947,29 @@
     );
   }
 
+  // runNext shows the next step, or plans again when the plan is used up.
+  // It runs only with no page load pending, so a later load is not the
+  // walk's: expecting is cleared.
   function runNext() {
     clearStep();
-    if (state.index >= state.steps.length) {
-      // Every step of this plan is done and no page loaded: plan again,
-      // after a press has had time to start its page load.
-      return later(plan, state.expecting ? PRESS_SETTLE : 0);
-    }
+    state.expecting = false;
+    save();
+    if (state.index >= state.steps.length) return plan();
     var step = state.steps[state.index];
     checkControl(step, function (target) {
       perform(step, target);
     });
+  }
+
+  // afterPress waits to see whether a press loads a page. While the page
+  // unloads nothing starts (the new page plans); if it stays, the walk goes
+  // on: the next step after a beat, or a fresh plan after PRESS_SETTLE.
+  function afterPress() {
+    var wait = state.index < state.steps.length ? STEP_SETTLE : PRESS_SETTLE;
+    later(function check() {
+      if (leaving) return later(check, 500);
+      runNext();
+    }, wait);
   }
 
   // checkControl finds the step's control, visible, enabled and of the
@@ -925,12 +1002,13 @@
   }
 
   // perform is the one place a step is carried out. Each mode has a
-  // performer, which calls finish(by) once the step is done.
+  // performer, which calls finish(by, outcome) once: outcome.detail is
+  // "done" or "skipped", and outcome.keep adds the control to the done keys.
   var performers = { guide: guideStep };
   function perform(step, target) {
     var run = performers[state.mode] || guideStep;
-    run(step, target, function (by) {
-      stepDone(step, by);
+    run(step, target, function (by, outcome) {
+      stepDone(step, by, outcome || { detail: "done", keep: true });
     });
   }
 
@@ -943,49 +1021,70 @@
   }
 
   // guideStep highlights the control and waits for the user to do the step:
-  // a press when it is clicked, a fill when the control changes (a custom
-  // control when it is left after input), a choose or a check on change.
+  // a press when the control is clicked; a fill (custom controls too) when
+  // the control was changed and focus leaves it, or Enter is pressed in a
+  // single-line field; a choose or a check on change. Next moves on without
+  // a change, reported as skipped.
   function guideStep(step, target, finish) {
+    var finished = false;
+    var changed = false;
+    var done = function (outcome) {
+      if (finished) return;
+      finished = true;
+      finish("user", outcome);
+    };
+    var buttons = [];
+    if (step.do !== "press") {
+      buttons.push({ text: text("next"), cls: "gl-guide-next", run: function () {
+        done({ detail: "skipped", keep: changed });
+      } });
+    }
     show({
       target: target,
       count: text("step", { n: state.index + 1, m: state.steps.length }),
-      text: step.say
+      text: step.say,
+      buttons: buttons
     });
-    var finished = false;
-    var done = function () {
-      if (finished) return;
-      finished = true;
-      finish("user");
-    };
+    var complete = { detail: "done", keep: true };
     if (step.do === "press") {
       listen(document, "click", function (e) {
-        if (e.isTrusted && target.contains(e.target)) done();
+        if (e.isTrusted && target.contains(e.target)) done(complete);
       }, true);
-    } else if (state.kinds[step.control] === "custom") {
-      var touched = false;
+    } else if (step.do === "fill") {
       var touch = function (e) {
-        if (e.isTrusted) touched = true;
+        if (e.isTrusted) changed = true;
       };
       listen(target, "input", touch);
       listen(target, "change", touch);
       listen(target, "focusout", function (e) {
-        if (touched && !(e.relatedTarget && target.contains(e.relatedTarget))) done();
+        if (changed && !(e.relatedTarget && target.contains(e.relatedTarget))) done(complete);
+      });
+      listen(target, "keydown", function (e) {
+        var t = e.target;
+        if (e.isTrusted && e.key === "Enter" && changed && t.tagName === "INPUT" && !t.isContentEditable) done(complete);
       });
     } else {
       listen(target, "change", function (e) {
-        if (e.isTrusted) done();
+        if (e.isTrusted) {
+          changed = true;
+          done(complete);
+        }
       });
     }
   }
 
-  function stepDone(step, by) {
+  function stepDone(step, by, outcome) {
     clearStep();
-    if (state.done.indexOf(step.control) < 0) state.done.push(step.control);
-    // A press may load a page; any later step shows it did not.
-    state.expecting = step.do === "press";
+    if (outcome.keep && state.done.indexOf(step.control) < 0) state.done.push(step.control);
     state.index++;
+    report("step", step.control, step.do, by, outcome.detail);
+    if (step.do === "press") {
+      // A press may load a page: until that is known, a page load is the walk's.
+      state.expecting = true;
+      save();
+      return afterPress();
+    }
     save();
-    report("step", step.control, step.do, by, "done");
     runNext();
   }
 
@@ -997,5 +1096,8 @@
   document.addEventListener("keydown", guard(onKey), true);
   document.addEventListener("focusin", guard(guardFocus), true);
   document.addEventListener("submit", guard(onSubmit), true);
+  window.addEventListener("beforeunload", onLeave);
+  window.addEventListener("pagehide", onLeave);
+  window.addEventListener("pageshow", guard(onShow));
   guard(startup)();
 })();

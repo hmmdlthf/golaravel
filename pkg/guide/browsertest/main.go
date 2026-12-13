@@ -95,6 +95,9 @@ func newApp() (*golaravel.Engine, error) {
 	})
 	app.GET("/products/new", productForm)
 	app.POST("/products/new", func(c *gcontext.Context) error {
+		if c.Query("slow") == "1" { // a slow save, for the slow-submit check
+			time.Sleep(2500 * time.Millisecond)
+		}
 		return c.Redirect(http.StatusSeeOther, "/products/1")
 	})
 	app.GET("/products/1", func(c *gcontext.Context) error {
@@ -118,11 +121,29 @@ func login(c *gcontext.Context) error {
 	return c.Redirect(http.StatusSeeOther, to)
 }
 
+// productForm is the walk's screen. ?ticked=1 ticks Active, ?slow=1 makes
+// the save slow, ?odd=1 adds a select with 60 options and a submit button
+// whose kind is overridden as a link.
 func productForm(c *gcontext.Context) error {
 	token, _ := c.Get(middleware.CSRFContextKey)
 	tok, _ := token.(string)
-	return page(c, "New product", `<h1>New product</h1>
-<form method="post" action="/products/new">
+	action, ticked, odd := "/products/new", "", ""
+	if c.Query("slow") == "1" {
+		action += "?slow=1"
+	}
+	if c.Query("ticked") == "1" {
+		ticked = " checked"
+	}
+	if c.Query("odd") == "1" {
+		var opts strings.Builder
+		for i := 1; i <= 60; i++ {
+			fmt.Fprintf(&opts, "<option>Size %d</option>", i)
+		}
+		odd = `<p><label for="big">Size</label> <select id="big" data-guide="big">` + opts.String() + `</select>
+<button type="submit" form="none" data-guide="odd-submit" data-guide-kind="link">Odd</button></p>`
+	}
+	return page(c, "New product", `<h1>New product</h1>`+odd+`
+<form method="post" action="`+action+`">
 <input type="hidden" name="_token" value="`+html.EscapeString(tok)+`">
 <p><label for="name">Name &lt;b&gt;bold&lt;/b&gt;</label> <input id="name" name="name" data-guide="name"></p>
 <p><label for="price">Price</label> <input id="price" name="price" type="number" data-guide="price"></p>
@@ -130,7 +151,7 @@ func productForm(c *gcontext.Context) error {
 <select id="category" name="category" data-guide="category">
 <option value="" disabled selected hidden>Choose one</option><option>Mugs</option><option>Plates</option>
 </select></p>
-<p><label><input type="checkbox" name="active" data-guide="active"> Active</label></p>
+<p><label><input type="checkbox" name="active" data-guide="active"`+ticked+`> Active</label></p>
 <p><label for="secret">Secret</label> <input id="secret" name="secret" type="password" data-guide="secret"></p>
 <div data-guide="notes" data-guide-kind="custom" data-guide-label="Notes"><div contenteditable="true">Draft notes</div></div>
 <p><input data-guide="ghost" aria-label="Ghost" style="display:none">
@@ -245,6 +266,9 @@ func planFor(req ai.Request) *ai.Response {
 		add("name", "fill", "", "Type the product's name in "+controls["name"].label+".")
 		add("price", "fill", "", "Type the price.")
 		add("category", "choose", "Mugs", "Choose Mugs as the category.")
+		add("active", "check", "", "Tick Active so the product is on sale.")
+		add("notes", "fill", "", "Write a note about the product.")
+		add("add-row", "press", "", "Add a row for a variant.")
 		add("save", "press", "", "Press Save to add the product.")
 		if len(steps) == 0 {
 			return answer(map[string]any{"result": "done"})

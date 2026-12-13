@@ -74,16 +74,20 @@ function connect(url) {
   });
 }
 
-// newPage opens a tab in a fresh browser context and records its requests
-// and uncaught exceptions.
-async function newPage(cdp, metrics) {
-  const { browserContextId } = await cdp.send("Target.createBrowserContext", { disposeOnDetach: true });
+// newPage opens a tab in a fresh browser context (or in browserContextId,
+// for a second tab) and records its requests and uncaught exceptions.
+async function newPage(cdp, metrics, sharedContext) {
+  const browserContextId = sharedContext || (await cdp.send("Target.createBrowserContext", { disposeOnDetach: true })).browserContextId;
   const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
   const page = {
-    requests: [], errors: [],
+    requests: [], errors: [], tabs: [],
     send: (method, params) => cdp.send(method, params, sessionId),
-    close: () => cdp.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {}),
+    newTab: async () => { const t = await newPage(cdp, metrics, browserContextId); page.tabs.push(t); return t; },
+    close: () => {
+      page.tabs.forEach((t) => t.off());
+      return sharedContext ? Promise.resolve() : cdp.send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
+    },
   };
   page.off = cdp.on((msg) => {
     if (msg.sessionId !== sessionId) return;
@@ -95,6 +99,7 @@ async function newPage(cdp, metrics) {
         page.send("Network.getRequestPostData", { requestId: entry.id }).then((d) => { entry.body = d.postData; }, () => {});
       }
     }
+    if (msg.method === "Page.backForwardCacheNotUsed") page.notCached = msg.params;
     if (msg.method === "Runtime.exceptionThrown") {
       const d = msg.params.exceptionDetails;
       page.errors.push((d.exception && d.exception.description) || d.text);
@@ -144,7 +149,7 @@ async function click(page, selector) {
   await clickAt(page, at.x, at.y);
 }
 
-const KEYS = { Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40 };
+const KEYS = { Tab: 9, Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40 };
 async function key(page, name) {
   const k = { key: name, code: name, windowsVirtualKeyCode: KEYS[name], nativeVirtualKeyCode: KEYS[name] };
   await page.send("Input.dispatchKeyEvent", Object.assign({ type: "keyDown", text: name === "Enter" ? "\r" : undefined }, k));
@@ -152,6 +157,13 @@ async function key(page, name) {
 }
 
 const type = (page, text) => page.send("Input.insertText", { text });
+
+// back goes one entry back in the tab's history, as the browser's Back does.
+async function back(page) {
+  const h = await page.send("Page.getNavigationHistory");
+  if (h.currentIndex < 1) throw new Error("no history to go back to");
+  await page.send("Page.navigateToHistoryEntry", { entryId: h.entries[h.currentIndex - 1].id });
+}
 
 // ---- the demo application ----
 
@@ -253,6 +265,14 @@ const checks = {
     await highlighted(page, "category");
     await waitFor(page, `document.activeElement && document.activeElement.id === "category"`, "focus on category");
     await key(page, "ArrowDown");
+    await highlighted(page, "active");
+    await click(page, '[data-guide="active"]');
+    await highlighted(page, "notes");
+    await click(page, '[data-guide="notes"] [contenteditable]');
+    await type(page, " zq-note");
+    await key(page, "Tab");
+    await highlighted(page, "add-row");
+    await click(page, '[data-guide="add-row"]');
     await highlighted(page, "save");
     await click(page, '[data-guide="save"]');
     await waitFor(page, `location.pathname === "/products/1"`, "the saved page");
@@ -262,14 +282,15 @@ const checks = {
     const plans = posts(page, "/plan");
     const last = plans[plans.length - 1];
     expect(last.path === "/products/1", "last plan path " + last.path);
-    expect(["name", "price", "category", "save"].every((k) => last.done.includes(k)), "done keys " + JSON.stringify(last.done));
+    const all = ["name", "price", "category", "active", "notes", "add-row", "save"];
+    expect(all.every((k) => last.done.includes(k)), "done keys " + JSON.stringify(last.done));
     expect(last.status === "Saved.", "status " + JSON.stringify(last.status));
     const steps = posts(page, "/actions").flatMap((b) => b.actions || []);
-    for (const k of ["nav-products", "name", "price", "category", "save"]) {
+    for (const k of ["nav-products"].concat(all)) {
       expect(steps.some((a) => a.kind === "step" && a.control === k && a.by === "user" && a.detail === "done"), "no step report for " + k);
     }
     for (const r of page.requests.filter((r) => r.url.includes("/support/guide/"))) {
-      expect(!r.body.includes("Blue mug zq") && !r.body.includes("4321") && !r.url.includes("4321"), "a typed value was sent to " + r.url);
+      expect(!r.body.includes("Blue mug zq") && !r.body.includes("4321") && !r.url.includes("4321") && !r.body.includes("zq-note"), "a typed value was sent to " + r.url);
     }
   },
 
@@ -339,7 +360,195 @@ const checks = {
     await waitPost(page, "/end", (b) => b.state === "left", "to end as left");
     await waitFor(page, OVERLAY_GONE, "no overlay");
   },
+
+  "reload-replans": async (page) => {
+    await open(page, "reload", "/products/new");
+    await startWalk(page);
+    await highlighted(page, "name");
+    await click(page, "#name");
+    await type(page, "Reload zq");
+    await key(page, "Tab");
+    await highlighted(page, "price");
+    expect(posts(page, "/plan").length === 1, "plans before the reload: " + posts(page, "/plan").length);
+    await page.send("Page.reload");
+    await waitFor(page, `document.readyState === "complete"`, "the reload");
+    await waitPost(page, "/plan", (b) => posts(page, "/plan").length >= 2 && b.done && b.done.includes("name"), "to plan again with name done");
+    await highlighted(page, "price");
+  },
+
+  "new-tab-adopts": async (page) => {
+    await open(page, "newtab", "/products/new");
+    await startWalk(page);
+    await highlighted(page, "name");
+    const tab = await page.newTab();
+    await tab.send("Page.navigate", { url: base + "/products/new" });
+    await waitFor(tab, `location.pathname === "/products/new" && document.readyState === "complete"`, "the second tab");
+    await highlighted(tab, "name");
+    expect(posts(tab, "/plan").length === 1, "the second tab did not plan");
+    expect(!tab.errors.length, "uncaught exception in the second tab: " + tab.errors[0]);
+  },
+
+  "custom-control": async (page) => {
+    await open(page, "custom", "/products/new");
+    await startWalk(page);
+    for (const k of ["name", "price", "category", "active"]) {
+      await highlighted(page, k);
+      await click(page, ".gl-guide-next");
+    }
+    await highlighted(page, "notes");
+    await click(page, '[data-guide="notes"] [contenteditable]');
+    await type(page, "Secret note qx");
+    await key(page, "Tab");
+    await highlighted(page, "add-row");
+    const steps = posts(page, "/actions").flatMap((b) => b.actions || []);
+    expect(steps.some((a) => a.kind === "step" && a.control === "notes" && a.detail === "done"), "no done report for notes");
+    for (const r of page.requests) {
+      if (r.url.includes("/support/guide/")) expect(!r.body.includes("Secret note qx") && !r.body.includes("Draft notes"), "note text sent to " + r.url);
+    }
+    const store = await evaluate(page, STORAGE);
+    expect(!store.includes("Secret note qx"), "note text in sessionStorage");
+  },
+
+  "keyboard-stays": async (page) => {
+    await open(page, "keys", "/products/new");
+    await startWalk(page);
+    await highlighted(page, "name");
+    await click(page, "#name");
+    await key(page, "Tab");
+    await sleep(150);
+    const where = await evaluate(page, `(() => { const a = document.activeElement;
+      return a && (a.closest(".gl-guide") ? "overlay" : a.id || a.tagName); })()`);
+    expect(where === "overlay" || where === "name", "focus went to " + where);
+    expect(await evaluate(page, HIGHLIGHTED) === "name", "the highlight moved");
+  },
+
+  "storage-clean": async (page) => {
+    await open(page, "storage", "/products/new");
+    await startWalk(page);
+    await highlighted(page, "name");
+    await click(page, "#name");
+    await type(page, "Storage zq1");
+    await key(page, "Tab");
+    await highlighted(page, "price");
+    await type(page, "98765");
+    await key(page, "Tab");
+    await highlighted(page, "category");
+    const store = await evaluate(page, STORAGE);
+    expect(!store.includes("Storage zq1") && !store.includes("98765"), "a typed value is in sessionStorage");
+    for (const r of page.requests) {
+      if (r.url.includes("/support/guide/")) expect(!(r.body + r.url).includes("Storage zq1") && !(r.body + r.url).includes("98765"), "a typed value was sent to " + r.url);
+    }
+  },
+
+  "back-is-left": async (page) => {
+    await open(page, "back", "/");
+    await page.send("Page.navigate", { url: base + "/products/new" });
+    await waitFor(page, `location.pathname === "/products/new" && document.readyState === "complete" &&
+      document.getElementById("gl-support").getAttribute("data-ready") === "1"`, "the form page");
+    await startWalk(page);
+    for (const k of ["name", "price", "category", "active", "notes"]) {
+      await highlighted(page, k);
+      await click(page, ".gl-guide-next");
+    }
+    await highlighted(page, "add-row");
+    await click(page, '[data-guide="add-row"]');
+    await highlighted(page, "save");
+    await back(page);
+    await waitFor(page, `location.pathname === "/" && document.readyState === "complete"`, "the page before");
+    await waitPost(page, "/end", (b) => b.state === "left", "to end as left");
+    await waitFor(page, OVERLAY_GONE, "no overlay");
+  },
+
+  "slow-submit": async (page) => {
+    await open(page, "slow", "/products/new?slow=1");
+    await startWalk(page);
+    for (const k of ["name", "price", "category", "active", "notes"]) {
+      await highlighted(page, k);
+      await click(page, ".gl-guide-next");
+    }
+    await highlighted(page, "add-row");
+    await click(page, '[data-guide="add-row"]');
+    await highlighted(page, "save");
+    const mark = page.requests.length;
+    await click(page, '[data-guide="save"]');
+    await waitFor(page, `location.pathname === "/products/1" && document.readyState === "complete"`, "the saved page", 10000);
+    await waitFor(page, OVERLAY_GONE, "the overlay to go");
+    await waitFor(page, `document.querySelector(".gl-support-messages").textContent.includes("Finished: Add a product")`, "the finished notice");
+    const later = page.requests.slice(mark).filter((r) => r.method === "POST" && r.url.endsWith("/plan")).map((r) => JSON.parse(r.body).path);
+    expect(later.length >= 1 && later.every((p) => p === "/products/1"), "plans after the save were for " + JSON.stringify(later));
+  },
+
+  "many-choices": async (page) => {
+    await open(page, "many", "/products/new?odd=1");
+    await startWalk(page);
+    const body = await waitPost(page, "/plan", () => true, "to plan");
+    const big = body.controls.find((c) => c.key === "big");
+    expect(big && big.kind === "select", "big is " + JSON.stringify(big));
+    expect(!("choices" in big), "big sent " + (big.choices || []).length + " choices");
+  },
+
+  "kind-override": async (page) => {
+    await open(page, "override", "/products/new?odd=1");
+    await startWalk(page);
+    const body = await waitPost(page, "/plan", () => true, "to plan");
+    const odd = body.controls.find((c) => c.key === "odd-submit");
+    expect(odd && odd.kind === "button" && odd.commit === true, "odd-submit is " + JSON.stringify(odd));
+  },
+
+  "next-skips": async (page) => {
+    await open(page, "next", "/products/new?ticked=1");
+    await startWalk(page);
+    for (const k of ["name", "price", "category"]) {
+      await highlighted(page, k);
+      await click(page, ".gl-guide-next");
+    }
+    await highlighted(page, "active");
+    await click(page, ".gl-guide-next");
+    await highlighted(page, "notes");
+    expect(await evaluate(page, `document.querySelector('[data-guide="active"]').checked`), "the box is no longer ticked");
+    const steps = posts(page, "/actions").flatMap((b) => b.actions || []);
+    expect(steps.some((a) => a.kind === "step" && a.control === "active" && a.do === "check" && a.by === "user" && a.detail === "skipped"), "no skipped report for active: " + JSON.stringify(steps));
+    const store = JSON.parse(await evaluate(page, `sessionStorage.getItem("gl-guide:/support/guide")`));
+    expect(!store.done.includes("active") && !store.done.includes("name"), "skipped keys counted as done: " + JSON.stringify(store.done));
+  },
+
+  "spinner-no-advance": async (page) => {
+    await open(page, "spinner", "/products/new");
+    await startWalk(page);
+    await highlighted(page, "name");
+    await click(page, ".gl-guide-next");
+    await highlighted(page, "price");
+    await click(page, "#price");
+    await key(page, "ArrowUp");
+    await sleep(400);
+    expect(await evaluate(page, `document.getElementById("price").value`) !== "", "ArrowUp did not change the price");
+    expect(await evaluate(page, HIGHLIGHTED) === "price", "the walk moved on while price kept focus");
+    await key(page, "Tab");
+    await highlighted(page, "category");
+  },
+
+  "bfcache-back": async (page) => {
+    await open(page, "bfcache", "/");
+    await evaluate(page, `window.glCheckMark = 1`);
+    await startWalk(page);
+    await highlighted(page, "nav-products");
+    await click(page, '[data-guide="nav-products"]');
+    await waitFor(page, `location.pathname === "/products/new"`, "the form page");
+    await highlighted(page, "name");
+    page.notCached = null;
+    await back(page);
+    await waitFor(page, `location.pathname === "/" && document.readyState === "complete"`, "the page before");
+    if (!(await evaluate(page, `window.glCheckMark === 1`))) {
+      const why = page.notCached ? JSON.stringify(page.notCached.notRestoredExplanations.map((x) => x.reason)) : "no reason given";
+      return "skip: the page was not restored from the back/forward cache (" + why + ")";
+    }
+    await waitPost(page, "/end", (b) => b.state === "left", "to end as left");
+    await waitFor(page, OVERLAY_GONE, "no stale overlay");
+  },
 };
+
+// Every sessionStorage key and value, as one string.
+const STORAGE = `Object.keys(sessionStorage).map((k) => k + "=" + sessionStorage.getItem(k)).join(" ")`;
 
 // What the page looks like when a check fails (GUIDE_DEBUG=1).
 const DEBUG = `JSON.stringify({ at: location.href, active: document.activeElement && (document.activeElement.id || document.activeElement.className),
@@ -363,9 +572,9 @@ async function main() {
     for (const name of Object.keys(checks)) {
       const page = await newPage(cdp, viewports[name]);
       try {
-        await Promise.race([checks[name](page), sleep(45000).then(() => { throw new Error("check took too long"); })]);
+        const skip = await Promise.race([checks[name](page), sleep(45000).then(() => { throw new Error("check took too long"); })]);
         if (page.errors.length) throw new Error("uncaught exception: " + page.errors[0]);
-        console.log("ok " + name);
+        console.log(typeof skip === "string" ? skip.replace(/^skip: /, "skip " + name + ": ") : "ok " + name);
       } catch (e) {
         failed++;
         console.log("FAIL " + name + ": " + e.message.split("\n")[0]);
