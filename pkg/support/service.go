@@ -2,7 +2,6 @@ package support
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"strings"
 	"sync"
@@ -296,104 +295,6 @@ func (s *Service) respond(ctx context.Context, t *Ticket, userText string) (*Sup
 		return s.systemNotice(ctx, t, noticeEscalated(lang), lang)
 	}
 	return s.runTurn(ctx, t, userText)
-}
-
-// SubmitVoiceFeatureRequest transcribes a voice recording, keeps the audio on
-// the ticket, and passes the transcript through the same AI turn as a typed
-// message. It returns the ticket as stored and the reply the user should see.
-func (s *Service) SubmitVoiceFeatureRequest(ctx context.Context, req VoiceFeatureRequest) (*Ticket, *SupportMessage, error) {
-	lang := req.Language
-	if lang == "" || !isValidLanguage(lang) {
-		lang = "en"
-	}
-
-	// 1. Process voice audio: transcribe original language & translate into English
-	originalTranscript, englishTranslation, detectedLang, err := s.speechProcessor.ProcessVoice(ctx, req.AudioBytes, req.MimeType, lang)
-	if err != nil {
-		return nil, nil, fmt.Errorf("speech processing failed: %w", err)
-	}
-	if strings.TrimSpace(originalTranscript) == "" {
-		return nil, nil, ErrEmptyMessage
-	}
-	if isValidLanguage(detectedLang) {
-		lang = normalizeLanguage(detectedLang)
-	}
-
-	// 2. Preserve original audio recording
-	recordingID := fmt.Sprintf("REC-%s", GenerateTicketID())
-	voiceRec := &VoiceRecording{
-		ID:                recordingID,
-		MimeType:          req.MimeType,
-		DurationSeconds:   req.DurationSeconds,
-		Language:          lang,
-		AudioData:         req.AudioBytes,
-		AudioBase64:       base64.StdEncoding.EncodeToString(req.AudioBytes),
-		OriginalText:      originalTranscript,
-		TranslatedEnglish: englishTranslation,
-		CreatedAt:         time.Now(),
-	}
-
-	ticketID := req.TicketID
-	if ticketID == "" {
-		ticketID = GenerateTicketID()
-	}
-	unlock := s.lockTicket(ticketID)
-	defer unlock()
-
-	ticket, err := s.store.GetTicket(ctx, ticketID)
-	if err != nil {
-		ticket = &Ticket{
-			ID:         ticketID,
-			TenantID:   req.TenantID,
-			PanelID:    req.PanelID,
-			UserKey:    req.UserKey,
-			UserName:   req.UserName,
-			UserEmail:  req.UserEmail,
-			Subject:    "Feature Request: " + summarizeText(originalTranscript, 45),
-			Category:   CategoryFeatureRequest,
-			Mode:       ModeAI,
-			Status:     StatusOpen,
-			Priority:   PriorityNormal,
-			Department: "Product & Engineering",
-			Language:   lang,
-			Voice:      voiceRec,
-		}
-		if err := s.store.CreateTicket(ctx, ticket); err != nil {
-			return nil, nil, fmt.Errorf("failed creating feature request ticket: %w", err)
-		}
-		s.dispatch(&TicketCreatedEvent{Ticket: ticket, Timestamp: time.Now()})
-	} else {
-		ticket.Voice = voiceRec
-		if err := s.reopen(ctx, ticket, lang); err != nil {
-			return nil, nil, err
-		}
-		if err := s.store.UpdateTicket(ctx, ticket); err != nil {
-			return nil, nil, fmt.Errorf("failed updating ticket: %w", err)
-		}
-	}
-
-	userMsg := &SupportMessage{
-		TicketID:          ticket.ID,
-		SenderType:        "user",
-		SenderName:        req.UserName,
-		SenderRole:        "customer",
-		Content:           originalTranscript,
-		OriginalLanguage:  lang,
-		TranslatedEnglish: englishTranslation,
-		RecordingID:       recordingID,
-	}
-	if err := s.addMessage(ctx, ticket, userMsg); err != nil {
-		return nil, nil, fmt.Errorf("failed adding user message: %w", err)
-	}
-
-	reply, err := s.respond(ctx, ticket, originalTranscript)
-	if err != nil {
-		return nil, nil, err
-	}
-	if stored, gerr := s.store.GetTicket(ctx, ticket.ID); gerr == nil {
-		ticket = stored
-	}
-	return ticket, reply, nil
 }
 
 // EscalateToLive transitions a ticket from AI bot mode to human live chat agent.

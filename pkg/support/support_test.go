@@ -91,110 +91,83 @@ func TestSupport_AIChatAndEscalation(t *testing.T) {
 }
 
 func TestSupport_VoiceFeatureRequest_MultilingualAndKnowledge(t *testing.T) {
-	t.Skip("rewritten in voice task: it asserts canned replies that the AI turn removed")
 	ctx := context.Background()
 	store := NewMemorySupportStore()
-	service := NewService(store)
+	service := NewService(store, NewKnowledgeBase())
+	fake := ai.NewFake()
+	service.SetProvider(fake)
 
-	var lastEvent any
+	var lastFeature *FeatureRequestLoggedEvent
 	service.SetEventDispatcher(func(e any) {
-		lastEvent = e
+		if ev, ok := e.(*FeatureRequestLoggedEvent); ok {
+			lastFeature = ev
+		}
 	})
 
-	// 1. Sinhala Voice Request for a simple new feature
-	sinhalaReq := VoiceFeatureRequest{
-		AudioBytes:      []byte("fake_sinhala_audio_bytes_data"),
-		MimeType:        "audio/webm",
-		DurationSeconds: 6.4,
-		Language:        "si",
-		UserKey:         "user_si_1",
-		UserName:        "Nimal Bandara",
-		UserEmail:       "nimal@colombo.lk",
-		TenantID:        "tenant_colombo",
-		PanelID:         "client",
+	sp := NewDefaultSpeechProcessor()
+	service.SetSpeechProcessor(sp)
+	speak := func(text, english, lang string) {
+		sp.SetCustomHandler(func(context.Context, []byte, string, string) (string, string, string, error) {
+			return text, english, lang, nil
+		})
+	}
+	req := func(id, lang string) VoiceFeatureRequest {
+		return VoiceFeatureRequest{
+			TicketID: id, AudioBytes: []byte("audio-" + id), MimeType: "audio/webm", DurationSeconds: 5,
+			Language: lang, UserKey: "user_" + id, UserName: "Test User", TenantID: "tenant_" + id, PanelID: "client",
+		}
 	}
 
-	ticketSI, aiReplySI, err := service.SubmitVoiceFeatureRequest(ctx, sinhalaReq)
+	// 1. Sinhala request for a small new feature.
+	speak("කරුණාකර WhatsApp දැනුම්දීම් එක් කරන්න", "Please add WhatsApp notifications", "si")
+	fake.Push(call("request_feature", map[string]any{"summary": "WhatsApp notifications", "details": "notify customers", "size": "small"})).
+		Push(text("ස්තූතියි"))
+	tk, reply, err := service.SubmitVoiceFeatureRequest(ctx, req("SI", "si"))
 	if err != nil {
-		t.Fatalf("failed submitting sinhala voice request: %v", err)
+		t.Fatalf("sinhala voice request: %v", err)
 	}
-	if ticketSI.Category != CategoryFeatureRequest {
-		t.Errorf("expected CategoryFeatureRequest, got %s", ticketSI.Category)
+	if tk.Category != CategoryFeatureRequest || tk.Feasibility != FeasibilitySimple || tk.Language != "si" {
+		t.Errorf("ticket = %s %s %s", tk.Category, tk.Feasibility, tk.Language)
 	}
-	if ticketSI.Voice == nil || len(ticketSI.Voice.AudioData) == 0 {
-		t.Errorf("expected voice recording and raw audio bytes to be preserved")
+	if tk.Voice == nil || string(tk.Voice.AudioData) != "audio-SI" || tk.Voice.Language != "si" || tk.Voice.TranslatedEnglish != "Please add WhatsApp notifications" {
+		t.Errorf("voice = %+v", tk.Voice)
 	}
-	if ticketSI.Voice.Language != "si" {
-		t.Errorf("expected voice language 'si', got %s", ticketSI.Voice.Language)
+	if reply == nil || reply.Content != "ස්තූතියි" {
+		t.Errorf("reply = %+v", reply)
 	}
-	if ticketSI.Feasibility != FeasibilitySimple {
-		t.Errorf("expected FeasibilitySimple for whatsapp notification request, got %s", ticketSI.Feasibility)
-	}
-	if !strings.Contains(aiReplySI.Content, "ස්තූතියි") {
-		t.Errorf("expected Sinhala reply acknowledging feature request, got: %s", aiReplySI.Content)
+	if lastFeature == nil || lastFeature.OriginalLanguage != "si" {
+		t.Errorf("FeatureRequestLoggedEvent = %+v", lastFeature)
 	}
 
-	// Check event
-	if ev, ok := lastEvent.(*FeatureRequestLoggedEvent); !ok || ev.OriginalLanguage != "si" {
-		t.Errorf("expected FeatureRequestLoggedEvent with lang si")
-	}
-
-	// 2. Arabic Voice Request for an ALREADY EXISTING feature (Soft Deletes / Recycle bin)
-	mockSP := NewDefaultSpeechProcessor()
-	mockSP.SetCustomHandler(func(ctx context.Context, audioBytes []byte, mimeType string, hintLang string) (string, string, string, error) {
-		return "نحتاج إلى سلة محذوفات لاستعادة السجلات المحذوفة", "We need a recycle bin and soft delete to restore deleted records", "ar", nil
-	})
-	service.SetSpeechProcessor(mockSP)
-
-	arabicReq := VoiceFeatureRequest{
-		AudioBytes:      []byte("fake_arabic_audio_data"),
-		MimeType:        "audio/wav",
-		DurationSeconds: 4.8,
-		Language:        "ar",
-		UserKey:         "user_ar_1",
-		UserName:        "Tariq Al-Mansoor",
-		UserEmail:       "tariq@riyadh.sa",
-		TenantID:        "tenant_riyadh",
-		PanelID:         "admin",
-	}
-
-	ticketAR, aiReplyAR, err := service.SubmitVoiceFeatureRequest(ctx, arabicReq)
+	// 2. Arabic request for a feature the application already has.
+	speak("نحتاج إلى سلة محذوفات", "We need a recycle bin", "ar")
+	fake.Push(call("search_knowledge", map[string]any{"query": "soft delete"})).
+		Push(call("request_feature", map[string]any{"summary": "recycle bin", "details": "restore deleted records", "size": "medium", "already_exists": true})).
+		Push(text("متوفرة بالفعل"))
+	tk, reply, err = service.SubmitVoiceFeatureRequest(ctx, req("AR", "ar"))
 	if err != nil {
-		t.Fatalf("failed submitting arabic voice request: %v", err)
+		t.Fatalf("arabic voice request: %v", err)
 	}
-	if ticketAR.Feasibility != FeasibilityExisting {
-		t.Errorf("expected FeasibilityExisting since soft deletes already exist in system, got %s", ticketAR.Feasibility)
+	if tk.Feasibility != FeasibilityExisting || tk.Language != "ar" || reply == nil || reply.Content != "متوفرة بالفعل" {
+		t.Errorf("ticket = %s %s, reply = %+v", tk.Feasibility, tk.Language, reply)
 	}
-	if !strings.Contains(aiReplyAR.Content, "متوفرة بالفعل") {
-		t.Errorf("expected Arabic reply informing feature already exists, got: %s", aiReplyAR.Content)
-	}
-
-	// 3. Complex Feature Request (e.g. Distributed P2P Mesh with Custom Neural Model)
-	mockSP.SetCustomHandler(func(ctx context.Context, audioBytes []byte, mimeType string, hintLang string) (string, string, string, error) {
-		return "We need offline P2P mesh replication and custom neural network sync", "We need offline P2P mesh replication and custom neural network sync", "en", nil
-	})
-
-	complexReq := VoiceFeatureRequest{
-		AudioBytes:      []byte("fake_complex_audio"),
-		MimeType:        "audio/ogg",
-		DurationSeconds: 8.2,
-		Language:        "en",
-		UserKey:         "user_eng_1",
-		UserName:        "Dr. Robert Ford",
-		UserEmail:       "ford@delos.com",
-		TenantID:        "tenant_global",
-		PanelID:         "admin",
+	if got := intakes(t, store, "AR"); len(got) != 0 {
+		t.Errorf("an intake was stored for an existing feature: %d", len(got))
 	}
 
-	ticketComplex, aiReplyComplex, err := service.SubmitVoiceFeatureRequest(ctx, complexReq)
+	// 3. English request for a large feature.
+	speak("We need offline P2P mesh replication", "", "en")
+	fake.Push(call("request_feature", map[string]any{"summary": "P2P mesh", "details": "offline replication", "size": "large"})).
+		Push(text("We will review it."))
+	tk, _, err = service.SubmitVoiceFeatureRequest(ctx, req("EN", "en"))
 	if err != nil {
-		t.Fatalf("failed submitting complex voice request: %v", err)
+		t.Fatalf("english voice request: %v", err)
 	}
-	if ticketComplex.Feasibility != FeasibilityComplex {
-		t.Errorf("expected FeasibilityComplex, got %s", ticketComplex.Feasibility)
+	if tk.Feasibility != FeasibilityComplex {
+		t.Errorf("feasibility = %s", tk.Feasibility)
 	}
-	if !strings.Contains(aiReplyComplex.Content, "engineering team will discuss and review") {
-		t.Errorf("expected review message for complex request, got: %s", aiReplyComplex.Content)
+	if got := intakes(t, store, "EN"); len(got) != 1 || got[0].Kind != IntakeFeature || got[0].Original != "We need offline P2P mesh replication" {
+		t.Errorf("intakes = %+v", got)
 	}
 }
 
