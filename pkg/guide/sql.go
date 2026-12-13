@@ -17,11 +17,12 @@ import (
 // them with Migrate, or with the app's own migration of the same shape.
 //
 // With several connections to SQLite, set a busy timeout (for example
-// "?_busy_timeout=5000"); Start begins with a write.
+// "?_busy_timeout=5000"); every transaction here begins with a write.
 //
-// Times are Unix microseconds (0 = none). Need is JSON text. Start first
-// updates the one row of guide_lock, so starts queue up behind each other
-// until commit on every database and never deadlock.
+// Times are Unix microseconds (0 = none). Need is JSON text. Start and
+// AddActions first update the one row of guide_lock, so write transactions
+// queue up behind each other until commit on every database and never
+// deadlock.
 type SQLStore struct {
 	db *sql.DB
 	d  database.Dialect
@@ -148,6 +149,21 @@ func encodeNeed(need []string) (string, error) {
 	return string(b), err
 }
 
+// takeLock updates the lock row; the row stays locked until tx ends, and the
+// transaction holds the write lock from its first statement.
+func (s *SQLStore) takeLock(ctx context.Context, tx *sql.Tx) error {
+	res, err := tx.ExecContext(ctx, s.q("UPDATE "+s.lock+" SET num = num + 1 WHERE name = ?"), lockRow)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n != 1 {
+		return errors.New("guide: the lock row is missing; run Migrate")
+	}
+	return nil
+}
+
 // Start implements Store.
 func (s *SQLStore) Start(ctx context.Context, w *Walk) error {
 	if w.ID == "" || w.TicketID == "" {
@@ -162,7 +178,7 @@ func (s *SQLStore) Start(ctx context.Context, w *Walk) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, s.q("UPDATE "+s.lock+" SET num = num + 1 WHERE name = ?"), lockRow); err != nil {
+	if err := s.takeLock(ctx, tx); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, s.q("UPDATE "+s.walks+" SET walk_state = ?, rev = rev + 1 WHERE ticket_id = ? AND walk_state IN (?, ?)"),
@@ -231,7 +247,7 @@ func (s *SQLStore) Update(ctx context.Context, w *Walk, rev int) error {
 		return ErrNotFound
 	case err != nil:
 		return err
-	case cur == rev:
+	case cur == rev && s.d == database.MySQL:
 		return nil
 	}
 	return ErrStale
@@ -257,6 +273,9 @@ func (s *SQLStore) AddActions(ctx context.Context, a ...*Action) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := s.takeLock(ctx, tx); err != nil {
+		return err
+	}
 	known := map[string]bool{}
 	for _, x := range a {
 		if !known[x.WalkID] {
