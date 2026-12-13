@@ -1,0 +1,139 @@
+package money
+
+import (
+	"context"
+	"database/sql"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/golaravel/golaravel/pkg/database"
+	_ "github.com/mattn/go-sqlite3"
+)
+
+const goodBody = `{"result":"success","base_code":"USD","time_last_update_unix":1765584000,
+"rates":{"USD":1,"LKR":300.5,"EUR":0.91,"GBP":0.79,"INR":84.1,"AED":3.6725,"SAR":3.75,"JPY":151.2,"KWD":0.307,"BHD":0.376,"OMR":0.385,"XYZ":-1}}`
+
+func newStore(t *testing.T) *SQLStore {
+	t.Helper()
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	s := NewSQLStore(db, database.SQLite, "exchange_rates")
+	if err := s.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+func TestSyncSavesAndServesRates(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, goodBody) }))
+	defer srv.Close()
+	ctx := context.Background()
+	store := newStore(t)
+	s := NewSyncer(NewOpenERAPI(srv.URL, nil), store, quiet())
+	if len(s.Current().PerUSD) != 0 {
+		t.Fatal("snapshot must start empty")
+	}
+	if err := s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cur := s.Current()
+	if cur.PerUSD["LKR"] != 300.5 || !cur.FetchedAt.Equal(time.Unix(1765584000, 0)) {
+		t.Fatalf("%+v", cur)
+	}
+	if _, ok := cur.PerUSD["XYZ"]; ok {
+		t.Fatal("negative rate must be dropped")
+	}
+	saved, err := store.Load(ctx)
+	if err != nil || saved.PerUSD["LKR"] != 300.5 || !saved.FetchedAt.Equal(cur.FetchedAt) {
+		t.Fatalf("store: %+v %v", saved, err)
+	}
+	// A fresh syncer serves the stored snapshot without the network.
+	s2 := NewSyncer(NewOpenERAPI("http://127.0.0.1:1", nil), store, quiet())
+	if err := s2.Load(ctx); err != nil || s2.Current().PerUSD["EUR"] != 0.91 {
+		t.Fatal(err, s2.Current())
+	}
+}
+
+func TestSyncKeepsOldRatesOnBadResponse(t *testing.T) {
+	var step atomic.Int32
+	bad := []func(w http.ResponseWriter){
+		func(w http.ResponseWriter) { w.WriteHeader(500) },
+		func(w http.ResponseWriter) { io.WriteString(w, `{"result":"error","error-type":"unsupported-code"}`) },
+		func(w http.ResponseWriter) {
+			io.WriteString(w, `{"result":"success","base_code":"USD","time_last_update_unix":1765590000,"rates":{"USD":0,"LKR":0,"EUR":0,"GBP":0,"INR":0,"AED":0,"SAR":0,"JPY":0,"KWD":0,"BHD":0,"OMR":0}}`)
+		},
+		func(w http.ResponseWriter) { io.WriteString(w, `{"result":"success","base_code":"EUR",`) },
+		func(w http.ResponseWriter) {
+			io.WriteString(w, `{"result":"success","base_code":"EUR","time_last_update_unix":1765590000,"rates":{"USD":1.1,"LKR":330,"GBP":0.8,"INR":92,"AED":4,"SAR":4.1,"JPY":160,"KWD":0.33,"BHD":0.41,"OMR":0.42}}`)
+		},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := step.Load()
+		if n == 0 {
+			io.WriteString(w, goodBody)
+			return
+		}
+		bad[n-1](w)
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	store := newStore(t)
+	s := NewSyncer(NewOpenERAPI(srv.URL, nil), store, quiet())
+	if err := s.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := s.Current()
+	for i := range bad {
+		step.Store(int32(i + 1))
+		if err := s.Sync(ctx); err == nil {
+			t.Fatalf("bad response %d accepted", i+1)
+		}
+		if now := s.Current(); now.PerUSD["LKR"] != 300.5 || !now.FetchedAt.Equal(before.FetchedAt) {
+			t.Fatalf("bad response %d changed rates: %+v", i+1, now)
+		}
+	}
+	if saved, _ := store.Load(ctx); saved.PerUSD["LKR"] != 300.5 {
+		t.Fatal("store overwritten", saved)
+	}
+}
+
+func TestStartSyncsOnlyWhenStale(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		io.WriteString(w, goodBody)
+	}))
+	defer srv.Close()
+	store := newStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Stored rates are fresh (just now): Start must not fetch.
+	if err := store.Save(ctx, Rates{PerUSD: map[string]float64{"LKR": 299}, FetchedAt: time.Now()}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	s := NewSyncer(NewOpenERAPI(srv.URL, nil), store, quiet())
+	s.Start(ctx, time.Hour, 24*time.Hour)
+	if hits.Load() != 0 || s.Current().PerUSD["LKR"] != 299 {
+		t.Fatal("fresh rates must not be refetched", hits.Load(), s.Current())
+	}
+	// Stale stored rates: Start fetches once before returning.
+	if err := store.Save(ctx, Rates{PerUSD: map[string]float64{"LKR": 299}, FetchedAt: time.Now().Add(-48 * time.Hour)}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	s2 := NewSyncer(NewOpenERAPI(srv.URL, nil), store, quiet())
+	s2.Start(ctx, time.Hour, 24*time.Hour)
+	if hits.Load() != 1 || s2.Current().PerUSD["LKR"] != 300.5 {
+		t.Fatal("stale rates must be refetched", hits.Load(), s2.Current())
+	}
+}
