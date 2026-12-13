@@ -275,7 +275,7 @@
     var wrap = el("div", "gl-requests-developer");
     var select = el("select", "gl-requests-filter");
     select.setAttribute("aria-label", label("filter"));
-    var states = ["with_developer", "accepted", "done", "rejected"];
+    var states = ["with_developer", "accepted", "quoted", "agreed", "done", "rejected", "merged"];
     for (var i = 0; i < states.length; i++) {
       var o = el("option", "", stateText(states[i]));
       o.value = states[i];
@@ -588,7 +588,8 @@
     if (dev) {
       if (item.state === "with_developer") row.appendChild(actionButton("accept", "/accept", "gl-requests-primary"));
       if (item.state === "with_developer" || item.state === "accepted" || item.state === "quoted" || item.state === "agreed") row.appendChild(actionButton("done", "/done"));
-      if (item.state !== "with_developer") row.appendChild(actionButton("reopen", "/reopen"));
+      // Reopen succeeds only for a finished item or one the developer rejected.
+      if (item.state === "done" || (item.state === "rejected" && item.rejected_by === "developer")) row.appendChild(actionButton("reopen", "/reopen"));
     }
     if (row.childNodes.length) box.appendChild(row);
 

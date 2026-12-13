@@ -179,3 +179,22 @@ func TestPageScriptLabelsExist(t *testing.T) {
 		}
 	}
 }
+
+// The developer's state filter offers every state a developer item can be in,
+// and Reopen is offered only where it can succeed.
+func TestPageDeveloperFilterAndReopen(t *testing.T) {
+	src := string(pageJS)
+	m := regexp.MustCompile(`var states = \[([^\]]*)\];`).FindStringSubmatch(src)
+	if m == nil {
+		t.Fatal("no developer state filter in page.js")
+	}
+	for _, s := range []State{StateWithDeveloper, StateAccepted, StateQuoted, StateAgreed, StateDone, StateRejected, StateMerged} {
+		if !strings.Contains(m[1], `"`+string(s)+`"`) {
+			t.Errorf("the filter lacks %s: %s", s, m[1])
+		}
+	}
+	line := regexp.MustCompile(`(?m)^.*actionButton\("reopen".*$`).FindString(src)
+	if !strings.Contains(line, `item.state === "done"`) || !strings.Contains(line, `item.rejected_by === "developer"`) || strings.Contains(line, "!==") {
+		t.Errorf("reopen is offered where it cannot succeed: %s", line)
+	}
+}
