@@ -548,3 +548,40 @@ func TestBehindCSRF(t *testing.T) {
 	}
 	wantStatus(t, a.do("POST", path, map[string]string{"Cookie": middleware.CSRFCookieName + "=" + token, middleware.CSRFHeaderName: token}, map[string]any{"mode": "guide"}), 200, "")
 }
+
+// brokenWalks is a store whose Walk fails.
+type brokenWalks struct{ Store }
+
+func (brokenWalks) Walk(context.Context, string) (*Walk, error) {
+	return nil, errors.New("store down: password=hunter2")
+}
+
+// A 500 from a route reaches the guide's listener as a support.ErrorEvent
+// with Op "http"; the body still holds no error text.
+func TestServerErrorIsReported(t *testing.T) {
+	a := newHTTPApp(t, ModeGuide)
+	a.f.e.g.cfg.Store = brokenWalks{a.f.e.store}
+	w := a.do("POST", "/guide/walks/"+a.f.w.ID+"/mode", owner(), map[string]any{"mode": "do"})
+	wantStatus(t, w, 500, "server_error")
+	if strings.Contains(w.Body.String(), "hunter2") {
+		t.Errorf("body: %s", w.Body.String())
+	}
+	var got []support.ErrorEvent
+	for _, ev := range a.f.e.evs() {
+		if e, ok := ev.(support.ErrorEvent); ok {
+			got = append(got, e)
+		}
+	}
+	if len(got) != 1 || got[0].Op != "http" || got[0].Err == nil || !strings.Contains(got[0].Err.Error(), "store down") {
+		t.Fatalf("error events: %+v", got)
+	}
+	// A 404 is not an error event.
+	before := len(a.f.e.evs())
+	a.f.e.g.cfg.Store = a.f.e.store
+	wantStatus(t, a.do("POST", "/guide/walks/W-unknown/mode", owner(), map[string]any{"mode": "do"}), 404, "not_found")
+	for _, ev := range a.f.e.evs()[before:] {
+		if _, ok := ev.(support.ErrorEvent); ok {
+			t.Errorf("404 reported: %+v", ev)
+		}
+	}
+}

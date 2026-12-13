@@ -4,7 +4,9 @@ package guide
 type WalkStartedEvent struct{ Walk *Walk }
 
 // WalkEndedEvent is fired after a walk reached a state other than active or
-// paused through End or expiry. A walk replaced by a new start fires none.
+// paused: through End, expiry, or Plan (done, stuck, a failed or refused
+// plan, the plan limit, a screen the viewer may not open, or planning that
+// cannot run). A walk replaced by a new start fires none.
 type WalkEndedEvent struct{ Walk *Walk }
 
 // ActionEvent is fired for each action Report stored.

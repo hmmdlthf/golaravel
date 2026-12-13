@@ -46,8 +46,12 @@ const (
 //
 // The POST routes sit behind the same CSRF middleware as the chat routes;
 // the overlay sends the token the way the chat widget does. Errors are
-// {"error": "<code>"}; every walk that is not the caller's, is unknown, has
-// ended, or is switched off answers the same 404 not_found.
+// {"error": "<code>"}; every walk that is not the caller's, is unknown, or
+// is switched off answers the same 404 not_found, and so does every
+// /walks/{id} route but end for a walk that has ended. End on the caller's
+// own ended walk answers 204 (422 bad_state for a state not in the list).
+// A 500 is handed to the guide's OnEvent listener as a support.ErrorEvent
+// with Op "http".
 func Mount(r router.RouteRegistrar, prefix string, g *Guide, opts Options) {
 	if opts.User == nil {
 		panic("guide: Mount needs Options.User")
@@ -175,6 +179,25 @@ func fail(c *gcontext.Context, err error) error {
 	return failure(c, http.StatusInternalServerError, "server_error")
 }
 
+// isServerError reports whether fail answers err with 500.
+func isServerError(err error) bool {
+	for _, known := range []error{ErrNotFound, ErrDisabled, ErrBadPage, ErrBadMode, ErrBadState, ErrUnavailable} {
+		if errors.Is(err, known) {
+			return false
+		}
+	}
+	return true
+}
+
+// fail is fail that first hands an error answered with 500 to the guide's
+// listener as a support.ErrorEvent with Op "http", so it can be logged.
+func (h *handlers) fail(c *gcontext.Context, err error) error {
+	if isServerError(err) {
+		h.g.emit(support.ErrorEvent{Op: "http", Err: err})
+	}
+	return fail(c, err)
+}
+
 func (h *handlers) viewer(c *gcontext.Context) Viewer {
 	return Viewer{Identity: identity(c)}
 }
@@ -224,7 +247,7 @@ func (h *handlers) callersTicket(c *gcontext.Context) (*support.Ticket, error) {
 func (h *handlers) showWalk(c *gcontext.Context) error {
 	t, err := h.callersTicket(c)
 	if err != nil {
-		return fail(c, err)
+		return h.fail(c, err)
 	}
 	v := Viewer{Ticket: t, Identity: identity(c)}
 	lang := support.ResolveSupportLanguage(c.Request)
@@ -236,7 +259,7 @@ func (h *handlers) showWalk(c *gcontext.Context) error {
 	if t != nil && sw != Off {
 		w, err := h.g.Walk(c.Context(), v)
 		if err != nil {
-			return fail(c, err)
+			return h.fail(c, err)
 		}
 		if w != nil {
 			out["walk"] = h.walkJSON(w)
@@ -252,7 +275,7 @@ func (h *handlers) plan(c *gcontext.Context) error {
 	}
 	p, err := h.g.Plan(c.Context(), h.viewer(c), c.Param("id"), page)
 	if err != nil {
-		return fail(c, err)
+		return h.fail(c, err)
 	}
 	return c.JSON(http.StatusOK, p)
 }
@@ -280,7 +303,7 @@ func (h *handlers) actions(c *gcontext.Context) error {
 		list[i] = Action{Kind: a.Kind, Control: a.Control, Do: a.Do, By: a.By, Detail: a.Detail}
 	}
 	if err := h.g.Report(c.Context(), h.viewer(c), c.Param("id"), list); err != nil {
-		return fail(c, err)
+		return h.fail(c, err)
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -294,7 +317,7 @@ func (h *handlers) mode(c *gcontext.Context) error {
 	}
 	w, err := h.g.SetMode(c.Context(), h.viewer(c), c.Param("id"), body.Mode)
 	if err != nil {
-		return fail(c, err)
+		return h.fail(c, err)
 	}
 	return c.JSON(http.StatusOK, h.walkJSON(w))
 }
@@ -307,7 +330,7 @@ func (h *handlers) end(c *gcontext.Context) error {
 		return nil
 	}
 	if err := h.g.End(c.Context(), h.viewer(c), c.Param("id"), body.State); err != nil {
-		return fail(c, err)
+		return h.fail(c, err)
 	}
 	return c.NoContent(http.StatusNoContent)
 }

@@ -19,8 +19,9 @@ var allowedVerbs = map[string][]string{
 }
 
 // CheckPage checks what a browser reported about a page. Too long labels,
-// choices and status text are cut in place; a private control loses its
-// choices. Anything else out of line is refused with an error wrapping
+// choices and status text are cut in place; control characters (newlines
+// among them) in labels and choices become spaces; a private control loses
+// its choices. Anything else out of line is refused with an error wrapping
 // ErrBadPage.
 func CheckPage(p *Page) error {
 	if !strings.HasPrefix(p.Path, "/") || strings.ContainsAny(p.Path, "?#") {
@@ -47,7 +48,7 @@ func CheckPage(p *Page) error {
 		if _, ok := allowedVerbs[c.Kind]; !ok {
 			return fmt.Errorf("%w: control %s has an unknown kind", ErrBadPage, quote(c.Key))
 		}
-		c.Label = cut(c.Label, MaxLabelRunes)
+		c.Label = cut(oneLine(c.Label), MaxLabelRunes)
 		if c.Private {
 			c.Choices = nil
 			continue
@@ -56,7 +57,7 @@ func CheckPage(p *Page) error {
 			return fmt.Errorf("%w: control %s has more than %d choices", ErrBadPage, quote(c.Key), MaxChoices)
 		}
 		for j, ch := range c.Choices {
-			c.Choices[j] = cut(ch, MaxChoiceRunes)
+			c.Choices[j] = cut(oneLine(ch), MaxChoiceRunes)
 		}
 	}
 	return nil

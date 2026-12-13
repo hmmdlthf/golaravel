@@ -195,7 +195,7 @@ func (g *Guide) Plan(ctx context.Context, v Viewer, walkID string, page Page) (*
 	}
 	lang := ticketLanguage(v.Ticket)
 	if s, ok := g.ScreenByPath(page.Path); ok && !g.allowed(ctx, v, s) {
-		if _, err := g.endWalk(ctx, w.ID, StateStuck, v.Ticket); err != nil && !errors.Is(err, ErrNotFound) {
+		if _, err := g.endWalk(ctx, w.ID, StateStuck, v.Ticket, ""); err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, errors.Join(ErrNotFound, err)
 		}
 		return nil, ErrNotFound
@@ -238,16 +238,22 @@ func (g *Guide) Plan(ctx context.Context, v Viewer, walkID string, page Page) (*
 		}
 	}
 	if p == nil {
-		if ended, err := g.endWalk(ctx, w.ID, StateFailed, v.Ticket); err != nil && !ended {
+		if ended, err := g.endWalk(ctx, w.ID, StateFailed, v.Ticket, ""); err != nil && !ended {
 			return nil, err
 		}
 		return nil, ErrUnavailable
 	}
 
+	// The switch is read again: a walk started in do mode is planned with
+	// guide rules once the switch allows guiding only.
+	mode := w.Mode
+	if g.switchFor(ctx, v) != All {
+		mode = ModeGuide
+	}
 	req := ai.Request{
-		System:    planSystemText(w.Mode, lang),
+		System:    planSystemText(mode, lang),
 		Messages:  []ai.Message{ai.Text(ai.RoleUser, g.planPrompt(w, &page))},
-		Tools:     []ai.Tool{{Name: planTool, Description: "Give the plan for this page.", Schema: planSchema(w.Mode)}},
+		Tools:     []ai.Tool{{Name: planTool, Description: "Give the plan for this page.", Schema: planSchema(mode)}},
 		MaxTokens: planMaxTokens,
 	}
 	failed := planText(lang, "failed")
@@ -273,7 +279,7 @@ func (g *Guide) Plan(ctx context.Context, v Viewer, walkID string, page Page) (*
 		if call == nil {
 			return g.stuck(ctx, w, v.Ticket, failed)
 		}
-		plan, problem := readPlan(call, w.Mode, page.Controls)
+		plan, problem := readPlan(call, mode, page.Controls)
 		if problem == "" {
 			return g.apply(ctx, w, v.Ticket, page.Controls, plan)
 		}
@@ -381,21 +387,22 @@ func (g *Guide) apply(ctx context.Context, w *Walk, t *support.Ticket, controls 
 			return nil, ErrNotFound
 		}
 	case ResultDone, ResultStuck:
-		state := StateDone
+		state, say := StateDone, ""
 		if p.Result == ResultStuck {
-			state = StateStuck
+			state, say = StateStuck, p.Say // checked by CheckPlan
 		}
-		if ended, err := g.endWalk(ctx, w.ID, state, t); err != nil && !ended {
+		if ended, err := g.endWalk(ctx, w.ID, state, t, say); err != nil && !ended {
 			return nil, err
 		}
 	}
 	return p, nil
 }
 
-// stuck ends the walk as stuck and returns a stuck plan saying say. An error
-// of the log or the notice does not undo the end.
+// stuck ends the walk as stuck and returns a stuck plan saying say; the
+// chat's notice carries the same line. An error of the log or the notice
+// does not undo the end.
 func (g *Guide) stuck(ctx context.Context, w *Walk, t *support.Ticket, say string) (*Plan, error) {
-	if ended, err := g.endWalk(ctx, w.ID, StateStuck, t); err != nil && !ended {
+	if ended, err := g.endWalk(ctx, w.ID, StateStuck, t, say); err != nil && !ended {
 		return nil, err
 	}
 	return &Plan{Result: ResultStuck, Say: say}, nil
