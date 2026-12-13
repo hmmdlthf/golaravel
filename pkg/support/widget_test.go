@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/golaravel/golaravel/pkg/middleware"
 )
 
 func renderWidget(t *testing.T, p WidgetProps) string {
@@ -93,5 +95,16 @@ func TestWidgetAssetsServed(t *testing.T) {
 	}
 	if bytes.Contains(src, []byte("innerHTML")) {
 		t.Error("widget.js must not use innerHTML")
+	}
+}
+
+// The widget must send the CSRF token where pkg/middleware's CSRF looks for
+// it: the meta tag's token or the XSRF-TOKEN cookie, in the X-XSRF-TOKEN header.
+func TestWidgetCSRFMatchesMiddleware(t *testing.T) {
+	js := string(widgetJS)
+	for _, want := range []string{middleware.CSRFCookieName, middleware.CSRFHeaderName, `meta[name="csrf-token"]`} {
+		if !strings.Contains(js, `"`+want+`"`) && !strings.Contains(js, `'`+want+`'`) {
+			t.Errorf("widget.js does not use %q", want)
+		}
 	}
 }

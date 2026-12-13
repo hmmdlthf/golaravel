@@ -43,6 +43,7 @@
   var recChunks = [];
   var recStart = 0;
   var recTimer = null;
+  var discardRecording = false;
   var errorLine = null;
 
   function label(key) {
@@ -51,10 +52,31 @@
 
   // --- requests ---
 
+  // The CSRF token, for pkg/middleware's CSRF: the page's meta tag when it
+  // has one, else the "XSRF-TOKEN" cookie that middleware sets.
+  function csrfToken() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta && meta.content) return meta.content;
+    var cookieName = "XSRF-TOKEN";
+    var prefix = cookieName + "=";
+    var parts = document.cookie ? document.cookie.split(";") : [];
+    for (var i = 0; i < parts.length; i++) {
+      var c = parts[i].replace(/^\s+/, "");
+      if (c.indexOf(prefix) === 0) {
+        try {
+          return decodeURIComponent(c.slice(prefix.length));
+        } catch (e) {
+          return c.slice(prefix.length);
+        }
+      }
+    }
+    return "";
+  }
+
   function request(method, path, body) {
     var headers = { Accept: "application/json" };
-    var meta = document.querySelector('meta[name="csrf-token"]');
-    if (meta && meta.content) headers["X-CSRF-Token"] = meta.content;
+    var token = csrfToken();
+    if (token) headers["X-XSRF-TOKEN"] = token;
     var opts = { method: method, headers: headers, credentials: "same-origin" };
     if (body instanceof FormData) {
       opts.body = body;
@@ -135,11 +157,12 @@
     if (!m || m.id === undefined || m.id === null || shown[m.id]) return;
     shown[m.id] = true;
     var el = addLine(typeClass(m), whoLabel(m), m.content || "");
-    if (m.audio_url) {
+    if (m.recording_id) {
+      // Built from the endpoint, so it works however the routes are mounted.
       var audio = document.createElement("audio");
       audio.controls = true;
       audio.preload = "none";
-      audio.src = m.audio_url;
+      audio.src = endpoint + "/recordings/" + encodeURIComponent(m.recording_id);
       el.appendChild(audio);
     }
   }
@@ -167,22 +190,48 @@
     }
     if (!ticketId || typeof EventSource === "undefined") return;
     var channel = "private-support.ticket." + ticketId;
-    source = new EventSource(endpoint + "/events?channel=" + encodeURIComponent(channel));
-    source.addEventListener("message", function (e) {
+    var es = new EventSource(endpoint + "/events?channel=" + encodeURIComponent(channel));
+    var dropped = false;
+    source = es;
+    // After the stream drops and comes back, fetch what was missed.
+    es.addEventListener("error", function () {
+      dropped = true;
+    });
+    es.addEventListener("open", function () {
+      if (!dropped || source !== es) return;
+      dropped = false;
+      resync();
+    });
+    es.addEventListener("message", function (e) {
       try {
         appendMessage(JSON.parse(e.data));
       } catch (err) {
         /* ignore a malformed event */
       }
     });
-    source.addEventListener("ticket", function (e) {
+    es.addEventListener("ticket", function (e) {
       try {
-        var t = JSON.parse(e.data);
-        if (t && t.mode === "live") humanBtn.hidden = true;
+        applyTicket(JSON.parse(e.data));
       } catch (err) {
         /* ignore a malformed event */
       }
     });
+  }
+
+  // resync shows messages missed while the event stream was down. Messages
+  // already shown are skipped by appendMessage.
+  function resync() {
+    var id = ticketId;
+    if (!id) return;
+    request("GET", "/tickets/" + encodeURIComponent(id))
+      .then(function (res) {
+        if (id !== ticketId || !res.ok || !res.data || !res.data.ticket) return;
+        (res.data.ticket.messages || []).forEach(appendMessage);
+        applyTicket(res.data.ticket);
+      })
+      .catch(function () {
+        /* the next reconnect tries again */
+      });
   }
 
   function adopt(ticket) {
@@ -249,7 +298,10 @@
 
   function takeResult(data) {
     if (!data) return;
-    if (data.ticket) adopt(data.ticket);
+    // POST /tickets returns the whole ticket; message and voice replies
+    // return only its mode and status.
+    if (data.ticket && data.ticket.id) adopt(data.ticket);
+    else if (data.ticket) applyTicket(data.ticket);
     appendMessage(data.message);
     appendMessage(data.reply);
   }
@@ -363,6 +415,11 @@
       .getUserMedia({ audio: true })
       .then(function (stream) {
         recStream = stream;
+        if (!ticketId) {
+          // The chat was closed while the browser asked for the microphone.
+          stopTracks();
+          return;
+        }
         recChunks = [];
         recorder = new MediaRecorder(stream);
         recorder.addEventListener("dataavailable", function (e) {
@@ -373,9 +430,17 @@
           var seconds = (Date.now() - recStart) / 1000;
           var type = (recorder && recorder.mimeType) || "audio/webm";
           var blob = new Blob(recChunks, { type: type.indexOf("audio/") === 0 ? type : "audio/webm" });
+          var discard = discardRecording || !ticketId;
+          discardRecording = false;
           recorder = null;
+          recChunks = [];
           stopTracks();
           setRecording(false);
+          if (discard) {
+            // The chat was closed while recording: drop the audio.
+            setBusy(false);
+            return;
+          }
           if (blob.size > 0) uploadVoice(blob, Math.min(seconds, MAX_RECORDING_SECONDS));
         });
         recStart = Date.now();
@@ -422,7 +487,10 @@
   });
   minimizeBtn.addEventListener("click", hidePanel);
   closeBtn.addEventListener("click", function () {
-    finishRecording();
+    if (recorder) {
+      discardRecording = true;
+      finishRecording();
+    }
     hidePanel();
     if (source) {
       source.close();
