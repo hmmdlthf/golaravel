@@ -162,3 +162,61 @@ func TestThinkingFieldOnlyForSonnet55(t *testing.T) {
 		t.Errorf("body = %s", c.Recorded()[0].Request.Body())
 	}
 }
+
+func TestThinkingBlocksRoundTrip(t *testing.T) {
+	thinking := `{"type":"thinking","thinking":"hmm","signature":"sig123"}`
+	c := glhttp.NewClient()
+	c.Fake("*", glhttp.MockResponse(`{"content":[`+thinking+`,{"type":"text","text":"ok"},{"type":"tool_use","id":"tu_1","name":"n","input":{"a":1}}],"usage":{}}`, 200))
+	p, _ := anthropic.New(anthropic.Config{APIKey: "k", Client: c})
+	res, err := p.Complete(context.Background(), ai.Request{Messages: []ai.Message{ai.Text(ai.RoleUser, "hi")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := res.Assistant.Parts
+	if res.Assistant.Role != ai.RoleAssistant || len(parts) != 3 {
+		t.Fatalf("assistant = %+v", res.Assistant)
+	}
+	if string(parts[0].Opaque) != thinking {
+		t.Errorf("opaque = %s", parts[0].Opaque)
+	}
+	if parts[1].Text != "ok" || parts[2].ToolCall == nil || parts[2].ToolCall.ID != "tu_1" {
+		t.Errorf("parts = %+v", parts)
+	}
+
+	_, err = p.Complete(context.Background(), ai.Request{Messages: []ai.Message{
+		ai.Text(ai.RoleUser, "hi"),
+		res.Assistant,
+		{Role: ai.RoleUser, Parts: []ai.Part{{ToolResult: &ai.ToolResult{CallID: "tu_1", Content: "done"}}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Messages []struct {
+			Content []map[string]any `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(c.Recorded()[1].Request.Body(), &body); err != nil {
+		t.Fatal(err)
+	}
+	first := body.Messages[1].Content[0]
+	if first["type"] != "thinking" || first["signature"] != "sig123" || len(body.Messages[1].Content) != 3 {
+		t.Errorf("assistant content = %v", body.Messages[1].Content)
+	}
+}
+
+func TestEmptyTextPartNotSent(t *testing.T) {
+	c := glhttp.NewClient()
+	c.Fake("*", glhttp.MockResponse(`{"content":[],"usage":{}}`, 200))
+	p, _ := anthropic.New(anthropic.Config{APIKey: "k", Client: c})
+	_, err := p.Complete(context.Background(), ai.Request{Messages: []ai.Message{
+		{Role: ai.RoleUser, Parts: []ai.Part{{Text: ""}, {Text: "real"}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(c.Recorded()[0].Request.Body())
+	if strings.Contains(body, `{"type":"text"}`) || !strings.Contains(body, `"text":"real"`) {
+		t.Errorf("body = %s", body)
+	}
+}

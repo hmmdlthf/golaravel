@@ -70,14 +70,24 @@ func (e *Error) Error() string {
 }
 
 type block struct {
-	Type      string `json:"type"`
-	Text      string `json:"text,omitempty"`
-	ID        string `json:"id,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Input     any    `json:"input,omitempty"` // any, so an empty map is still sent
-	ToolUseID string `json:"tool_use_id,omitempty"`
-	Content   string `json:"content,omitempty"`
-	IsError   bool   `json:"is_error,omitempty"`
+	raw       json.RawMessage // set for opaque parts: emitted verbatim
+	Type      string          `json:"type"`
+	Text      string          `json:"text,omitempty"`
+	ID        string          `json:"id,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Input     any             `json:"input,omitempty"` // any, so an empty map is still sent
+	ToolUseID string          `json:"tool_use_id,omitempty"`
+	Content   string          `json:"content,omitempty"`
+	IsError   bool            `json:"is_error,omitempty"`
+}
+
+// MarshalJSON emits an opaque block exactly as the API returned it.
+func (b block) MarshalJSON() ([]byte, error) {
+	if b.raw != nil {
+		return b.raw, nil
+	}
+	type plain block
+	return json.Marshal(plain(b))
 }
 
 type message struct {
@@ -105,11 +115,22 @@ type thinking struct {
 }
 
 type responseBlock struct {
+	raw   json.RawMessage
 	Type  string         `json:"type"`
 	Text  string         `json:"text"`
 	ID    string         `json:"id"`
 	Name  string         `json:"name"`
 	Input map[string]any `json:"input"`
+}
+
+// UnmarshalJSON keeps the raw bytes for blocks that are passed back opaquely.
+func (b *responseBlock) UnmarshalJSON(data []byte) error {
+	type plain responseBlock
+	if err := json.Unmarshal(data, (*plain)(b)); err != nil {
+		return err
+	}
+	b.raw = append(json.RawMessage(nil), data...)
+	return nil
 }
 
 type responseBody struct {
@@ -135,8 +156,12 @@ func (p *Provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, 
 	}
 	body := requestBody{Model: p.cfg.Model, MaxTokens: maxTokens, System: req.System}
 	// Claude Sonnet 5.5 rejects thinking {type:"disabled"}; "between_tools" is
-	// its way to turn thinking off, so replies carry no thinking blocks that a
-	// tool loop would have to send back. Other models keep their default.
+	// its way to turn thinking off. The model may still return short progress
+	// updates as thinking blocks; Complete hands those back as opaque parts in
+	// Response.Assistant and sends them verbatim on the next request.
+	// "between_tools" is a 400 at effort xhigh or max (this driver sends no
+	// effort, so the default applies) and a 400 on any other model, hence the
+	// model check.
 	if strings.HasPrefix(p.cfg.Model, DefaultModel) {
 		body.Thinking = &thinking{Type: "between_tools"}
 	}
@@ -152,9 +177,14 @@ func (p *Provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, 
 				msg.Content = append(msg.Content, block{Type: "tool_use", ID: part.ToolCall.ID, Name: part.ToolCall.Name, Input: args})
 			case part.ToolResult != nil:
 				msg.Content = append(msg.Content, block{Type: "tool_result", ToolUseID: part.ToolResult.CallID, Content: part.ToolResult.Content, IsError: part.ToolResult.IsError})
-			default:
+			case part.Opaque != nil:
+				msg.Content = append(msg.Content, block{raw: part.Opaque})
+			case part.Text != "":
 				msg.Content = append(msg.Content, block{Type: "text", Text: part.Text})
 			}
+		}
+		if len(msg.Content) == 0 {
+			continue
 		}
 		body.Messages = append(body.Messages, msg)
 	}
@@ -193,13 +223,19 @@ func (p *Provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, 
 		return nil, fmt.Errorf("anthropic: decode response: %w", err)
 	}
 	out := &ai.Response{Usage: ai.Usage{InputTokens: rb.Usage.InputTokens, OutputTokens: rb.Usage.OutputTokens}}
+	out.Assistant.Role = ai.RoleAssistant
 	var texts []string
 	for _, b := range rb.Content {
 		switch b.Type {
 		case "text":
 			texts = append(texts, b.Text)
+			out.Assistant.Parts = append(out.Assistant.Parts, ai.Part{Text: b.Text})
 		case "tool_use":
-			out.ToolCalls = append(out.ToolCalls, ai.ToolCall{ID: b.ID, Name: b.Name, Args: b.Input})
+			tc := ai.ToolCall{ID: b.ID, Name: b.Name, Args: b.Input}
+			out.ToolCalls = append(out.ToolCalls, tc)
+			out.Assistant.Parts = append(out.Assistant.Parts, ai.Part{ToolCall: &tc})
+		case "thinking", "redacted_thinking":
+			out.Assistant.Parts = append(out.Assistant.Parts, ai.Part{Opaque: b.raw})
 		}
 	}
 	out.Text = strings.Join(texts, "\n")

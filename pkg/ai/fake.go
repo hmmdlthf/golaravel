@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 )
@@ -54,7 +55,25 @@ func (f *Fake) Complete(_ context.Context, req Request) (*Response, error) {
 	}
 	s := f.steps[0]
 	f.steps = f.steps[1:]
-	return s.resp, s.err
+	return fillAssistant(s.resp), s.err
+}
+
+// fillAssistant returns r with Assistant built from Text and ToolCalls when
+// the script left it empty. It works on a copy, so r is never mutated.
+func fillAssistant(r *Response) *Response {
+	if r == nil || len(r.Assistant.Parts) > 0 {
+		return r
+	}
+	c := *r
+	c.Assistant = Message{Role: RoleAssistant}
+	if r.Text != "" {
+		c.Assistant.Parts = append(c.Assistant.Parts, Part{Text: r.Text})
+	}
+	for i := range r.ToolCalls {
+		tc := r.ToolCalls[i]
+		c.Assistant.Parts = append(c.Assistant.Parts, Part{ToolCall: &tc})
+	}
+	return &c
 }
 
 // Requests returns copies of the requests received, in call order.
@@ -73,6 +92,11 @@ func cloneRequest(r Request) Request {
 	c.Messages = make([]Message, len(r.Messages))
 	for i, m := range r.Messages {
 		m.Parts = append([]Part(nil), m.Parts...)
+		for j, p := range m.Parts {
+			if p.Opaque != nil {
+				m.Parts[j].Opaque = append(json.RawMessage(nil), p.Opaque...)
+			}
+		}
 		c.Messages[i] = m
 	}
 	c.Tools = append([]Tool(nil), r.Tools...)

@@ -4,6 +4,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 )
@@ -29,10 +30,14 @@ type ToolResult struct {
 }
 
 // Part is one piece of a message. Exactly one field is set.
+//
+// Opaque is a provider-private block (for example a thinking block with its
+// signature). Callers must pass it back untouched and never inspect it.
 type Part struct {
 	Text       string
 	ToolCall   *ToolCall
 	ToolResult *ToolResult
+	Opaque     json.RawMessage
 }
 
 // Message is one turn of a conversation.
@@ -62,9 +67,14 @@ type Usage struct{ InputTokens, OutputTokens int }
 func (u Usage) Total() int { return u.InputTokens + u.OutputTokens }
 
 // Response is a model's answer: text, tool calls, or both.
+//
+// Assistant is the complete assistant turn in the provider's original block
+// order, including opaque parts. Append it to the history for the next
+// request. Text and ToolCalls are conveniences derived from the same reply.
 type Response struct {
 	Text      string
 	ToolCalls []ToolCall
+	Assistant Message
 	Usage     Usage
 }
 

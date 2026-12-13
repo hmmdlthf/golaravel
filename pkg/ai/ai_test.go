@@ -72,3 +72,31 @@ func TestFakeRequestsAreCopies(t *testing.T) {
 		t.Fatalf("recorded request aliased caller data: %q", got)
 	}
 }
+
+func TestFakeFillsAssistant(t *testing.T) {
+	scripted := &ai.Response{Text: "hi", ToolCalls: []ai.ToolCall{{ID: "1", Name: "n"}}}
+	custom := &ai.Response{Text: "x", Assistant: ai.Message{Role: ai.RoleAssistant, Parts: []ai.Part{{Opaque: []byte(`{"type":"thinking"}`)}}}}
+	f := ai.NewFake(scripted, custom)
+	r, _ := f.Complete(context.Background(), ai.Request{})
+	if r.Assistant.Role != ai.RoleAssistant || len(r.Assistant.Parts) != 2 ||
+		r.Assistant.Parts[0].Text != "hi" || r.Assistant.Parts[1].ToolCall == nil || r.Assistant.Parts[1].ToolCall.ID != "1" {
+		t.Fatalf("assistant = %+v", r.Assistant)
+	}
+	if len(scripted.Assistant.Parts) != 0 {
+		t.Fatal("scripted response was mutated")
+	}
+	r2, _ := f.Complete(context.Background(), ai.Request{})
+	if len(r2.Assistant.Parts) != 1 || string(r2.Assistant.Parts[0].Opaque) != `{"type":"thinking"}` {
+		t.Fatalf("scripted assistant changed: %+v", r2.Assistant)
+	}
+}
+
+func TestFakeRequestsCopyOpaque(t *testing.T) {
+	f := ai.NewFake(&ai.Response{})
+	op := []byte(`{"type":"thinking"}`)
+	_, _ = f.Complete(context.Background(), ai.Request{Messages: []ai.Message{{Role: ai.RoleAssistant, Parts: []ai.Part{{Opaque: op}}}}})
+	op[2] = 'X'
+	if got := string(f.Requests()[0].Messages[0].Parts[0].Opaque); got != `{"type":"thinking"}` {
+		t.Fatalf("opaque not copied: %s", got)
+	}
+}
