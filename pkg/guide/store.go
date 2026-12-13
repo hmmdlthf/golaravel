@@ -39,20 +39,26 @@ var (
 type Store interface {
 	// Start stores w as the ticket's active walk and sets every other
 	// active or paused walk of that ticket to "replaced", atomically. It
-	// needs a non-empty ID and TicketID and fails on a duplicate ID.
+	// needs a non-empty ID and TicketID and fails on a duplicate ID; a
+	// failed Start changes nothing. Every walk it replaces gets Rev + 1, so
+	// an Update made from an earlier read is stale.
 	Start(ctx context.Context, w *Walk) error
 	// Walk returns the walk, or ErrNotFound.
 	Walk(ctx context.Context, id string) (*Walk, error)
 	// Active returns the ticket's active or paused walk; nil, nil when none.
+	// Ties on CreatedAt go to the larger ID.
 	Active(ctx context.Context, ticketID string) (*Walk, error)
 	// Latest returns the ticket's newest walk by CreatedAt in any state;
-	// nil, nil when it has none.
+	// nil, nil when it has none. Ties on CreatedAt go to the larger ID.
 	Latest(ctx context.Context, ticketID string) (*Walk, error)
 	// Update writes all of w's fields when the stored Rev equals rev,
 	// otherwise ErrStale; an unknown ID is ErrNotFound. The caller sets
 	// w.Rev to the new value; the store does not bump it.
 	Update(ctx context.Context, w *Walk, rev int) error
+	// AddActions stores the actions. An empty action ID, a duplicate action
+	// ID, or a WalkID that names no stored walk (ErrNotFound) is an error,
+	// and then nothing from the call is written.
 	AddActions(ctx context.Context, a ...*Action) error
-	// Actions returns the walk's actions, oldest first.
+	// Actions returns the walk's actions ordered by At, then ID ascending.
 	Actions(ctx context.Context, walkID string) ([]*Action, error)
 }

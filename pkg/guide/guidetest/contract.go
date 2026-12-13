@@ -128,7 +128,8 @@ func startReplaces(t *testing.T, s guide.Store) {
 	start(t, s, other)
 	p := walk("w2", "t1", t0.Add(time.Minute))
 	start(t, s, p)
-	// Pause the second one, then start a third: both older ones are replaced.
+	// Pause the second one, then start a third: the active w1 was replaced
+	// by w2 already; the paused w2 is replaced by w3.
 	p.State, p.Rev = guide.StatePaused, 2
 	if err := s.Update(ctx, p, 1); err != nil {
 		t.Fatalf("Update: %v", err)
@@ -137,6 +138,18 @@ func startReplaces(t *testing.T, s guide.Store) {
 
 	if st := get(t, s, "w1").State; st != guide.StateReplaced {
 		t.Errorf("w1 state = %q, want replaced", st)
+	}
+	// Replacing bumps Rev, so an Update from an earlier read is stale.
+	if r := get(t, s, "w1").Rev; r != 2 {
+		t.Errorf("w1 Rev = %d, want 2 (bumped by Start)", r)
+	}
+	old := walk("w1", "t1", t0)
+	old.Goal = "late write"
+	if err := s.Update(ctx, old, 1); !errors.Is(err, guide.ErrStale) {
+		t.Errorf("Update of a replaced walk at its old Rev err = %v, want ErrStale", err)
+	}
+	if g := get(t, s, "w1"); g.Goal == "late write" || g.State != guide.StateReplaced {
+		t.Errorf("stale Update changed the walk: %+v", g)
 	}
 	if st := get(t, s, "w2").State; st != guide.StateReplaced {
 		t.Errorf("w2 (paused) state = %q, want replaced", st)
@@ -162,9 +175,18 @@ func startRefusals(t *testing.T, s guide.Store) {
 	if err := s.Start(ctx, walk("w1", "t2", t0)); err == nil {
 		t.Error("Start with a duplicate ID: want error")
 	}
-	// The failed start changed nothing.
-	if st := get(t, s, "w1").State; st != guide.StateActive {
-		t.Errorf("w1 state = %q, want active", st)
+	// Failed starts on the same ticket leave its walk alone.
+	if err := s.Start(ctx, walk("w1", "t1", t0.Add(time.Minute))); err == nil {
+		t.Error("Start with a duplicate ID on the same ticket: want error")
+	}
+	if err := s.Start(ctx, walk("", "t1", t0.Add(time.Minute))); err == nil {
+		t.Error("Start with empty ID on the same ticket: want error")
+	}
+	if g := get(t, s, "w1"); g.State != guide.StateActive || g.Rev != 1 {
+		t.Errorf("w1 = state %q rev %d after failed starts, want active, 1", g.State, g.Rev)
+	}
+	if a, err := s.Active(ctx, "t1"); err != nil || a == nil || a.ID != "w1" {
+		t.Errorf("Active t1 = %+v, %v; want w1", a, err)
 	}
 	if a, _ := s.Active(ctx, "t2"); a != nil {
 		t.Errorf("failed Start left an active walk: %+v", a)
@@ -234,6 +256,15 @@ func latest(t *testing.T, s guide.Store) {
 	start(t, s, walk("d", "t1", t0.Add(-time.Hour)))
 	if w, _ := s.Latest(ctx, "t1"); w == nil || w.ID != "c" {
 		t.Errorf("Latest = %+v, want c (newest CreatedAt)", w)
+	}
+	// A tie on CreatedAt goes to the larger ID, for Latest (Active has at most one walk).
+	start(t, s, walk("e1", "t3", t0))
+	if err := s.Update(ctx, func() *guide.Walk { w := get(t, s, "e1"); w.State, w.Rev = guide.StateDone, 2; return w }(), 1); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	start(t, s, walk("e2", "t3", t0))
+	if w, _ := s.Latest(ctx, "t3"); w == nil || w.ID != "e2" {
+		t.Errorf("tie: Latest = %+v, want e2", w)
 	}
 	// Other tickets are not mixed in.
 	if w, _ := s.Latest(ctx, "t2"); w != nil {
@@ -315,8 +346,31 @@ func actionsOrder(t *testing.T, s guide.Store) {
 		t.Errorf("action = %+v", a)
 	}
 	sameTime(t, "At", a.At, t0.Add(time.Second))
-	if other, _ := s.Actions(ctx, "w2"); len(other) != 1 || other[0].ID != "x1" {
-		t.Errorf("w2 actions = %v, want x1", ids(other))
+	// Ties on At go by ID ascending.
+	if err := s.AddActions(ctx, act("b2", "w2", t0.Add(time.Hour)), act("b1", "w2", t0.Add(time.Hour))); err != nil {
+		t.Fatalf("AddActions: %v", err)
+	}
+	if tie, _ := s.Actions(ctx, "w2"); len(tie) != 3 || tie[1].ID != "b1" || tie[2].ID != "b2" {
+		t.Errorf("tie order = %v, want x1 b1 b2", ids(tie))
+	}
+	// Refusals write nothing from the call.
+	if err := s.AddActions(ctx, act("n1", "w1", t0), act("n2", "nope", t0)); !errors.Is(err, guide.ErrNotFound) {
+		t.Errorf("unknown walk err = %v, want ErrNotFound", err)
+	}
+	if err := s.AddActions(ctx, act("n3", "w1", t0), act("a1", "w1", t0)); err == nil {
+		t.Error("duplicate of a stored action ID: want error")
+	}
+	if err := s.AddActions(ctx, act("n4", "w1", t0), act("n4", "w1", t0)); err == nil {
+		t.Error("duplicate action ID within one call: want error")
+	}
+	if err := s.AddActions(ctx, act("n5", "w1", t0), act("", "w1", t0)); err == nil {
+		t.Error("empty action ID: want error")
+	}
+	if got, _ := s.Actions(ctx, "w1"); len(got) != 3 {
+		t.Errorf("w1 actions = %v after refused calls, want a1 a2 a3", ids(got))
+	}
+	if other, _ := s.Actions(ctx, "w2"); len(other) != 3 || other[0].ID != "x1" {
+		t.Errorf("w2 actions = %v, want x1 b1 b2", ids(other))
 	}
 }
 
