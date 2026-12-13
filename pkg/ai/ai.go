@@ -1,0 +1,129 @@
+// Package ai defines a small provider-neutral interface for chat models,
+// a registry of named providers, and a scripted Fake for tests.
+package ai
+
+import (
+	"context"
+	"fmt"
+	"sync"
+)
+
+// Role is who wrote a message.
+type Role string
+
+const (
+	RoleUser      Role = "user"
+	RoleAssistant Role = "assistant"
+)
+
+// ToolCall is a request from the model to run a tool.
+type ToolCall struct {
+	ID, Name string
+	Args     map[string]any
+}
+
+// ToolResult is the outcome of a ToolCall, fed back to the model.
+type ToolResult struct {
+	CallID, Content string
+	IsError         bool
+}
+
+// Part is one piece of a message. Exactly one field is set.
+type Part struct {
+	Text       string
+	ToolCall   *ToolCall
+	ToolResult *ToolResult
+}
+
+// Message is one turn of a conversation.
+type Message struct {
+	Role  Role
+	Parts []Part
+}
+
+// Tool describes a function the model may call. Schema is a JSON Schema object.
+type Tool struct {
+	Name, Description string
+	Schema            map[string]any
+}
+
+// Request is one completion request.
+type Request struct {
+	System    string
+	Messages  []Message
+	Tools     []Tool
+	MaxTokens int
+}
+
+// Usage counts the tokens a call consumed.
+type Usage struct{ InputTokens, OutputTokens int }
+
+// Total is input plus output tokens.
+func (u Usage) Total() int { return u.InputTokens + u.OutputTokens }
+
+// Response is a model's answer: text, tool calls, or both.
+type Response struct {
+	Text      string
+	ToolCalls []ToolCall
+	Usage     Usage
+}
+
+// Provider is a chat model backend.
+type Provider interface {
+	Complete(ctx context.Context, req Request) (*Response, error)
+}
+
+// Text builds a single-part text message.
+func Text(role Role, text string) Message {
+	return Message{Role: role, Parts: []Part{{Text: text}}}
+}
+
+var (
+	mu        sync.RWMutex
+	providers = map[string]Provider{}
+	current   Provider
+)
+
+// Register adds a provider under name. The first one registered becomes the default.
+func Register(name string, p Provider) {
+	mu.Lock()
+	defer mu.Unlock()
+	providers[name] = p
+	if current == nil {
+		current = p
+	}
+}
+
+// Use makes the provider registered under name the default.
+func Use(name string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	p, ok := providers[name]
+	if !ok {
+		return fmt.Errorf("ai: provider %q is not registered", name)
+	}
+	current = p
+	return nil
+}
+
+// Get returns the provider registered under name, or nil.
+func Get(name string) Provider {
+	mu.RLock()
+	defer mu.RUnlock()
+	return providers[name]
+}
+
+// Default returns the current default provider, or nil.
+func Default() Provider {
+	mu.RLock()
+	defer mu.RUnlock()
+	return current
+}
+
+// Reset clears the registry. For tests.
+func Reset() {
+	mu.Lock()
+	defer mu.Unlock()
+	providers = map[string]Provider{}
+	current = nil
+}
