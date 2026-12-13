@@ -74,7 +74,7 @@ func TestCompleteMapsTextAndToolUse(t *testing.T) {
 	if err := json.Unmarshal(req.Body(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Model != anthropic.DefaultModel || body.MaxTokens != 1024 || body.System != "sys" {
+	if body.Model != anthropic.DefaultModel || body.MaxTokens != anthropic.DefaultMaxTokens || body.System != "sys" {
 		t.Errorf("body = %+v", body)
 	}
 	if len(body.Messages) != 3 {
@@ -218,5 +218,21 @@ func TestEmptyTextPartNotSent(t *testing.T) {
 	body := string(c.Recorded()[0].Request.Body())
 	if strings.Contains(body, `{"type":"text"}`) || !strings.Contains(body, `"text":"real"`) {
 		t.Errorf("body = %s", body)
+	}
+}
+
+func TestStopReasonAndDefaultMaxTokens(t *testing.T) {
+	c := glhttp.NewClient()
+	c.Fake("*", glhttp.MockResponse(`{"content":[{"type":"text","text":"partial"}],"stop_reason":"max_tokens","usage":{}}`, 200))
+	p, _ := anthropic.New(anthropic.Config{APIKey: "k", Client: c})
+	res, err := p.Complete(context.Background(), ai.Request{Messages: []ai.Message{ai.Text(ai.RoleUser, "x")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StopReason != "max_tokens" {
+		t.Errorf("stop reason = %q", res.StopReason)
+	}
+	if !strings.Contains(string(c.Recorded()[0].Request.Body()), `"max_tokens":4096`) {
+		t.Errorf("body = %s", c.Recorded()[0].Request.Body())
 	}
 }

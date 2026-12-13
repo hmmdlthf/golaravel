@@ -71,11 +71,17 @@ func (u Usage) Total() int { return u.InputTokens + u.OutputTokens }
 // Assistant is the complete assistant turn in the provider's original block
 // order, including opaque parts. Append it to the history for the next
 // request. Text and ToolCalls are conveniences derived from the same reply.
+//
+// StopReason is why the model stopped, as the provider reports it (for
+// Anthropic: "end_turn", "tool_use", "max_tokens", "refusal", ...). It is
+// empty when the provider does not report one. A reply that stopped at
+// "max_tokens" was cut short, so its tool calls may be incomplete.
 type Response struct {
-	Text      string
-	ToolCalls []ToolCall
-	Assistant Message
-	Usage     Usage
+	Text       string
+	ToolCalls  []ToolCall
+	Assistant  Message
+	Usage      Usage
+	StopReason string
 }
 
 // Provider is a chat model backend.

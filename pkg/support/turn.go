@@ -69,6 +69,7 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 	key := s.budgetKey(t)
 	if budget != nil {
 		if err := budget.Allow(ctx, key); err != nil {
+			s.reportError(t.ID, "budget", err)
 			return s.systemNotice(ctx, t, noticeUnavailable(lang), lang)
 		}
 	}
@@ -90,15 +91,33 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 
 	for range maxTurnRounds {
 		res, err := p.Complete(ctx, req)
-		if err != nil || res == nil {
-			return s.systemNotice(ctx, t, noticeUnavailable(lang), lang)
+		if err == nil && res == nil {
+			err = errors.New("support: provider returned no response")
+		}
+		if err != nil {
+			s.reportError(t.ID, "provider", err)
+			return s.turnFailed(ctx, t, run)
 		}
 		if budget != nil {
-			_ = budget.Spend(ctx, key, res.Usage)
+			if err := budget.Spend(ctx, key, res.Usage); err != nil {
+				s.reportError(t.ID, "budget", err)
+			}
+		}
+		text := res.Text
+		switch res.StopReason {
+		case "refusal":
+			return s.turnFailed(ctx, t, run)
+		case "max_tokens":
+			// A reply cut at the token limit may hold half-written tool
+			// calls: never run them.
+			if len(res.ToolCalls) > 0 || strings.TrimSpace(text) == "" {
+				return s.turnFailed(ctx, t, run)
+			}
+			text = strings.TrimRight(text, " \n") + "\n\n" + noticeCutShort(lang)
 		}
 		if len(res.ToolCalls) == 0 {
-			if strings.TrimSpace(res.Text) == "" {
-				return s.systemNotice(ctx, t, noticeUnavailable(lang), lang)
+			if strings.TrimSpace(text) == "" {
+				return s.turnFailed(ctx, t, run)
 			}
 			// Tools may have changed the ticket (a hand-off, a category);
 			// reload it so the message event carries its current state.
@@ -110,7 +129,7 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 				SenderType:       "ai",
 				SenderName:       aiSenderName,
 				SenderRole:       aiSenderRole,
-				Content:          res.Text,
+				Content:          text,
 				OriginalLanguage: lang,
 			}
 			if err := s.addMessage(ctx, t, reply); err != nil {
@@ -125,11 +144,20 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 		}
 		req.Messages = append(req.Messages, assistantTurn(res), results)
 	}
+	return s.turnFailed(ctx, t, run)
+}
 
-	if run.handedOff {
-		return s.systemNotice(ctx, t, noticeEscalated(lang), lang)
+// turnFailed stores the notice for a turn that ends without an AI reply. It
+// tells the user what the turn already did: a hand-off, a recorded report,
+// or nothing.
+func (s *Service) turnFailed(ctx context.Context, t *Ticket, run *toolRun) (*SupportMessage, error) {
+	switch {
+	case run.handedOff:
+		return s.systemNotice(ctx, t, noticeEscalated(run.lang), run.lang)
+	case run.recorded:
+		return s.systemNotice(ctx, t, noticeRecorded(run.lang), run.lang)
 	}
-	return s.systemNotice(ctx, t, noticeUnavailable(lang), lang)
+	return s.systemNotice(ctx, t, noticeUnavailable(run.lang), run.lang)
 }
 
 // instruction builds the system prompt for a ticket.
@@ -300,8 +328,13 @@ type toolRun struct {
 	ticketID  string
 	userText  string
 	lang      string
-	handedOff bool
+	handedOff bool // hand_to_human succeeded
+	recorded  bool // report_bug or request_feature recorded something
 }
+
+// toolStoreFailure is the tool result the model gets when storing failed.
+// The real error goes to listeners as an ErrorEvent, never to the model.
+const toolStoreFailure = "could not be recorded, please try again"
 
 // args reads and checks tool arguments, collecting every problem.
 type args struct {
@@ -361,41 +394,50 @@ func contains(list []string, v string) bool {
 }
 
 // call runs one tool call and returns its result. A call with bad arguments
-// or an unknown name changes nothing.
+// or an unknown name changes nothing. A store failure is reported as an
+// ErrorEvent and the model gets toolStoreFailure instead of its text.
 func (r *toolRun) call(ctx context.Context, tc ai.ToolCall) ai.ToolResult {
 	a := &args{m: tc.Args}
 	var content string
-	var err error
+	var err error // a store failure
 	switch tc.Name {
 	case "search_knowledge":
 		query := a.str("query")
-		if err = a.err(); err == nil {
+		if a.err() == nil {
 			content = r.searchKnowledge(query)
 		}
 	case "report_bug":
 		summary, steps, severity := a.str("summary"), a.str("steps"), a.str("severity", bugSeverities...)
-		if err = a.err(); err == nil {
-			content, err = r.reportBug(ctx, summary, steps, severity)
+		if a.err() == nil {
+			if content, err = r.reportBug(ctx, summary, steps, severity); err == nil {
+				r.recorded = true
+			}
 		}
 	case "request_feature":
 		summary, details, size := a.str("summary"), a.str("details"), a.str("size", featureSizes...)
 		exists := a.optBool("already_exists")
-		if err = a.err(); err == nil {
-			content, err = r.requestFeature(ctx, summary, details, size, exists)
+		if a.err() == nil {
+			if content, err = r.requestFeature(ctx, summary, details, size, exists); err == nil && !exists {
+				r.recorded = true
+			}
 		}
 	case "hand_to_human":
 		reason := a.str("reason")
-		if err = a.err(); err == nil {
+		if a.err() == nil {
 			if err = r.s.escalateToLive(ctx, r.ticketID, reason); err == nil {
 				r.handedOff = true
 				content = "handed to a person"
 			}
 		}
 	default:
-		err = fmt.Errorf("unknown tool %q", tc.Name)
+		a.problems = append(a.problems, fmt.Sprintf("unknown tool %q", tc.Name))
+	}
+	if argErr := a.err(); argErr != nil {
+		return ai.ToolResult{CallID: tc.ID, Content: "error: " + argErr.Error(), IsError: true}
 	}
 	if err != nil {
-		return ai.ToolResult{CallID: tc.ID, Content: "error: " + err.Error(), IsError: true}
+		r.s.reportError(r.ticketID, "store", err)
+		return ai.ToolResult{CallID: tc.ID, Content: "error: " + toolStoreFailure, IsError: true}
 	}
 	return ai.ToolResult{CallID: tc.ID, Content: content}
 }

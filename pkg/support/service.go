@@ -257,12 +257,13 @@ func (s *Service) SendUserMessage(ctx context.Context, ticketID, userKey, userNa
 }
 
 // reopen puts a resolved or closed ticket back in AI mode and records a
-// change of language. The caller holds the ticket lock.
+// change of language. A reopened ticket is announced to listeners, so the
+// widget can offer "Talk to a person" again. The caller holds the ticket lock.
 func (s *Service) reopen(ctx context.Context, t *Ticket, lang string) error {
-	changed := false
-	if t.Status == StatusResolved || t.Status == StatusClosed {
+	reopened := t.Status == StatusResolved || t.Status == StatusClosed
+	changed := reopened
+	if reopened {
 		t.Status, t.Mode, t.ResolvedAt = StatusOpen, ModeAI, nil
-		changed = true
 	}
 	if lang != "" && lang != t.Language {
 		t.Language = lang
@@ -273,6 +274,9 @@ func (s *Service) reopen(ctx context.Context, t *Ticket, lang string) error {
 	}
 	if err := s.store.UpdateTicket(ctx, t); err != nil {
 		return fmt.Errorf("failed updating ticket: %w", err)
+	}
+	if reopened {
+		s.dispatch(&ticketReopenedEvent{Ticket: t})
 	}
 	return nil
 }
@@ -300,7 +304,9 @@ func (s *Service) respond(ctx context.Context, t *Ticket, userText string) (*Sup
 	return s.runTurn(ctx, t, userText)
 }
 
-// EscalateToLive transitions a ticket from AI bot mode to human live chat agent.
+// EscalateToLive transitions a ticket from AI bot mode to human live chat
+// agent. It does nothing for a ticket that is already handed off and not
+// resolved or closed.
 func (s *Service) EscalateToLive(ctx context.Context, ticketID, reason string) error {
 	unlock := s.lockTicket(ticketID)
 	defer unlock()
@@ -308,10 +314,15 @@ func (s *Service) EscalateToLive(ctx context.Context, ticketID, reason string) e
 }
 
 // escalateToLive is EscalateToLive for callers that hold the ticket lock.
+// A ticket already in live mode and not resolved or closed is left as it is,
+// with no event.
 func (s *Service) escalateToLive(ctx context.Context, ticketID, reason string) error {
 	ticket, err := s.store.GetTicket(ctx, ticketID)
 	if err != nil {
 		return err
+	}
+	if ticket.Mode == ModeLive && ticket.Status != StatusResolved && ticket.Status != StatusClosed {
+		return nil
 	}
 
 	now := time.Now()
@@ -347,6 +358,8 @@ func (s *Service) escalateToLive(ctx context.Context, ticketID, reason string) e
 
 // EscalateToSuperAdmin escalates a ticket from a tenant/child panel to the Super Admin panel.
 func (s *Service) EscalateToSuperAdmin(ctx context.Context, ticketID, superAdminPanelID, reason string) error {
+	unlock := s.lockTicket(ticketID)
+	defer unlock()
 	ticket, err := s.store.GetTicket(ctx, ticketID)
 	if err != nil {
 		return err
@@ -446,6 +459,12 @@ func (s *Service) ResolveTicket(ctx context.Context, ticketID, notes string) err
 	}
 	s.dispatch(&ticketResolvedEvent{Ticket: ticket})
 	return nil
+}
+
+// reportError tells listeners about a failure the user sees only as a
+// notice or a server_error.
+func (s *Service) reportError(ticketID, op string, err error) {
+	s.dispatch(&ErrorEvent{TicketID: ticketID, Op: op, Err: err})
 }
 
 func (s *Service) dispatch(event any) {

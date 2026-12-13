@@ -141,6 +141,9 @@ func (s *Service) sendVoice(ctx context.Context, req VoiceFeatureRequest, catego
 	}
 	transcript, english, detected, err := sp.ProcessVoice(ctx, req.AudioBytes, req.MimeType, hint)
 	if err != nil {
+		if !errors.Is(err, ErrVoiceNotConfigured) {
+			s.reportError(req.TicketID, "speech", err)
+		}
 		return nil, nil, nil, fmt.Errorf("speech processing failed: %w", err)
 	}
 	transcript = strings.TrimSpace(transcript)

@@ -17,6 +17,9 @@ import (
 const (
 	DefaultModel   = "claude-sonnet-5-5"
 	DefaultBaseURL = "https://api.anthropic.com"
+	// DefaultMaxTokens is the reply limit used when neither Config.MaxTokens
+	// nor Request.MaxTokens is set.
+	DefaultMaxTokens = 4096
 
 	apiVersion = "2023-06-01"
 )
@@ -26,7 +29,7 @@ type Config struct {
 	APIKey    string
 	Model     string         // default DefaultModel
 	BaseURL   string         // default DefaultBaseURL
-	MaxTokens int            // default 1024, used when Request.MaxTokens is 0
+	MaxTokens int            // default DefaultMaxTokens, used when Request.MaxTokens is 0
 	Timeout   time.Duration  // default 60s
 	Client    *glhttp.Client // default glhttp.NewClient()
 }
@@ -48,7 +51,7 @@ func New(cfg Config) (*Provider, error) {
 		cfg.BaseURL = DefaultBaseURL
 	}
 	if cfg.MaxTokens == 0 {
-		cfg.MaxTokens = 1024
+		cfg.MaxTokens = DefaultMaxTokens
 	}
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 60 * time.Second
@@ -134,8 +137,9 @@ func (b *responseBlock) UnmarshalJSON(data []byte) error {
 }
 
 type responseBody struct {
-	Content []responseBlock `json:"content"`
-	Usage   struct {
+	Content    []responseBlock `json:"content"`
+	StopReason string          `json:"stop_reason"`
+	Usage      struct {
 		InputTokens  int `json:"input_tokens"`
 		OutputTokens int `json:"output_tokens"`
 	} `json:"usage"`
@@ -222,7 +226,10 @@ func (p *Provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, 
 	if err := json.Unmarshal(resp.Body(), &rb); err != nil {
 		return nil, fmt.Errorf("anthropic: decode response: %w", err)
 	}
-	out := &ai.Response{Usage: ai.Usage{InputTokens: rb.Usage.InputTokens, OutputTokens: rb.Usage.OutputTokens}}
+	out := &ai.Response{
+		Usage:      ai.Usage{InputTokens: rb.Usage.InputTokens, OutputTokens: rb.Usage.OutputTokens},
+		StopReason: rb.StopReason,
+	}
 	out.Assistant.Role = ai.RoleAssistant
 	var texts []string
 	for _, b := range rb.Content {

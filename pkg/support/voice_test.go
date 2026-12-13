@@ -398,3 +398,24 @@ func TestVoice_UnsafeTicketIDStaysOutOfPath(t *testing.T) {
 		t.Errorf("safe id path = %q", got)
 	}
 }
+
+func TestVoice_SpeechErrorIsReported(t *testing.T) {
+	svc, _, _, events := newTurnSvc(t)
+	svc.SetSpeechProcessor(stubSpeech{err: errors.New("speech 502")})
+	req := voiceReq()
+	req.TicketID = "T1"
+	if _, _, err := svc.SendVoiceMessage(context.Background(), req); err == nil {
+		t.Fatal("no error")
+	}
+	if got := errorEvents(*events); len(got) != 1 || got[0].Op != "speech" || got[0].TicketID != "T1" {
+		t.Fatalf("error events: %+v", got)
+	}
+	// Not configured is not an operator error.
+	svc2, _, _, events2 := newTurnSvc(t)
+	if _, _, err := svc2.SendVoiceMessage(context.Background(), voiceReq()); !errors.Is(err, ErrVoiceNotConfigured) {
+		t.Fatalf("err: %v", err)
+	}
+	if got := errorEvents(*events2); len(got) != 0 {
+		t.Fatalf("error events: %+v", got)
+	}
+}

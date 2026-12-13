@@ -31,3 +31,28 @@ func noticeVoiceUnavailable(lang string) string {
 		"de": "Sprachnachrichten sind nicht eingerichtet. Bitte tippen Sie Ihre Nachricht.",
 	}, lang)
 }
+
+// noticeRecorded is shown when a turn fails after a bug report or feature
+// request was already recorded in it.
+func noticeRecorded(lang string) string {
+	return notice(map[string]string{
+		"en": "Your report was recorded, but the assistant cannot reply right now. Please try again, or ask to talk to a person.",
+		"si": "ඔබගේ වාර්තාව සටහන් කරන ලදී, නමුත් සහායකයාට දැන් පිළිතුරු දිය නොහැක. කරුණාකර නැවත උත්සාහ කරන්න, නැතහොත් පුද්ගලයෙකු සමඟ කතා කිරීමට ඉල්ලන්න.",
+		"ta": "உங்கள் அறிக்கை பதிவு செய்யப்பட்டது, ஆனால் உதவியாளர் இப்போது பதிலளிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும் அல்லது ஒரு நபருடன் பேசக் கேளுங்கள்.",
+		"ar": "تم تسجيل بلاغك، لكن المساعد لا يستطيع الرد حالياً. يرجى المحاولة مرة أخرى، أو اطلب التحدث إلى شخص.",
+		"es": "Su informe quedó registrado, pero el asistente no puede responder en este momento. Inténtelo de nuevo o pida hablar con una persona.",
+		"de": "Ihre Meldung wurde erfasst, aber der Assistent kann gerade nicht antworten. Bitte versuchen Sie es erneut oder bitten Sie darum, mit einer Person zu sprechen.",
+	}, lang)
+}
+
+// noticeCutShort marks an AI reply that stopped at the token limit.
+func noticeCutShort(lang string) string {
+	return notice(map[string]string{
+		"en": "(reply cut short)",
+		"si": "(පිළිතුර අතරමග නතර විය)",
+		"ta": "(பதில் இடையில் நிறுத்தப்பட்டது)",
+		"ar": "(تم اقتطاع الرد)",
+		"es": "(respuesta interrumpida)",
+		"de": "(Antwort abgeschnitten)",
+	}, lang)
+}

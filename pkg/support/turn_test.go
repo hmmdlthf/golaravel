@@ -586,3 +586,199 @@ func TestTurn_ConcurrentSameTicket(t *testing.T) {
 		t.Fatalf("replies: %q %q", tk.Messages[1].Content, tk.Messages[3].Content)
 	}
 }
+
+func errorEvents(events []any) []*ErrorEvent {
+	var out []*ErrorEvent
+	for _, e := range events {
+		if ev, ok := e.(*ErrorEvent); ok {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
+func TestTurn_ProviderErrorIsReported(t *testing.T) {
+	svc, _, fake, events := newTurnSvc(t)
+	fake.FailNext(errors.New("upstream 529"))
+	reply := send(t, svc, "T1", "Hi")
+	if reply.SenderType != "system" || reply.Content != noticeUnavailable("en") {
+		t.Fatalf("reply: %+v", reply)
+	}
+	got := errorEvents(*events)
+	if len(got) != 1 || got[0].Op != "provider" || got[0].TicketID != "T1" || got[0].Err == nil || !strings.Contains(got[0].Err.Error(), "upstream 529") {
+		t.Fatalf("error events: %+v", got)
+	}
+}
+
+// failingBudget allows nothing and records nothing.
+type failingBudget struct{ allowErr, spendErr error }
+
+func (b failingBudget) Allow(context.Context, string) error           { return b.allowErr }
+func (b failingBudget) Spend(context.Context, string, ai.Usage) error { return b.spendErr }
+
+func TestTurn_BudgetErrorsAreReported(t *testing.T) {
+	svc, _, _, events := newTurnSvc(t)
+	svc.SetBudget(failingBudget{allowErr: errors.New("db down")})
+	if reply := send(t, svc, "T1", "Hi"); reply.Content != noticeUnavailable("en") {
+		t.Fatalf("reply: %+v", reply)
+	}
+	if got := errorEvents(*events); len(got) != 1 || got[0].Op != "budget" {
+		t.Fatalf("allow: %+v", got)
+	}
+
+	svc2, _, _, events2 := newTurnSvc(t, text("Answer."))
+	svc2.SetBudget(failingBudget{spendErr: errors.New("db down")})
+	if reply := send(t, svc2, "T1", "Hi"); reply.Content != "Answer." {
+		t.Fatalf("reply: %+v", reply)
+	}
+	if got := errorEvents(*events2); len(got) != 1 || got[0].Op != "budget" {
+		t.Fatalf("spend: %+v", got)
+	}
+}
+
+func TestTurn_RefusalStoresNoAIText(t *testing.T) {
+	svc, store, _, _ := newTurnSvc(t, &ai.Response{Text: "I partly", StopReason: "refusal"})
+	reply := send(t, svc, "T1", "Hi")
+	if reply.SenderType != "system" || reply.Content != noticeUnavailable("en") {
+		t.Fatalf("reply: %+v", reply)
+	}
+	for _, m := range ticket(t, store, "T1").Messages {
+		if m.SenderType == "ai" {
+			t.Fatalf("AI text stored: %+v", m)
+		}
+	}
+}
+
+func TestTurn_MaxTokensWithToolCallRunsNoTool(t *testing.T) {
+	cut := call("report_bug", map[string]any{"summary": "Crash", "steps": "Click", "severity": "low"})
+	cut.StopReason = "max_tokens"
+	svc, store, fake, _ := newTurnSvc(t, cut)
+	reply := send(t, svc, "T1", "It crashes")
+	if reply.SenderType != "system" || reply.Content != noticeUnavailable("en") {
+		t.Fatalf("reply: %+v", reply)
+	}
+	if got := intakes(t, store, "T1"); len(got) != 0 {
+		t.Fatalf("tool ran: %+v", got)
+	}
+	if tk := ticket(t, store, "T1"); tk.Category == CategoryBug {
+		t.Fatalf("ticket changed: %+v", tk)
+	}
+	if n := len(fake.Requests()); n != 1 {
+		t.Fatalf("provider calls: %d", n)
+	}
+}
+
+func TestTurn_MaxTokensTextIsMarked(t *testing.T) {
+	svc, _, _, _ := newTurnSvc(t, &ai.Response{Text: "Step one, then", StopReason: "max_tokens"})
+	reply := send(t, svc, "T1", "How?")
+	if reply.SenderType != "ai" || !strings.HasPrefix(reply.Content, "Step one, then") || !strings.HasSuffix(reply.Content, noticeCutShort("en")) {
+		t.Fatalf("reply: %+v", reply)
+	}
+	if noticeCutShort("xx") != noticeCutShort("en") || noticeCutShort("si") == noticeCutShort("en") {
+		t.Fatal("cut-short notice is not localised with an English fallback")
+	}
+}
+
+func TestTurn_FailureAfterHandOffGivesEscalationNotice(t *testing.T) {
+	svc, store, fake, _ := newTurnSvc(t, call("hand_to_human", map[string]any{"reason": "angry"}))
+	fake.FailNext(errors.New("boom"))
+	reply := send(t, svc, "T1", "Get me a person")
+	if reply.SenderType != "system" || reply.Content != noticeEscalated("en") {
+		t.Fatalf("reply: %+v", reply)
+	}
+	for _, m := range ticket(t, store, "T1").Messages {
+		if m.Content == noticeUnavailable("en") {
+			t.Fatal("unavailable notice shown after a hand-off")
+		}
+	}
+}
+
+func TestTurn_FailureAfterIntakeGivesRecordedNotice(t *testing.T) {
+	svc, store, fake, _ := newTurnSvc(t, call("report_bug", map[string]any{"summary": "Crash", "steps": "Click", "severity": "low"}))
+	fake.FailNext(errors.New("boom"))
+	reply := send(t, svc, "T1", "It crashes")
+	if reply.SenderType != "system" || reply.Content != noticeRecorded("en") {
+		t.Fatalf("reply: %+v", reply)
+	}
+	if got := intakes(t, store, "T1"); len(got) != 1 {
+		t.Fatalf("intakes: %d", len(got))
+	}
+	if noticeRecorded("xx") != noticeRecorded("en") || noticeRecorded("ta") == noticeRecorded("en") {
+		t.Fatal("recorded notice is not localised with an English fallback")
+	}
+}
+
+// failingIntakeStore fails every AddIntake.
+type failingIntakeStore struct{ *MemorySupportStore }
+
+func (failingIntakeStore) AddIntake(context.Context, *Intake) error {
+	return errors.New("pq: relation support_intakes is locked by pid 4242")
+}
+
+func TestTurn_StoreErrorNotSentToModel(t *testing.T) {
+	svc := NewService(failingIntakeStore{NewMemorySupportStore()}, NewKnowledgeBase())
+	fake := ai.NewFake(call("report_bug", map[string]any{"summary": "Crash", "steps": "Click", "severity": "low"}), text("Sorry."))
+	svc.SetProvider(fake)
+	var events []any
+	svc.OnEvent(func(e any) { events = append(events, e) })
+	send(t, svc, "T1", "It crashes")
+	reqs := fake.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("requests: %d", len(reqs))
+	}
+	res := lastPart(reqs[1].Messages).ToolResult
+	if res == nil || !res.IsError || !strings.Contains(res.Content, toolStoreFailure) || strings.Contains(res.Content, "pid 4242") {
+		t.Fatalf("tool result: %+v", res)
+	}
+	got := errorEvents(events)
+	if len(got) != 1 || got[0].Op != "store" || !strings.Contains(got[0].Err.Error(), "pid 4242") {
+		t.Fatalf("error events: %+v", got)
+	}
+	// Argument errors keep their specific text.
+	svc2, _, fake2, _ := newTurnSvc(t, call("report_bug", map[string]any{"summary": "Crash"}), text("Ok."))
+	send(t, svc2, "T1", "It crashes")
+	if res := lastPart(fake2.Requests()[1].Messages).ToolResult; !strings.Contains(res.Content, `missing argument "steps"`) {
+		t.Fatalf("argument error: %+v", res)
+	}
+}
+
+func TestEscalateToLiveIsIdempotent(t *testing.T) {
+	svc, store, _, events := newTurnSvc(t, text("Hi."))
+	send(t, svc, "T1", "Hello")
+	ctx := context.Background()
+	if err := svc.EscalateToLive(ctx, "T1", "first"); err != nil {
+		t.Fatal(err)
+	}
+	first := *ticket(t, store, "T1").EscalatedAt
+	if err := svc.EscalateToLive(ctx, "T1", "second"); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range *events {
+		if _, ok := e.(*TicketEscalatedEvent); ok {
+			n++
+		}
+	}
+	tk := ticket(t, store, "T1")
+	if n != 1 || !tk.EscalatedAt.Equal(first) || tk.EscalatedReason != "first" {
+		t.Fatalf("events=%d escalated_at=%v reason=%q", n, tk.EscalatedAt, tk.EscalatedReason)
+	}
+}
+
+func TestReopenDispatchesTicketEvent(t *testing.T) {
+	svc, _, _, events := newTurnSvc(t, text("Hi."), text("Back."))
+	send(t, svc, "T1", "Hello")
+	if err := svc.ResolveTicket(context.Background(), "T1", ""); err != nil {
+		t.Fatal(err)
+	}
+	send(t, svc, "T1", "Again")
+	var got *ticketReopenedEvent
+	for _, e := range *events {
+		if ev, ok := e.(*ticketReopenedEvent); ok {
+			got = ev
+		}
+	}
+	if got == nil || got.Ticket.Mode != ModeAI || got.Ticket.Status != StatusOpen {
+		t.Fatalf("reopen event: %+v", got)
+	}
+}
