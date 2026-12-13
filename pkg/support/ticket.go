@@ -397,9 +397,10 @@ func GenerateTicketID() string {
 	return fmt.Sprintf("TKT-%s", hex.EncodeToString(b))
 }
 
-// GenerateMessageID returns a unique random message ID.
+// GenerateMessageID returns a random message ID with 128 bits of entropy.
+// Message IDs are a global primary key in SQL, so they must not collide.
 func GenerateMessageID() string {
-	b := make([]byte, 4)
+	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	return fmt.Sprintf("MSG-%s", hex.EncodeToString(b))
 }

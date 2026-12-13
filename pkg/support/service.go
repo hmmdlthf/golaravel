@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/golaravel/golaravel/pkg/ai"
 	"github.com/golaravel/golaravel/pkg/storage"
@@ -479,19 +480,27 @@ func formatLocalizedEscalationNotice(lang string) string {
 
 func deriveSubject(content string) string {
 	c := strings.TrimSpace(content)
-	if len(c) > 50 {
-		return c[:47] + "..."
-	}
 	if c == "" {
 		return "Support Inquiry"
 	}
-	return c
+	return truncateRunes(c, 50)
 }
 
 func summarizeText(txt string, maxLen int) string {
-	t := strings.TrimSpace(txt)
-	if len(t) <= maxLen {
-		return t
+	return truncateRunes(strings.TrimSpace(txt), maxLen)
+}
+
+// truncateRunes shortens s to at most max characters (runes), ending it with
+// "..." when it was cut. It never splits a character, so the result stays
+// valid UTF-8.
+func truncateRunes(s string, max int) string {
+	if utf8.RuneCountInString(s) <= max {
+		return s
 	}
-	return t[:maxLen-3] + "..."
+	keep := max - 3
+	if keep < 0 {
+		keep = 0
+	}
+	r := []rune(s)
+	return string(r[:keep]) + "..."
 }

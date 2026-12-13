@@ -2,10 +2,12 @@ package support
 
 import (
 	"context"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/golaravel/golaravel/pkg/ai"
 )
@@ -254,5 +256,46 @@ func TestTicketIDsAreUnguessable(t *testing.T) {
 	}
 	if GenerateTicketID() == id {
 		t.Fatal("ticket IDs repeat")
+	}
+}
+
+func TestMessageAndIntakeIDsCarry128Bits(t *testing.T) {
+	for _, tc := range []struct {
+		prefix string
+		gen    func() string
+	}{
+		{"MSG-", GenerateMessageID},
+		{"INT-", GenerateIntakeID},
+	} {
+		id := tc.gen()
+		hexPart, ok := strings.CutPrefix(id, tc.prefix)
+		if !ok || len(hexPart) != 32 {
+			t.Fatalf("%s IDs must carry 128 bits: %q", tc.prefix, id)
+		}
+		if _, err := hex.DecodeString(hexPart); err != nil {
+			t.Fatalf("%q is not hex: %v", id, err)
+		}
+		if tc.gen() == id {
+			t.Fatalf("%s IDs repeat", tc.prefix)
+		}
+	}
+}
+
+func TestTruncationKeepsUTF8Valid(t *testing.T) {
+	// 60 Sinhala characters: each is 3 bytes in UTF-8.
+	msg := strings.Repeat("ස", 60)
+	subject := deriveSubject(msg)
+	if !utf8.ValidString(subject) {
+		t.Fatalf("subject is not valid UTF-8: %q", subject)
+	}
+	if n := utf8.RuneCountInString(subject); n != 50 {
+		t.Fatalf("subject runes: %d", n)
+	}
+	sum := summarizeText(msg, 45)
+	if !utf8.ValidString(sum) || utf8.RuneCountInString(sum) != 45 {
+		t.Fatalf("summary: %q", sum)
+	}
+	if got := summarizeText("short", 45); got != "short" {
+		t.Fatalf("short summary: %q", got)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/goccy/go-json"
 
@@ -645,4 +646,20 @@ func TestHTTP_StaffOnlyReachHandedOffTickets(t *testing.T) {
 		t.Fatalf("AI-mode ticket listed: %v", ids)
 	}
 	expect(t, a.do("POST", "/support/staff/tickets/"+id+"/resolve", sa, nil), http.StatusOK, "")
+}
+
+func TestHTTP_NonASCIISubjectIsValidUTF8(t *testing.T) {
+	a := newApp(t)
+	a.fake.Push(&ai.Response{Text: "ok"})
+	w := a.do("POST", "/support/tickets", user("u1", "t1"), map[string]any{"message": strings.Repeat("ස", 60), "language": "si"})
+	expect(t, w, http.StatusCreated, "")
+	// The JSON encoder would hide invalid bytes, so read the stored ticket.
+	id := decode(t, w)["ticket"].(map[string]any)["id"].(string)
+	tk, err := a.store.GetTicket(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(tk.Subject) {
+		t.Fatalf("subject is not valid UTF-8: %q", tk.Subject)
+	}
 }
