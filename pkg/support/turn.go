@@ -62,10 +62,7 @@ func (s *Service) systemNotice(ctx context.Context, t *Ticket, content, lang str
 // it calls, and stores the reply. The ticket's latest user message must
 // already be stored. The caller holds the ticket lock.
 func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*SupportMessage, error) {
-	lang := t.Language
-	if lang == "" {
-		lang = "en"
-	}
+	lang := ticketLang(t)
 	s.mu.RLock()
 	budget := s.budget
 	s.mu.RUnlock()
@@ -86,7 +83,7 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 	}
 	req := ai.Request{
 		System:   s.instruction(ctx, fresh, lang),
-		Messages: history(fresh.Messages),
+		Messages: withUserText(history(fresh.Messages), userText),
 		Tools:    turnTools,
 	}
 	run := &toolRun{s: s, ticketID: t.ID, userText: userText, lang: lang}
@@ -102,6 +99,11 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 		if len(res.ToolCalls) == 0 {
 			if strings.TrimSpace(res.Text) == "" {
 				return s.systemNotice(ctx, t, noticeUnavailable(lang), lang)
+			}
+			// Tools may have changed the ticket (a hand-off, a category);
+			// reload it so the message event carries its current state.
+			if cur, err := s.store.GetTicket(ctx, t.ID); err == nil {
+				t = cur
 			}
 			reply := &SupportMessage{
 				TicketID:         t.ID,
@@ -121,7 +123,7 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 			r := run.call(ctx, tc)
 			results.Parts = append(results.Parts, ai.Part{ToolResult: &r})
 		}
-		req.Messages = append(req.Messages, res.Assistant, results)
+		req.Messages = append(req.Messages, assistantTurn(res), results)
 	}
 
 	if run.handedOff {
@@ -158,9 +160,9 @@ func (s *Service) instruction(ctx context.Context, t *Ticket, lang string) strin
 			}
 		}
 	}
-	langName := SupportedLanguages[lang]
-	if langName == "" {
-		langName = lang
+	langName, ok := SupportedLanguages[lang]
+	if !ok {
+		lang, langName = "en", SupportedLanguages["en"]
 	}
 	fmt.Fprintf(&b, "\nThe user's language is %s (%s). Reply in this language.\n", langName, lang)
 	if t.PanelID != "" {
@@ -179,6 +181,44 @@ Rules:
 		}
 	}
 	return b.String()
+}
+
+// ticketLang returns the ticket's language when it is supported, else "en".
+func ticketLang(t *Ticket) string {
+	if isValidLanguage(t.Language) {
+		return normalizeLanguage(t.Language)
+	}
+	return "en"
+}
+
+// withUserText makes sure the request ends with the current user text, for
+// stores that load tickets without their messages.
+func withUserText(msgs []ai.Message, userText string) []ai.Message {
+	if n := len(msgs); n > 0 && msgs[n-1].Role == ai.RoleUser {
+		for _, p := range msgs[n-1].Parts {
+			if p.Text == userText {
+				return msgs
+			}
+		}
+	}
+	return append(msgs, ai.Text(ai.RoleUser, userText))
+}
+
+// assistantTurn returns the provider's assistant turn, or builds one from
+// Text and ToolCalls when the provider left it empty.
+func assistantTurn(res *ai.Response) ai.Message {
+	if len(res.Assistant.Parts) > 0 {
+		return res.Assistant
+	}
+	m := ai.Message{Role: ai.RoleAssistant}
+	if res.Text != "" {
+		m.Parts = append(m.Parts, ai.Part{Text: res.Text})
+	}
+	for i := range res.ToolCalls {
+		tc := res.ToolCalls[i]
+		m.Parts = append(m.Parts, ai.Part{ToolCall: &tc})
+	}
+	return m
 }
 
 // history converts the most recent stored messages into provider messages.

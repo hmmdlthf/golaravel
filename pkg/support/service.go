@@ -203,9 +203,10 @@ func (s *Service) SendUserMessage(ctx context.Context, ticketID, userKey, userNa
 	if strings.TrimSpace(content) == "" {
 		return nil, nil, ErrEmptyMessage
 	}
+	// Only a supported language may reach the ticket or the AI instruction.
 	userLang := ""
-	if len(lang) > 0 {
-		userLang = lang[0]
+	if len(lang) > 0 && isValidLanguage(lang[0]) {
+		userLang = normalizeLanguage(lang[0])
 	}
 
 	unlock := s.lockTicket(ticketID)
@@ -278,13 +279,13 @@ func (s *Service) reopen(ctx context.Context, t *Ticket, lang string) error {
 // a hand-off when no AI provider is configured, else an AI turn. The caller
 // holds the ticket lock.
 func (s *Service) respond(ctx context.Context, t *Ticket, userText string) (*SupportMessage, error) {
-	lang := t.Language
-	if lang == "" {
-		lang = "en"
-	}
+	lang := ticketLang(t)
 	if t.Mode == ModeLive {
-		if err := s.store.UpdateTicketStatus(ctx, t.ID, StatusOpen); err != nil {
-			return nil, err
+		// A reply to staff reopens the conversation; an escalated ticket stays escalated.
+		if t.Status == StatusPending {
+			if err := s.store.UpdateTicketStatus(ctx, t.ID, StatusOpen); err != nil {
+				return nil, err
+			}
 		}
 		return nil, nil
 	}
@@ -314,8 +315,8 @@ func (s *Service) SubmitVoiceFeatureRequest(ctx context.Context, req VoiceFeatur
 	if strings.TrimSpace(originalTranscript) == "" {
 		return nil, nil, ErrEmptyMessage
 	}
-	if detectedLang != "" {
-		lang = detectedLang
+	if isValidLanguage(detectedLang) {
+		lang = normalizeLanguage(detectedLang)
 	}
 
 	// 2. Preserve original audio recording
