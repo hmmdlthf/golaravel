@@ -847,3 +847,46 @@ func TestManualMergeEmitsAChangeEventAndNoArrival(t *testing.T) {
 		t.Fatal("a manual merge announced an arrival")
 	}
 }
+
+func TestSurvivorThatAbsorbsANewerItemStillArrives(t *testing.T) {
+	f := newFixture(t, ladderOf(ownerT1), nil)
+	fake := ai.NewFake(matchReply(float64(1)))
+	f.withProvider(fake, nil)
+	arr := f.arrivals()
+	// Both are ingested before any job runs: the older item's check runs first
+	// and finds the newer, unchecked one.
+	a := f.ingestAt(t, "a", "t1", support.IntakeFeature)
+	b := f.ingestAt(t, "b", "t1", support.IntakeFeature)
+	f.work(t)
+	if got := f.item(t, b.ID); got.State != StateMerged || got.MergedInto != a.ID {
+		t.Fatalf("newer item: %+v", got)
+	}
+	if arr.count(a.ID) != 1 || arr.count(b.ID) != 0 {
+		t.Fatalf("arrivals a=%d b=%d", arr.count(a.ID), arr.count(b.ID))
+	}
+}
+
+type failAllow struct{ cancel func() }
+
+func (b failAllow) Allow(ctx context.Context, _ string) error {
+	b.cancel()
+	return errors.New("budget store down")
+}
+func (failAllow) Spend(context.Context, string, ai.Usage) error { return nil }
+
+func TestCancelledBudgetCheckLeavesTheJob(t *testing.T) {
+	f := newFixture(t, ladderOf(ownerT1), nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.withProvider(ai.NewFake(), failAllow{cancel})
+	f.ingestAt(t, "a", "t1", support.IntakeFeature)
+	f.work(t)
+	b := f.ingestAt(t, "b", "t1", support.IntakeFeature)
+	arr := f.arrivals()
+	errs := f.errors()
+	if _, err := f.q.Work(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if arr.count(b.ID) != 0 || len(*errs) != 0 {
+		t.Fatalf("arrivals %d errors %+v", arr.count(b.ID), *errs)
+	}
+}

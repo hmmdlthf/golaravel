@@ -98,11 +98,11 @@ func (q *Queue) handleDedupe(ctx context.Context, j *Job) error {
 	if item.State == StateMerged || !(item.State == StatePending || item.AtDeveloper()) || item.Stage().Name != p.Stage {
 		return nil
 	}
-	merged, err := q.checkDuplicate(ctx, item)
+	mergedAway, err := q.checkDuplicate(ctx, item)
 	if err != nil {
 		return err
 	}
-	if !merged {
+	if !mergedAway {
 		q.emit(&ItemArrivedEvent{Item: item, Stage: item.Stage()})
 	}
 	return nil
@@ -114,7 +114,8 @@ type candidate struct {
 	score int
 }
 
-// checkDuplicate reports whether something was merged. Provider trouble is
+// checkDuplicate reports whether item itself was merged away into another.
+// An item that absorbed a newer one survives and reports false. Provider trouble is
 // reported as an event and means no merge; only store errors and a cancelled
 // context are returned.
 func (q *Queue) checkDuplicate(ctx context.Context, item *Item) (bool, error) {
@@ -131,6 +132,9 @@ func (q *Queue) checkDuplicate(ctx context.Context, item *Item) (bool, error) {
 	}
 	if q.cfg.Budget != nil {
 		if err := q.cfg.Budget.Allow(ctx, key); err != nil {
+			if ctx.Err() != nil {
+				return false, ctx.Err()
+			}
 			if !errors.Is(err, ai.ErrOverBudget) {
 				q.emit(&ErrorEvent{ItemID: item.ID, Op: "provider", Err: err})
 			}
@@ -173,7 +177,7 @@ func (q *Queue) checkDuplicate(ctx context.Context, item *Item) (bool, error) {
 		}
 		return false, err
 	}
-	return true, nil
+	return loser.ID == item.ID, nil
 }
 
 // older reports whether a was created before b; a tie goes to the smaller ID.
