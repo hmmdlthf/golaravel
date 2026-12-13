@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/golaravel/golaravel/pkg/ai"
@@ -139,12 +140,19 @@ func TestSupportSQLStore(t *testing.T) {
 				t.Fatalf("recording did not round-trip: ticket %q, %d bytes, %q", tid, len(back.AudioData), back.OriginalText)
 			}
 
-			// Intakes come back oldest first.
+			// Intakes come back oldest first, with their reason and recording,
+			// and Since keeps only the ones created at or after it.
+			base := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
 			for i, kind := range []string{support.IntakeBug, support.IntakeFeature} {
-				if err := st.AddIntake(ctx, &support.Intake{
+				in := &support.Intake{
 					ID: fmt.Sprintf("IN-%d", i), TicketID: "T1", TenantID: "t1", Kind: kind,
 					Summary: "summary", Details: "details", Level: "normal", Original: sinhala, Status: "new",
-				}); err != nil {
+					CreatedAt: base.Add(time.Duration(i) * time.Hour),
+				}
+				if i == 1 {
+					in.Status, in.Reason, in.RecordingID = support.IntakeStatusRefused, "Changes to billing are refused.", "REC-1"
+				}
+				if err := st.AddIntake(ctx, in); err != nil {
 					t.Fatalf("AddIntake: %v", err)
 				}
 			}
@@ -154,6 +162,24 @@ func TestSupportSQLStore(t *testing.T) {
 			}
 			if len(ins) != 2 || ins[0].ID != "IN-0" || ins[1].ID != "IN-1" || ins[0].Original != sinhala {
 				t.Fatalf("intakes: %+v", ins)
+			}
+			if ins[0].Reason != "" || ins[0].RecordingID != "" || ins[1].Status != support.IntakeStatusRefused ||
+				ins[1].Reason != "Changes to billing are refused." || ins[1].RecordingID != "REC-1" {
+				t.Fatalf("intake reason or recording did not round-trip: %+v %+v", ins[0], ins[1])
+			}
+			since, err := st.ListIntakes(ctx, support.IntakeFilter{TicketID: "T1", Since: base.Add(30 * time.Minute)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(since) != 1 || since[0].ID != "IN-1" {
+				t.Fatalf("Since: %+v", since)
+			}
+			atSince, err := st.ListIntakes(ctx, support.IntakeFilter{TicketID: "T1", Since: base.Add(time.Hour)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(atSince) != 1 || atSince[0].ID != "IN-1" {
+				t.Fatalf("Since at the exact creation time must include it: %+v", atSince)
 			}
 
 			// A whole AI turn through the service on this store.

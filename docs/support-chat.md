@@ -8,7 +8,8 @@ It is built from:
 - `support.NewSQLStore` for tickets, messages, recordings and intakes;
 - `support.Mount` for the HTTP routes and the live updates;
 - `support.Widget` for the chat widget (templ and plain JavaScript, no build step);
-- an optional speech-to-text driver for voice messages.
+- an optional speech-to-text driver for voice messages;
+- optionally, the [Request Queue](./requests.md), which turns the bugs and feature requests the chat records into an approval queue with GitHub issues and chat notices.
 
 > **What has and has not been run.** The Anthropic driver's unit tests use a fake HTTP client. It was also run once against the live API with the default model (`TestLive`, opt-in): a plain reply and a tool round trip. The model returned no thinking blocks in that run, so passing thinking blocks back was not exercised live. The SQL store runs in the integration tests on SQLite, MySQL and PostgreSQL.
 
@@ -165,6 +166,7 @@ If the routes sit behind `middleware.CSRF()`, the widget passes its check. On ev
 | `SetApp(name, version)` | Recorded on each bug or feature intake, and told to the assistant. |
 | `SetInstructions(fn)` | A hook returning extra instructions for a ticket (for example the user's plan). |
 | `SetParent(fn)` | A hook returning the panel a ticket is handed to. |
+| `SetBoundaries(fn)` | A hook returning the request rules for a ticket: what the assistant must refuse to record. When it returns text, the rules join the system prompt and the assistant gets the `refuse_request` tool. Without the hook, or when it returns only whitespace, the chat is exactly as before. The [request queue](./requests.md) sets it for you with `Queue.Attach`. |
 | `SetDefaultPanel(panel)` | The hand-off panel when no parent answers. Default `super_admin` (`support.DefaultTargetPanel`). |
 | `OnEvent(fn)`, `SetEventDispatcher(fn)` | Listen to [events](#events). |
 
@@ -180,6 +182,7 @@ Everything the user types is treated as untrusted. The tenant and user checks li
    - `report_bug`: records a bug (summary, steps, severity `low|normal|high|urgent`). The ticket becomes category `bug` with that priority.
    - `request_feature`: records a feature request (summary, details, size `small|medium|large`, `already_exists`). A request for something the app already does is noted on the ticket but not stored as an intake.
    - `hand_to_human`: hands the conversation to staff.
+   - `refuse_request`: only when the boundaries hook returned rules. Records a request the assistant refused because it breaks a rule (summary, the rule as the reason). It is stored as an intake with status `refused`.
 3. A call with missing or wrong arguments, or for a tool that does not exist, gets an error result fed back to the model. Nothing is stored for it.
 4. Only the 40 most recent messages are sent to the provider, and the first one sent is from the user.
 5. Two messages for the same ticket at the same time are handled one after the other: each gets its own reply, in order.
@@ -280,6 +283,7 @@ Listen with `svc.OnEvent(fn)` (any number of listeners) or `svc.SetEventDispatch
 | `*support.TicketCreatedEvent` | A ticket is opened. |
 | `*support.MessageAddedEvent` | A message is stored on a ticket. |
 | `*support.IntakeRecordedEvent` | The AI recorded a bug or feature request (`Intake` has the details). |
+| `*support.IntakeRefusedEvent` | The AI refused a request that breaks the request rules, and the refusal was stored as an intake with status `refused` (`Ticket`, `Intake`, `Timestamp`). |
 | `*support.FeatureRequestLoggedEvent` | The AI logged a feature request: original text, English summary, feasibility. |
 | `*support.TicketEscalatedEvent` | A ticket was handed to staff (`Reason`, `TargetPanel`). |
 | `*support.ErrorEvent` | Something failed that the user only sees as a notice or a `server_error`. See below. |
@@ -301,6 +305,18 @@ svc.OnEvent(func(e any) {
 ### Bugs and feature requests
 
 When the store supports it (`SQLStore` and `MemorySupportStore` do), each recorded bug or feature request is saved as an `support.Intake` with the summary and details in English written by the AI, the user's own latest message, the app name and version, and a `new` status. Read them with `store.ListIntakes(ctx, support.IntakeFilter{TenantID: "acme", Kind: support.IntakeBug})`. `IntakeStore` and `RecordingStore` are optional interfaces found by type assertion, so a custom `Store` can leave them out.
+
+An intake also carries:
+
+- `Status`: `new`, or `refused` (`support.IntakeStatusRefused`) for a request the boundaries turned away.
+- `Reason`: why the intake has its status. For a refusal, the rule the assistant gave.
+- `RecordingID`: the voice recording the report came from, if the user spoke it.
+
+`support.IntakeFilter` has a `Since` field: when it is not zero, only intakes created at or after it are listed. The request queue uses it to catch up on intakes it missed.
+
+### Notices from outside a turn
+
+`svc.PostNotice(ctx, ticketID, text, key)` stores a system message on a ticket from outside a chat turn, for status updates (the request queue uses it to tell a user their request was approved). It waits for any turn running on the ticket, and does not change the ticket's mode or status. A non-empty `key` makes the call idempotent: the message ID derives from the key, and a message already stored with that ID is returned as it is. It returns `ErrTicketNotFound` for a ticket that does not exist.
 
 ---
 
@@ -387,3 +403,9 @@ If you used `pkg/support` before this version (GoFilament included), the exporte
 - `EscalateToLive` now sets `TargetPanel` (the `SetParent` answer, else the default panel), and does nothing for a ticket that is already in live mode and not resolved or closed.
 - The in-memory store's `ListTickets` now matches `TenantID` and `PanelID` by exact equality; an empty filter field still means no filter.
 - Tests that expect the old keyword replies or sample transcriptions need a fake provider (`ai.NewFake`) and a speech processor (`svc.SetSpeechProcessor`).
+
+### Upgrading to the request queue
+
+The additions for the [request queue](./requests.md) are non-breaking: no exported name is removed, no signature changes, the `Store` interface is untouched, and with no boundaries hook the chat behaves as before. New are `Service.SetBoundaries`, `Service.PostNotice`, the `refuse_request` tool, `IntakeRefusedEvent`, `IntakeStatusRefused`, the `Reason` and `RecordingID` fields of `Intake`, and `IntakeFilter.Since`.
+
+**Run `SQLStore.Migrate` again when you upgrade.** The intakes table gains the columns `reason` and `recording_id`. `Migrate` adds them when they are missing and is safe to run any number of times.
