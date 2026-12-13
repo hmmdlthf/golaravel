@@ -42,6 +42,14 @@ type IntakeRecordedEvent struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
+// IntakeRefusedEvent is emitted after the assistant refuses a request that
+// breaks the request rules and the refusal is stored as an intake.
+type IntakeRefusedEvent struct {
+	Ticket    *Ticket   `json:"ticket"`
+	Intake    *Intake   `json:"intake"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
 // ticketResolvedEvent is emitted after ResolveTicket stores a resolved ticket.
 type ticketResolvedEvent struct {
 	Ticket *Ticket
