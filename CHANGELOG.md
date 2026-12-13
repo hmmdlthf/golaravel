@@ -36,8 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   but behavior is not:
   - Keyword replies and sample transcriptions are gone.
   - With no AI provider registered, every message is handed to staff.
-  - With no speech driver, `SubmitVoiceFeatureRequest` returns `ErrVoiceNotConfigured`.
+  - With no speech driver, `SubmitVoiceFeatureRequest` fails with an error that wraps
+    `ErrVoiceNotConfigured` (`speech processing failed: ...`); test it with `errors.Is`.
   - `EscalateToLive` now sets `TargetPanel`.
+  - The in-memory store's `ListTickets` now matches `TenantID` and `PanelID` by exact equality; an
+    empty filter field still means no filter.
+  - Projects whose tests expect the old keyword replies and sample transcriptions (GoFilament has
+    three) need a fake provider and a speech processor in those tests.
   - Staff reach a ticket only once it was handed to a person; a chat held only with the AI is private
     to its user.
 

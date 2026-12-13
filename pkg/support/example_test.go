@@ -92,6 +92,9 @@ func ExampleMount() {
 	app := golaravel.New()
 	support.Mount(app.Router, "/support", svc, support.Options{
 		// Who is writing? Read your own session or token here.
+		// WARNING: X-Demo-User and X-Demo-Staff are placeholders, not
+		// authentication: any caller can send them. A real app must read its
+		// own signed-in session and return nil when there is none.
 		User: func(c *gcontext.Context) (*support.Identity, error) {
 			key := c.Header("X-Demo-User")
 			if key == "" {

@@ -107,6 +107,9 @@ func main() {
 	app := golaravel.New()
 	support.Mount(app.Router, "/support", svc, support.Options{
 		// Who is writing? Read your own session or token here.
+		// WARNING: X-Demo-User and X-Demo-Staff are placeholders, not
+		// authentication: any caller can send them. A real app must read its
+		// own signed-in session and return nil when there is none.
 		User: func(c *gcontext.Context) (*support.Identity, error) {
 			key := c.Header("X-Demo-User")
 			if key == "" {
@@ -126,6 +129,8 @@ func main() {
 	log.Fatal(app.Run(":8080"))
 }
 ```
+
+**The `X-Demo-User` and `X-Demo-Staff` headers in this example are placeholders, not authentication.** Any caller can send them, so copied as is, anyone can become a user or staff. In your app, both hooks must read the application's own signed-in session (a verified cookie or token) and return nil when there is none.
 
 Then render the widget in a layout. In a templ file:
 
@@ -217,7 +222,7 @@ All paths are under the prefix you give `Mount` (`/support` here). Bodies are JS
 | `GET /events?channel=<channel>` | user or staff | Server-sent events for one ticket channel. `403` for a channel the caller may not see. |
 | `GET /recordings/{id}` | user or staff | The recording's audio, served only to someone who may see its ticket. |
 | `GET /widget.js`, `GET /widget.css` | public | The widget's assets. |
-| `GET /staff/tickets` | staff | Handed-off tickets for the staff member's panel (and tenant, when set). |
+| `GET /staff/tickets` | staff | Tickets in live mode for the staff member's panel (and tenant, when set). A ticket that was handed off and later went back to AI mode is not listed, but staff can still open it by ID. |
 | `GET /staff/tickets/{id}` | staff | One ticket with its messages. |
 | `POST /staff/tickets/{id}/messages` | staff | Body `{"message"}`. |
 | `POST /staff/tickets/{id}/resolve` | staff | Body `{"notes"?}`. |
@@ -299,8 +304,9 @@ Other defaults: 40 messages of history and 4 provider calls per user message; 20
 - The widget's microphone button is enabled only after the first text message has created the conversation.
 - A recording's `duration` is the figure the browser reports. The size limit is the real bound.
 - Calling `Mount` twice on one service broadcasts every event twice, because each call adds an event listener.
-- The default speech processor returns `ErrVoiceNotConfigured` until you set one with `svc.SetSpeechProcessor` (`NewHTTPSpeechProcessor` or your own). Until then a recording gets `503 voice_unavailable`.
+- The default speech processor returns `ErrVoiceNotConfigured` (the service wraps it, so use `errors.Is`) until you set one with `svc.SetSpeechProcessor` (`NewHTTPSpeechProcessor` or your own). Until then a recording gets `503 voice_unavailable`.
 - SQLite with several connections needs a busy timeout, for example `?_busy_timeout=5000` in the DSN.
+- The widget was checked in headless Chrome only.
 - Only the SQLite behavior of `SQLStore` has been run. Check your PostgreSQL setup before relying on it.
 
 ---
@@ -351,5 +357,5 @@ If you used `pkg/support` before this version (GoFilament included), the exporte
 
 - Keyword replies and sample transcriptions are gone. Replies now come from the AI provider.
 - With no AI provider registered, every message is handed to staff.
-- With no speech driver, `SubmitVoiceFeatureRequest` returns `ErrVoiceNotConfigured`.
+- With no speech driver, `SubmitVoiceFeatureRequest` fails with an error that wraps `ErrVoiceNotConfigured` (`speech processing failed: ...`); check it with `errors.Is`.
 - `EscalateToLive` now sets `TargetPanel` (the `SetParent` answer, else the default panel).

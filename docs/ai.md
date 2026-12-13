@@ -144,7 +144,7 @@ if err := budget.Migrate(ctx); err != nil { // creates ai_usage if missing
 }
 ```
 
-One row per key and day in `<prefix>ai_usage`; every process that uses the database shares it, and concurrent spenders never lose tokens. An optional last argument is a table-name prefix. It is written for SQLite, MySQL and PostgreSQL through `database.Dialect`, but its tests were run on SQLite only. With several SQLite connections, set a busy timeout (for example `?_busy_timeout=5000`).
+One row per key and day in `<prefix>ai_usage`; every process that uses the database shares it, and concurrent spenders never lose tokens. An optional last argument is a table-name prefix. It is written for SQLite and PostgreSQL through `database.Dialect`, but its tests were run on SQLite only (it was not run on PostgreSQL). With several SQLite connections, set a busy timeout (for example `?_busy_timeout=5000`).
 
 ### Choosing the limit
 
@@ -186,4 +186,4 @@ Rules for a driver:
 - Map `Request.System`, `Messages`, `Tools` (each `Schema` is a JSON Schema object) and `MaxTokens` to your service. `Part.Opaque`, when set, belongs to the provider that produced it.
 - Use `pkg/http` for the network call so the app's mocking and retry tools work.
 
-The examples on this page are compiled and run by `go test ./pkg/ai/...` (`pkg/ai/example_test.go`).
+The examples on this page are compiled, and run where they have output, by `go test ./pkg/ai/...` (`pkg/ai/example_test.go`).
