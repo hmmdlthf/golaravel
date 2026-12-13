@@ -1,0 +1,219 @@
+package requests
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/golaravel/golaravel/pkg/support"
+)
+
+// PageProps configures the requests page.
+type PageProps struct {
+	Prefix    string // the prefix given to Mount, e.g. "/requests"
+	Lang      string // default "en"
+	Developer bool   // show the developer's tabs; the server enforces access either way
+}
+
+// pageTexts are the texts of the page. English is the fallback for a language
+// or a key that is missing. The non-English texts have not been reviewed by a
+// native speaker.
+var pageTexts = map[string]map[string]string{
+	"en": {
+		"title": "Requests", "waiting": "Waiting for me", "decided": "Decided", "developer": "With the developer",
+		"refusals": "Refusals", "rules": "Rules", "failed": "Failed jobs", "loading": "Loading...",
+		"empty_waiting": "Nothing is waiting for you.", "empty_decided": "No decided requests yet.",
+		"empty_developer": "No requests here.", "empty_refusals": "No refusals.", "empty_failed": "No failed jobs.",
+		"back": "Back to the list", "bug": "Bug", "feature": "Feature", "level": "Level", "count": "Requesters",
+		"app": "App", "details": "Details", "words": "What the requesters wrote", "no_words": "Not shown at your level.",
+		"recording": "Voice message", "history": "History", "approve": "Approve", "reject": "Reject", "merge": "Merge",
+		"accept": "Accept", "done": "Done", "reopen": "Reopen", "reason": "Reason", "reason_hint": "Why is it rejected?",
+		"merge_hint": "ID of the other request", "merge_help": "Merge into another request", "issue": "Open the issue",
+		"rejected_because": "Rejected", "merged_into": "Merged into", "allowed": "Allowed (one per line)",
+		"refused": "Refused (one per line)", "notes": "Notes", "save": "Save", "saved": "Saved.", "retry": "Retry",
+		"filter": "Show", "tries": "tries", "last_error": "Last error", "tenant": "Tenant", "stage": "Waiting at",
+		"error": "Something went wrong. Please try again.", "conflict": "Someone else already decided.",
+		"tracker_decides": "This is decided in the issue tracker.", "invalid_move": "That change is not allowed now.",
+		"reason_required": "A reason is required.", "not_found": "This request is not available.",
+		"invalid": "Please check what you entered.", "too_many": "Too many actions. Please wait a moment.",
+		"state_pending": "Pending", "state_with_developer": "With the developer", "state_accepted": "Accepted",
+		"state_quoted": "Quoted", "state_agreed": "Agreed", "state_done": "Done", "state_rejected": "Rejected",
+		"state_merged": "Merged",
+	},
+	"si": {
+		"title": "ඉල්ලීම්", "waiting": "මා වෙත පොරොත්තුවෙන්", "decided": "තීරණය කළ", "developer": "සංවර්ධකයා සමඟ",
+		"refusals": "ප්‍රතික්ෂේප කිරීම්", "rules": "නීති", "failed": "අසමත් කාර්ය", "loading": "පූරණය වෙමින්...",
+		"empty_waiting": "ඔබ වෙත පොරොත්තුවෙන් කිසිවක් නැත.", "empty_decided": "තවම තීරණය කළ ඉල්ලීම් නැත.",
+		"empty_developer": "මෙහි ඉල්ලීම් නැත.", "empty_refusals": "ප්‍රතික්ෂේප කිරීම් නැත.", "empty_failed": "අසමත් කාර්ය නැත.",
+		"back": "ලැයිස්තුවට ආපසු", "bug": "දෝෂය", "feature": "අංගය", "level": "මට්ටම", "count": "ඉල්ලූ අය",
+		"app": "යෙදුම", "details": "විස්තර", "words": "ඉල්ලූ අය ලියූ දේ", "no_words": "ඔබේ මට්ටමේදී පෙන්වන්නේ නැත.",
+		"recording": "හඬ පණිවිඩය", "history": "ඉතිහාසය", "approve": "අනුමත කරන්න", "reject": "ප්‍රතික්ෂේප කරන්න", "merge": "ඒකාබද්ධ කරන්න",
+		"accept": "පිළිගන්න", "done": "අවසන්", "reopen": "නැවත විවෘත කරන්න", "reason": "හේතුව", "reason_hint": "ප්‍රතික්ෂේප කරන්නේ ඇයි?",
+		"merge_hint": "අනෙක් ඉල්ලීමේ හැඳුනුම", "merge_help": "වෙනත් ඉල්ලීමකට ඒකාබද්ධ කරන්න", "issue": "ගැටලුව විවෘත කරන්න",
+		"rejected_because": "ප්‍රතික්ෂේප කළා", "merged_into": "ඒකාබද්ධ කළේ", "allowed": "ඉඩ දෙන (පේළියකට එකක්)",
+		"refused": "ප්‍රතික්ෂේප කරන (පේළියකට එකක්)", "notes": "සටහන්", "save": "සුරකින්න", "saved": "සුරැකිණි.", "retry": "නැවත උත්සාහ කරන්න",
+		"filter": "පෙන්වන්න", "tries": "උත්සාහ", "last_error": "අවසාන දෝෂය", "tenant": "ටෙනන්ට්", "stage": "පොරොත්තුවන්නේ",
+		"error": "යම් දෝෂයක් සිදු විය. කරුණාකර නැවත උත්සාහ කරන්න.", "conflict": "වෙනත් කෙනෙක් දැනටමත් තීරණය කර ඇත.",
+		"tracker_decides": "මෙය ගැටලු ලුහුබැඳීමේදී තීරණය වේ.", "invalid_move": "එම වෙනස දැන් අවසර නැත.",
+		"reason_required": "හේතුවක් අවශ්‍යයි.", "not_found": "මෙම ඉල්ලීම ලබා ගත නොහැක.",
+		"invalid": "කරුණාකර ඔබ ඇතුළත් කළ දේ පරීක්ෂා කරන්න.", "too_many": "ක්‍රියා වැඩියි. මොහොතක් රැඳී සිටින්න.",
+		"state_pending": "පොරොත්තුවෙන්", "state_with_developer": "සංවර්ධකයා සමඟ", "state_accepted": "පිළිගත්",
+		"state_quoted": "මිල දැක්වූ", "state_agreed": "එකඟ වූ", "state_done": "අවසන්", "state_rejected": "ප්‍රතික්ෂේප කළ",
+		"state_merged": "ඒකාබද්ධ කළ",
+	},
+	"ta": {
+		"title": "கோரிக்கைகள்", "waiting": "எனக்காக காத்திருப்பவை", "decided": "முடிவு செய்யப்பட்டவை", "developer": "உருவாக்குநரிடம்",
+		"refusals": "மறுப்புகள்", "rules": "விதிகள்", "failed": "தோல்வியடைந்த பணிகள்", "loading": "ஏற்றுகிறது...",
+		"empty_waiting": "உங்களுக்காக எதுவும் காத்திருக்கவில்லை.", "empty_decided": "முடிவு செய்யப்பட்ட கோரிக்கைகள் இன்னும் இல்லை.",
+		"empty_developer": "இங்கே கோரிக்கைகள் இல்லை.", "empty_refusals": "மறுப்புகள் இல்லை.", "empty_failed": "தோல்வியடைந்த பணிகள் இல்லை.",
+		"back": "பட்டியலுக்குத் திரும்பு", "bug": "பிழை", "feature": "அம்சம்", "level": "நிலை", "count": "கோரியவர்கள்",
+		"app": "பயன்பாடு", "details": "விவரங்கள்", "words": "கோரியவர்கள் எழுதியது", "no_words": "உங்கள் நிலையில் காட்டப்படாது.",
+		"recording": "குரல் செய்தி", "history": "வரலாறு", "approve": "அங்கீகரி", "reject": "நிராகரி", "merge": "இணை",
+		"accept": "ஏற்றுக்கொள்", "done": "முடிந்தது", "reopen": "மீண்டும் திற", "reason": "காரணம்", "reason_hint": "ஏன் நிராகரிக்கப்படுகிறது?",
+		"merge_hint": "மற்ற கோரிக்கையின் ஐடி", "merge_help": "வேறொரு கோரிக்கையுடன் இணை", "issue": "சிக்கலைத் திற",
+		"rejected_because": "நிராகரிக்கப்பட்டது", "merged_into": "இணைக்கப்பட்டது", "allowed": "அனுமதிக்கப்பட்டவை (ஒரு வரிக்கு ஒன்று)",
+		"refused": "மறுக்கப்பட்டவை (ஒரு வரிக்கு ஒன்று)", "notes": "குறிப்புகள்", "save": "சேமி", "saved": "சேமிக்கப்பட்டது.", "retry": "மீண்டும் முயற்சி",
+		"filter": "காட்டு", "tries": "முயற்சிகள்", "last_error": "கடைசி பிழை", "tenant": "குத்தகைதாரர்", "stage": "காத்திருக்கும் நிலை",
+		"error": "ஏதோ தவறு நடந்தது. மீண்டும் முயற்சிக்கவும்.", "conflict": "வேறொருவர் ஏற்கனவே முடிவு செய்துவிட்டார்.",
+		"tracker_decides": "இது சிக்கல் கண்காணிப்பில் முடிவு செய்யப்படுகிறது.", "invalid_move": "அந்த மாற்றம் இப்போது அனுமதிக்கப்படாது.",
+		"reason_required": "காரணம் தேவை.", "not_found": "இந்தக் கோரிக்கை கிடைக்கவில்லை.",
+		"invalid": "நீங்கள் உள்ளிட்டதைச் சரிபார்க்கவும்.", "too_many": "மிக அதிக செயல்கள். சிறிது காத்திருக்கவும்.",
+		"state_pending": "காத்திருக்கிறது", "state_with_developer": "உருவாக்குநரிடம்", "state_accepted": "ஏற்கப்பட்டது",
+		"state_quoted": "விலை கூறப்பட்டது", "state_agreed": "ஒப்புக்கொள்ளப்பட்டது", "state_done": "முடிந்தது", "state_rejected": "நிராகரிக்கப்பட்டது",
+		"state_merged": "இணைக்கப்பட்டது",
+	},
+	"ar": {
+		"title": "الطلبات", "waiting": "بانتظاري", "decided": "تم البت فيها", "developer": "لدى المطوّر",
+		"refusals": "الرفض", "rules": "القواعد", "failed": "المهام الفاشلة", "loading": "جارٍ التحميل...",
+		"empty_waiting": "لا شيء بانتظارك.", "empty_decided": "لا توجد طلبات تم البت فيها بعد.",
+		"empty_developer": "لا توجد طلبات هنا.", "empty_refusals": "لا يوجد رفض.", "empty_failed": "لا توجد مهام فاشلة.",
+		"back": "العودة إلى القائمة", "bug": "خطأ", "feature": "ميزة", "level": "المستوى", "count": "مقدّمو الطلب",
+		"app": "التطبيق", "details": "التفاصيل", "words": "ما كتبه مقدّمو الطلب", "no_words": "غير معروض عند مستواك.",
+		"recording": "رسالة صوتية", "history": "السجل", "approve": "موافقة", "reject": "رفض", "merge": "دمج",
+		"accept": "قبول", "done": "تم", "reopen": "إعادة الفتح", "reason": "السبب", "reason_hint": "لماذا يُرفض؟",
+		"merge_hint": "معرّف الطلب الآخر", "merge_help": "الدمج في طلب آخر", "issue": "فتح المشكلة",
+		"rejected_because": "مرفوض", "merged_into": "مدموج في", "allowed": "المسموح (واحد في كل سطر)",
+		"refused": "المرفوض (واحد في كل سطر)", "notes": "ملاحظات", "save": "حفظ", "saved": "تم الحفظ.", "retry": "إعادة المحاولة",
+		"filter": "عرض", "tries": "محاولات", "last_error": "آخر خطأ", "tenant": "المستأجر", "stage": "بانتظار",
+		"error": "حدث خطأ ما. يرجى المحاولة مرة أخرى.", "conflict": "سبق أن قرّر شخص آخر.",
+		"tracker_decides": "يتم البت في هذا في متتبع المشكلات.", "invalid_move": "هذا التغيير غير مسموح الآن.",
+		"reason_required": "السبب مطلوب.", "not_found": "هذا الطلب غير متاح.",
+		"invalid": "يرجى التحقق مما أدخلته.", "too_many": "إجراءات كثيرة. يرجى الانتظار قليلاً.",
+		"state_pending": "قيد الانتظار", "state_with_developer": "لدى المطوّر", "state_accepted": "مقبول",
+		"state_quoted": "مسعّر", "state_agreed": "متفق عليه", "state_done": "تم", "state_rejected": "مرفوض",
+		"state_merged": "مدموج",
+	},
+	"es": {
+		"title": "Solicitudes", "waiting": "Esperan por mí", "decided": "Decididas", "developer": "Con el desarrollador",
+		"refusals": "Rechazos", "rules": "Reglas", "failed": "Tareas fallidas", "loading": "Cargando...",
+		"empty_waiting": "No hay nada esperando por usted.", "empty_decided": "Aún no hay solicitudes decididas.",
+		"empty_developer": "No hay solicitudes aquí.", "empty_refusals": "No hay rechazos.", "empty_failed": "No hay tareas fallidas.",
+		"back": "Volver a la lista", "bug": "Error", "feature": "Función", "level": "Nivel", "count": "Solicitantes",
+		"app": "Aplicación", "details": "Detalles", "words": "Lo que escribieron los solicitantes", "no_words": "No se muestra en su nivel.",
+		"recording": "Mensaje de voz", "history": "Historial", "approve": "Aprobar", "reject": "Rechazar", "merge": "Fusionar",
+		"accept": "Aceptar", "done": "Hecho", "reopen": "Reabrir", "reason": "Motivo", "reason_hint": "¿Por qué se rechaza?",
+		"merge_hint": "ID de la otra solicitud", "merge_help": "Fusionar con otra solicitud", "issue": "Abrir la incidencia",
+		"rejected_because": "Rechazada", "merged_into": "Fusionada con", "allowed": "Permitido (uno por línea)",
+		"refused": "Rechazado (uno por línea)", "notes": "Notas", "save": "Guardar", "saved": "Guardado.", "retry": "Reintentar",
+		"filter": "Mostrar", "tries": "intentos", "last_error": "Último error", "tenant": "Inquilino", "stage": "Esperando en",
+		"error": "Algo salió mal. Inténtelo de nuevo.", "conflict": "Otra persona ya decidió.",
+		"tracker_decides": "Esto se decide en el gestor de incidencias.", "invalid_move": "Ese cambio no está permitido ahora.",
+		"reason_required": "Se necesita un motivo.", "not_found": "Esta solicitud no está disponible.",
+		"invalid": "Revise lo que ha escrito.", "too_many": "Demasiadas acciones. Espere un momento.",
+		"state_pending": "Pendiente", "state_with_developer": "Con el desarrollador", "state_accepted": "Aceptada",
+		"state_quoted": "Con precio", "state_agreed": "Acordada", "state_done": "Hecha", "state_rejected": "Rechazada",
+		"state_merged": "Fusionada",
+	},
+	"de": {
+		"title": "Anfragen", "waiting": "Warten auf mich", "decided": "Entschieden", "developer": "Beim Entwickler",
+		"refusals": "Ablehnungen", "rules": "Regeln", "failed": "Fehlgeschlagene Aufträge", "loading": "Lädt...",
+		"empty_waiting": "Nichts wartet auf Sie.", "empty_decided": "Noch keine entschiedenen Anfragen.",
+		"empty_developer": "Hier gibt es keine Anfragen.", "empty_refusals": "Keine Ablehnungen.", "empty_failed": "Keine fehlgeschlagenen Aufträge.",
+		"back": "Zurück zur Liste", "bug": "Fehler", "feature": "Funktion", "level": "Stufe", "count": "Anfragende",
+		"app": "App", "details": "Details", "words": "Was die Anfragenden geschrieben haben", "no_words": "Auf Ihrer Stufe nicht sichtbar.",
+		"recording": "Sprachnachricht", "history": "Verlauf", "approve": "Genehmigen", "reject": "Ablehnen", "merge": "Zusammenführen",
+		"accept": "Annehmen", "done": "Erledigt", "reopen": "Wieder öffnen", "reason": "Grund", "reason_hint": "Warum wird abgelehnt?",
+		"merge_hint": "ID der anderen Anfrage", "merge_help": "Mit einer anderen Anfrage zusammenführen", "issue": "Issue öffnen",
+		"rejected_because": "Abgelehnt", "merged_into": "Zusammengeführt mit", "allowed": "Erlaubt (eines pro Zeile)",
+		"refused": "Abgelehnt (eines pro Zeile)", "notes": "Notizen", "save": "Speichern", "saved": "Gespeichert.", "retry": "Erneut versuchen",
+		"filter": "Anzeigen", "tries": "Versuche", "last_error": "Letzter Fehler", "tenant": "Mandant", "stage": "Wartet bei",
+		"error": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.", "conflict": "Jemand anderes hat bereits entschieden.",
+		"tracker_decides": "Das wird im Issue-Tracker entschieden.", "invalid_move": "Diese Änderung ist jetzt nicht erlaubt.",
+		"reason_required": "Ein Grund ist erforderlich.", "not_found": "Diese Anfrage ist nicht verfügbar.",
+		"invalid": "Bitte prüfen Sie Ihre Eingabe.", "too_many": "Zu viele Aktionen. Bitte warten Sie einen Moment.",
+		"state_pending": "Ausstehend", "state_with_developer": "Beim Entwickler", "state_accepted": "Angenommen",
+		"state_quoted": "Mit Preis", "state_agreed": "Vereinbart", "state_done": "Erledigt", "state_rejected": "Abgelehnt",
+		"state_merged": "Zusammengeführt",
+	},
+}
+
+// pageLabels returns the texts of the page in lang; a text missing in lang is
+// the English one.
+func pageLabels(lang string) map[string]string {
+	out := make(map[string]string, len(pageTexts["en"]))
+	for k, v := range pageTexts["en"] {
+		out[k] = v
+	}
+	for k, v := range pageTexts[pageLang(lang)] {
+		if v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func pageLang(lang string) string {
+	lang = support.NormalizeLanguage(lang)
+	if _, ok := pageTexts[lang]; !ok {
+		return "en"
+	}
+	return lang
+}
+
+func pageDir(lang string) string {
+	if lang == "ar" {
+		return "rtl"
+	}
+	return "ltr"
+}
+
+func pageLabelsJSON(lang string) string {
+	b, err := json.Marshal(pageLabels(lang))
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func pagePrefix(p PageProps) string { return strings.TrimRight(p.Prefix, "/") }
+
+func boolAttr(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
+}
+
+// Page renders the requests page: the requests waiting at the viewer's level,
+// and for the developer the extra tabs. It has no layout; the app wraps it.
+// The page is driven by page.js and styled by page.css, both served by Mount.
+templ Page(p PageProps) {
+	{{ lang := pageLang(p.Lang) }}
+	{{ labels := pageLabels(lang) }}
+	<div id="gl-requests" class="gl-requests" data-prefix={ pagePrefix(p) } data-lang={ lang } data-developer={ boolAttr(p.Developer) } dir={ pageDir(lang) } data-labels={ pageLabelsJSON(lang) }>
+		<h2 class="gl-requests-title">{ labels["title"] }</h2>
+		<div class="gl-requests-tabs" role="tablist">
+			<button type="button" role="tab" class="gl-requests-tab" data-tab="waiting" aria-selected="true">{ labels["waiting"] }</button>
+			<button type="button" role="tab" class="gl-requests-tab" data-tab="decided" aria-selected="false">{ labels["decided"] }</button>
+			if p.Developer {
+				<button type="button" role="tab" class="gl-requests-tab gl-requests-tab-dev" data-tab="developer" aria-selected="false">{ labels["developer"] }</button>
+				<button type="button" role="tab" class="gl-requests-tab gl-requests-tab-dev" data-tab="refusals" aria-selected="false">{ labels["refusals"] }</button>
+				<button type="button" role="tab" class="gl-requests-tab gl-requests-tab-dev" data-tab="rules" aria-selected="false">{ labels["rules"] }</button>
+				<button type="button" role="tab" class="gl-requests-tab gl-requests-tab-dev" data-tab="failed" aria-selected="false">{ labels["failed"] }</button>
+			}
+		</div>
+		<div class="gl-requests-message" role="status" aria-live="polite" hidden></div>
+		<div class="gl-requests-body" role="tabpanel">{ labels["loading"] }</div>
+		<link rel="stylesheet" href={ pagePrefix(p) + "/page.css" }/>
+		<script defer src={ pagePrefix(p) + "/page.js" }></script>
+	</div>
+}

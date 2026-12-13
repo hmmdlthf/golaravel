@@ -153,8 +153,8 @@ func TestAssets(t *testing.T) {
 	a := newHTTPApp(t, newFixture(t, ladderOf(ownerT1), nil), Options{})
 	for p, ctype := range map[string]string{"/requests/page.js": "text/javascript", "/requests/page.css": "text/css"} {
 		w := a.do("GET", p, nil, nil) // public: no identity
-		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), ctype) || !strings.Contains(w.Body.String(), "filled by the requests page") {
-			t.Errorf("%s: %d %q %q", p, w.Code, w.Header().Get("Content-Type"), w.Body.String())
+		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), ctype) || w.Body.Len() < 500 {
+			t.Errorf("%s: %d %q, %d bytes", p, w.Code, w.Header().Get("Content-Type"), w.Body.Len())
 		}
 		if w.Header().Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("%s: no nosniff", p)
