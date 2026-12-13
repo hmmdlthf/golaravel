@@ -39,6 +39,7 @@ func RunStoreContract(t *testing.T, open func(t *testing.T) requests.Store) {
 		{"JobLease", jobLease},
 		{"JobParkAndRetry", jobParkAndRetry},
 		{"EnqueueSameIDOnce", enqueueSameIDOnce},
+		{"FinishedJobIDStaysUsed", finishedJobIDStaysUsed},
 		{"ConcurrentClaims", concurrentClaims},
 		{"BoundariesAndMark", boundariesAndMark},
 		{"RefusalsNewestFirst", refusalsNewestFirst},
@@ -635,6 +636,11 @@ func itemsFilters(t *testing.T, s requests.Store) {
 	list("decided by and state", requests.ItemFilter{DecidedBy: &ops, States: []requests.State{requests.StateDone}})
 
 	bugs := []string{"bug-urgent", "bug-high", "bug-normal-old", "bug-normal-new", "bug-low"}
+	// Bugs (by severity) come before features (oldest first) in one result,
+	// even when a feature is older than every bug.
+	list("bugs before features", requests.ItemFilter{States: []requests.State{requests.StatePending, requests.StateWithDeveloper, requests.StateDone}},
+		"bug-urgent", "bug-high", "bug-normal-old", "bug-low", "feat-2", "feat-1")
+
 	list("limit", requests.ItemFilter{Kind: support.IntakeBug, Limit: 2}, bugs[:2]...)
 	list("limit and offset", requests.ItemFilter{Kind: support.IntakeBug, Limit: 2, Offset: 2}, bugs[2:4]...)
 	list("offset only", requests.ItemFilter{Kind: support.IntakeBug, Offset: 3}, bugs[3:]...)
@@ -786,6 +792,25 @@ func enqueueSameIDOnce(t *testing.T, s requests.Store) {
 	}
 	finish(t, s, "dup", "w")
 	wantClaim(t, s, "w", claimAt, "")
+}
+
+func finishedJobIDStaysUsed(t *testing.T, s requests.Store) {
+	ctx := context.Background()
+	enqueue(t, s, job("once", "REQ-a"))
+	wantClaim(t, s, "w", claimAt, "once")
+	finish(t, s, "once", "w")
+	wantClaim(t, s, "w", claimAt, "")
+
+	// The finished ID is still taken: enqueueing it again changes nothing.
+	enqueue(t, s, job("once", "REQ-a"))
+	wantClaim(t, s, "w", claimAt.Add(time.Hour), "")
+	if p, _ := s.ParkedJobs(ctx); len(p) != 0 {
+		t.Errorf("finished job shows as parked: %v", p)
+	}
+
+	// A finished job does not hold back its item's later jobs.
+	enqueue(t, s, job("next", "REQ-a"))
+	wantClaim(t, s, "w", claimAt, "next")
 }
 
 func concurrentClaims(t *testing.T, s requests.Store) {

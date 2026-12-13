@@ -397,7 +397,7 @@ func (d *memData) job(id string) *Job {
 
 // claimable reports whether j may be claimed at now.
 func (d *memData) claimable(j *Job, now time.Time) bool {
-	if j.Parked || j.RunAt.After(now) || j.LeaseUntil.After(now) {
+	if j.Done || j.Parked || j.RunAt.After(now) || j.LeaseUntil.After(now) {
 		return false
 	}
 	if j.ItemID == "" {
@@ -407,7 +407,7 @@ func (d *memData) claimable(j *Job, now time.Time) bool {
 		if o.Seq >= j.Seq {
 			break
 		}
-		if o.ItemID == j.ItemID && !o.Parked {
+		if o.ItemID == j.ItemID && !o.Parked && !o.Done {
 			return false
 		}
 	}
@@ -503,12 +503,9 @@ func (s *MemoryStore) FinishJob(_ context.Context, id, holder string) error {
 	if j == nil || holder == "" || j.Holder != holder {
 		return nil
 	}
-	for k, o := range s.d.jobs {
-		if o == j {
-			s.d.jobs = append(s.d.jobs[:k], s.d.jobs[k+1:]...)
-			break
-		}
-	}
+	j.Done = true
+	j.Holder = ""
+	j.LeaseUntil = time.Time{}
 	return nil
 }
 
@@ -533,7 +530,7 @@ func (s *MemoryStore) ParkedJobs(context.Context) ([]*Job, error) {
 	defer s.mu.Unlock()
 	var out []*Job
 	for _, j := range s.d.jobs {
-		if j.Parked {
+		if j.Parked && !j.Done {
 			x := *j
 			out = append(out, &x)
 		}

@@ -119,6 +119,7 @@ type Job struct {
 	Holder                    string
 	LeaseUntil                time.Time
 	Parked                    bool
+	Done                      bool // finished; kept so its ID is never enqueued again
 	LastError                 string
 }
 

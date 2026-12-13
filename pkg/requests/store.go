@@ -59,10 +59,12 @@ type Store interface {
 
 	// ClaimJob returns the lowest-Seq job that is not parked, has RunAt <=
 	// now, has no live lease, and has no earlier unfinished, unparked job
-	// for the same ItemID (jobs without an ItemID are not ordered). It sets
+	// (done jobs do not count) for the same ItemID (jobs without an ItemID are not ordered). It sets
 	// Holder and LeaseUntil = now + lease. It returns nil, nil when none.
 	ClaimJob(ctx context.Context, holder string, lease time.Duration, now time.Time) (*Job, error)
-	// FinishJob removes the job. It does nothing when holder no longer holds it.
+	// FinishJob marks the job done; it is kept, so Enqueue of the same ID is
+	// ignored from then on. A done job is never claimed, never blocks later
+	// jobs and is not parked. It does nothing when holder no longer holds it.
 	FinishJob(ctx context.Context, id, holder string) error
 	// FailJob releases the claim, counts a try, stores errText and sets RunAt
 	// to runAt; park also takes the job out of the queue until RetryJob.
