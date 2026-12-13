@@ -300,9 +300,16 @@ func TestSame404ForUnknownAndForbiddenPrice(t *testing.T) {
 	f.ingestKind(t, "bug", support.IntakeBug)
 	bug := f.itemOf(t, "bug")
 	feat := f.ingest(t, "feat", "t1", support.IntakeFeature) // pending at the owner
+	quoted := f.atDeveloper(t, "q")
+	wantResp(t, a.do("POST", itemPath(quoted.ID, "/quote"), hDev(), map[string]any{"amount": 500}), 200, "")
 	unknown := "REQ-00000000000000000000000000000000"
-	for _, it := range []*Item{bug, feat} {
-		for _, who := range []map[string]string{hSuper(), hOwner(), hDev()} {
+	t9Super := map[string]string{"X-Approver": "s9", "X-Stage": "super_admin", "X-Tenant": "t9"}
+	t3Owner := map[string]string{"X-Approver": "o3", "X-Stage": "owner", "X-Tenant": "t3"}
+	for _, it := range []*Item{bug, feat, quoted} {
+		for _, who := range []map[string]string{hSuper(), hOwner(), hDev(), t9Super, t3Owner} {
+			if it == quoted && (who["X-Approver"] == "sup" || who["X-Approver"] == "own") {
+				continue // they are on the ladder: they may open and price it
+			}
 			for _, m := range []string{"GET", "POST"} {
 				wr := a.do(m, itemPath(it.ID, "/price"), who, map[string]any{"choice": "pay"})
 				wn := a.do(m, itemPath(unknown, "/price"), who, map[string]any{"choice": "pay"})
@@ -315,6 +322,68 @@ func TestSame404ForUnknownAndForbiddenPrice(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestMergedInRequesterMayOpenAndPrice(t *testing.T) {
+	ctx := context.Background()
+	f := pricingFixture(t, nil)
+	a := newHTTPApp(t, f, Options{})
+	it := f.atDeveloper(t, "a")
+	f.addRequester(t, it, "b") // tenant t2: owner(t2), then super admin
+	src := f.source(t, it.ID, "SRC-b")
+	src.Original = "words of t2"
+	if err := f.store.Tx(ctx, func(tx Tx) error {
+		return tx.UpdateSource(ctx, src)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner2 := map[string]string{"X-Approver": "own2", "X-Stage": "owner", "X-Tenant": "t2"}
+	t9Super := map[string]string{"X-Approver": "s9", "X-Stage": "super_admin", "X-Tenant": "t9"}
+	t3Owner := map[string]string{"X-Approver": "o3", "X-Stage": "owner", "X-Tenant": "t3"}
+	manager := map[string]string{"X-Approver": "m", "X-Stage": "manager"} // no tenant, on no ladder
+	unknown := "REQ-00000000000000000000000000000000"
+
+	// Before the quote the t2 owner has no part in the item.
+	wantResp(t, a.do("GET", itemPath(it.ID, ""), owner2, nil), 404, "not_found")
+	wantResp(t, a.do("POST", itemPath(it.ID, "/quote"), hDev(), map[string]any{"amount": 500}), 200, "")
+	wantResp(t, a.do("POST", itemPath(it.ID, "/price"), hSuper(), map[string]any{"choice": "pass", "amount": 60000}), 200, "")
+
+	w := a.do("GET", itemPath(it.ID, ""), owner2, nil)
+	wantResp(t, w, 200, "")
+	show := jsonOf(t, w)
+	if show["can_act"] != false {
+		t.Fatalf("can_act = %v", show["can_act"])
+	}
+	var words []string
+	for _, s := range show["sources"].([]any) {
+		if o, _ := s.(map[string]any)["original"].(string); o != "" {
+			words = append(words, o)
+		}
+	}
+	if len(words) != 1 || words[0] != "words of t2" || strings.Contains(w.Body.String(), "mage original words") {
+		t.Fatalf("the t2 owner sees %q in %s", words, w.Body.String())
+	}
+	if got := listOf(t, a.do("GET", "/requests/items?view=price", owner2, nil)); len(got) != 1 {
+		t.Fatalf("awaiting price = %v", got)
+	}
+	pf := jsonOf(t, a.do("GET", itemPath(it.ID, "/price"), owner2, nil))
+	if pf["price"].(float64) != 60000 {
+		t.Fatalf("price = %v", pf)
+	}
+	wantResp(t, a.do("POST", itemPath(it.ID, "/approve"), owner2, nil), 409, "conflict") // may open, may not approve
+	wantResp(t, a.do("POST", itemPath(it.ID, "/reject"), owner2, map[string]string{"reason": "x"}), 409, "conflict")
+
+	// Anyone else gets the answer of an unknown ID on every route.
+	for _, who := range []map[string]string{t9Super, t3Owner, manager} {
+		for _, r := range []struct{ method, rest string }{{"GET", ""}, {"GET", "/price"}, {"POST", "/price"}} {
+			wr := a.do(r.method, itemPath(it.ID, r.rest), who, map[string]any{"choice": "pay"})
+			wn := a.do(r.method, itemPath(unknown, r.rest), who, map[string]any{"choice": "pay"})
+			if wr.Code != 404 || wr.Body.String() != wn.Body.String() {
+				t.Errorf("%s %s %s: %d %q vs %q", who["X-Approver"], r.method, r.rest, wr.Code, wr.Body.String(), wn.Body.String())
+			}
+		}
+	}
+	wantResp(t, a.do("POST", itemPath(it.ID, "/price"), owner2, map[string]any{"choice": "pay"}), 200, "")
 }
 
 func TestMerge(t *testing.T) {
@@ -528,7 +597,7 @@ func TestItemJSONHasNoRequesterIdentityAfterAnswerAndMerge(t *testing.T) {
 		t.Fatal("the merged item was never shown")
 	}
 	for _, b := range bodies {
-		for _, bad := range []string{"user-T-a", "T-a", "T-b", "user_key", "ticket_id", "tenant", "t1", "t2"} {
+		for _, bad := range []string{"user-T-a", "T-a", "T-b", "user_key", "UserKey", "user_name", "ticket_id", "TicketID", "tenant", "TenantID", "t1", "t2"} {
 			if strings.Contains(b, bad) {
 				t.Errorf("response contains %q: %s", bad, b)
 			}

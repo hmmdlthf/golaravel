@@ -75,6 +75,16 @@ func (a *Approver) mayOpen(i *Item, hist []*History) bool {
 	return a.mayAct(i) || a.decided(hist) || (a.Developer && developerMayOpen(i, hist))
 }
 
+// mayOpenPriced is mayOpen widened for pricing: a stage whose requester is on
+// a quoted or agreed item may open it, to see the price it is asked about, even
+// without a decision of its own on the item. Opening is all it grants.
+func (a *Approver) mayOpenPriced(i *Item, hist []*History, sources []*Source) bool {
+	if a.mayOpen(i, hist) {
+		return true
+	}
+	return a != nil && (i.State == StateQuoted || i.State == StateAgreed) && a.onLadder(sources)
+}
+
 // Waiting lists the pending items the approver may decide now.
 func (q *Queue) Waiting(ctx context.Context, a *Approver) ([]*Item, error) {
 	if a == nil || a.Stage == "" {
@@ -156,12 +166,12 @@ func (q *Queue) Open(ctx context.Context, a *Approver, id string) (*ItemView, er
 	if err != nil {
 		return nil, err
 	}
-	if !a.mayOpen(item, hist) {
-		return nil, ErrNotFound
-	}
 	sources, err := q.cfg.Store.Sources(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if !a.mayOpenPriced(item, hist, sources) {
+		return nil, ErrNotFound
 	}
 	v := &ItemView{Item: item, History: hist, CanAct: a.mayAct(item)}
 	for _, s := range sources {
@@ -211,7 +221,11 @@ func (q *Queue) decide(ctx context.Context, a *Approver, id string, reject bool,
 		if err != nil {
 			return err
 		}
-		if !a.mayOpen(item, hist) {
+		sources, err := tx.Sources(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !a.mayOpenPriced(item, hist, sources) {
 			return ErrNotFound
 		}
 		if !a.mayAct(item) {
