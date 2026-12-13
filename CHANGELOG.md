@@ -34,11 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `guide.NewMemoryStore` and `guide.NewSQLStore` (SQLite, MySQL, PostgreSQL; tables `guide_walks`,
     `guide_actions` and `guide_lock`, `Migrate` safe to run twice), `guidetest.RunStoreContract` and
     `guidetest.RunChatToWalk`.
-  - Events `WalkStartedEvent`, `WalkEndedEvent` and `ActionEvent`, and an action log of fixed words and
-    control keys, never a value. The log is reported by the browser: a record, not a security control.
+  - Events `WalkStartedEvent`, `WalkEndedEvent` and `ActionEvent` (and `support.ErrorEvent` with Op
+    `http` for a route's 500), and an action log of fixed words and control keys, never a value. The log is reported by the browser: a record, not a security control.
   - The overlay's texts and the chat notices exist in `en`, `si`, `ta`, `ar`, `es` and `de`.
   - `go run ./pkg/guide/browsertest` and `node pkg/guide/browsertest/check.js` run a browser check of
-    the overlay (52 checks; Node 22 or newer and Chrome; local, not part of CI).
+    the overlay (59 checks; Node 22 or newer and Chrome; local, not part of CI).
 - **`pkg/support`**, for the guide (non-breaking):
   - `Service.SetGuide(g)` with the `support.Guide` interface, the tools `find_screen`, `start_walk` and
     `continue_walk` (offered only when a guide is set and enabled for the ticket), and the active walk

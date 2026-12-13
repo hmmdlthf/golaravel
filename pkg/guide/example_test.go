@@ -104,7 +104,8 @@ func ExampleMount() {
 		// pointers. Do not call svc.PostNotice for the walk's ticket from here:
 		// WalkStartedEvent fires inside the chat turn.
 		OnEvent: func(event any) {
-			if e, ok := event.(guide.ActionEvent); ok && e.Action.Kind == guide.ActionStep && e.Action.By == guide.ActorAI {
+			if e, ok := event.(guide.ActionEvent); ok && e.Action.By == guide.ActorAI &&
+				(e.Action.Kind == guide.ActionStep || e.Action.Kind == guide.ActionPress) {
 				log.Printf("audit: tenant %q user %q: AI %s %q (walk %s)",
 					e.Walk.TenantID, e.Walk.UserKey, e.Action.Do, e.Action.Control, e.Walk.ID)
 			}
