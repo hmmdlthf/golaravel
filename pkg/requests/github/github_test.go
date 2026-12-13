@@ -75,8 +75,15 @@ func TestNewValidates(t *testing.T) {
 	if _, err := New(Config{Repo: "acme/app", Token: ""}); err == nil {
 		t.Error("empty token accepted")
 	}
-	if _, err := New(Config{Repo: "acme/app", Token: "t", BaseURL: "ftp://x"}); err == nil {
-		t.Error("non-http base URL accepted")
+	for _, base := range []string{"ftp://x", "http://ghe.test/api", "http://localhost.evil.test"} {
+		if _, err := New(Config{Repo: "acme/app", Token: "t", BaseURL: base}); err == nil {
+			t.Errorf("base URL %q accepted", base)
+		}
+	}
+	for _, base := range []string{"http://localhost:8080", "http://127.0.0.1:9", "http://[::1]:9", "https://ghe.test"} {
+		if _, err := New(Config{Repo: "acme/app", Token: "t", BaseURL: base}); err != nil {
+			t.Errorf("base URL %q refused: %v", base, err)
+		}
 	}
 	tr, err := New(Config{Repo: "acme/app", Token: "t"})
 	if err != nil {
@@ -348,7 +355,7 @@ func TestAddLabelAndComment(t *testing.T) {
 }
 
 func issueEntry(n int, body string, pr bool) map[string]any {
-	m := map[string]any{"number": n, "state": "open", "body": body, "html_url": fmt.Sprintf("u%d", n)}
+	m := map[string]any{"number": n, "state": "open", "body": body, "html_url": fmt.Sprintf("u%d", n), "author_association": "OWNER"}
 	if pr {
 		m["pull_request"] = map[string]any{"url": "x"}
 	}
@@ -546,5 +553,50 @@ func TestMalformedResponseIsAnError(t *testing.T) {
 	}
 	if _, err := tr.Create(context.Background(), requests.NewIssue{Title: "t"}); err == nil {
 		t.Error("Create accepted junk")
+	}
+}
+
+func TestFindIgnoresOutsiders(t *testing.T) {
+	marker := requests.Marker("REQ-1")
+	outsider := issueEntry(5, marker, false)
+	outsider["author_association"] = "NONE"
+	contributor := issueEntry(4, marker, false)
+	contributor["author_association"] = "CONTRIBUTOR"
+	entries := []map[string]any{outsider, contributor, issueEntry(2, marker, false)}
+	tr, _ := newTestTracker(t, map[string]route{
+		"GET /repos/acme/app/issues": func(*glhttp.Request) (*glhttp.Response, error) {
+			return glhttp.ResponseFactory(entries), nil
+		},
+	})
+	since := mustTime(t, "2026-12-13T10:00:00Z")
+	is, err := tr.Find(context.Background(), marker, since)
+	if err != nil || is == nil || is.Number != 2 {
+		t.Fatalf("is = %+v, err = %v; want the trusted issue 2", is, err)
+	}
+	entries = entries[:2]
+	is, err = tr.Find(context.Background(), marker, since)
+	if err != nil || is != nil {
+		t.Errorf("only outsiders: is = %+v, err = %v; want nil, nil", is, err)
+	}
+}
+
+func TestCommentsPastTheCapAreAnError(t *testing.T) {
+	var calls int
+	tr, _ := newTestTracker(t, map[string]route{
+		"GET /repos/acme/app/issues/5": respond(map[string]any{"number": 5, "state": "open"}),
+		"GET /repos/acme/app/issues/5/comments": func(*glhttp.Request) (*glhttp.Response, error) {
+			calls++
+			var cs []map[string]any
+			for i := 0; i < 100; i++ {
+				cs = append(cs, comment(calls*100+i, "chatter", "u", "OWNER"))
+			}
+			return glhttp.ResponseFactory(cs), nil
+		},
+	})
+	if _, err := tr.Get(context.Background(), 5); err == nil {
+		t.Error("a possibly stale quote was returned")
+	}
+	if calls != 100 {
+		t.Errorf("calls = %d", calls)
 	}
 }

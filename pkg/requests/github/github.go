@@ -2,6 +2,11 @@
 // It creates, reads, updates, comments on, labels, closes and finds issues
 // over GitHub's REST API and checks webhook signatures. It is the only code in
 // the request queue that talks to GitHub.
+//
+// Only people GitHub calls an owner, member or collaborator of the repository
+// can give commands (/quote, /reason) or own an issue Find returns. The
+// token's account must therefore be an owner, member or collaborator of the
+// repository, or Find will not see the issues the queue creates.
 package github
 
 import (
@@ -71,8 +76,9 @@ func New(cfg Config) (*Tracker, error) {
 	if base == "" {
 		base = defaultBaseURL
 	}
-	if u, err := url.Parse(base); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return nil, errors.New("github: BaseURL must be an http or https URL")
+	if u, err := url.Parse(base); err != nil || u.Host == "" ||
+		(u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
+		return nil, errors.New("github: BaseURL must be https (http only for localhost)")
 	}
 	timeout := cfg.Timeout
 	if timeout <= 0 {
@@ -86,6 +92,10 @@ func New(cfg Config) (*Tracker, error) {
 		repo: cfg.Repo, token: cfg.Token, secret: cfg.WebhookSecret,
 		baseURL: base, timeout: timeout, client: client,
 	}, nil
+}
+
+func isLoopback(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 // validRepo accepts exactly "owner/name", each part made of the characters
@@ -119,6 +129,7 @@ type apiIssue struct {
 	HTMLURL     string          `json:"html_url"`
 	Body        string          `json:"body"`
 	Labels      []apiLabel      `json:"labels"`
+	Association string          `json:"author_association"`
 	ClosedBy    *apiUser        `json:"closed_by"`
 	PullRequest json.RawMessage `json:"pull_request"`
 }
@@ -370,7 +381,7 @@ func (t *Tracker) comments(ctx context.Context, number int) ([]apiComment, error
 		return nil, err
 	}
 	var all []apiComment
-	for page := 1; page <= maxPages; page++ {
+	for page := 1; ; page++ {
 		var got []apiComment
 		q := map[string]string{"per_page": strconv.Itoa(perPage), "page": strconv.Itoa(page)}
 		if err := t.do(ctx, "GET", path, q, nil, &got); err != nil {
@@ -379,6 +390,9 @@ func (t *Tracker) comments(ctx context.Context, number int) ([]apiComment, error
 		all = append(all, got...)
 		if len(got) < perPage {
 			break
+		}
+		if page == maxPages {
+			return nil, fmt.Errorf("github: GET %s: more than %d comments", path, maxPages*perPage)
 		}
 	}
 	return all, nil
@@ -446,6 +460,11 @@ func (t *Tracker) Find(ctx context.Context, marker string, since time.Time) (*re
 		}
 		for i := range got {
 			if isPullRequest(got[i].PullRequest) {
+				continue
+			}
+			// An outsider can copy a marker into their own issue; only
+			// issues by the repository's people count.
+			if !trusted(got[i].Association) {
 				continue
 			}
 			if strings.Contains(got[i].Body, marker) {
