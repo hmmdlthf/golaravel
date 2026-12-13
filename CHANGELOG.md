@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`pkg/ai`**: a provider-neutral interface for chat models (`ai.Provider`), with a registry
+  (`Register`, `Use`, `Get`, `Default`), tool calling, and `ai.NewFake` for tests.
+  - `pkg/ai/anthropic`: a Claude driver over `pkg/http`. It keeps the model's thinking blocks as
+    opaque parts, so callers must append `Response.Assistant` unchanged after a tool call. Its tests
+    use a fake HTTP client; it has not been run against the live API yet.
+  - Token budgets: `ai.NewMemoryBudget` and `ai.NewSQLBudget`, per key and UTC day, 200,000 tokens by
+    default, 0 for unlimited.
+- **The AI turn in `pkg/support`**: replies come from the registered provider, which can search the
+  knowledge base, record a bug report or feature request (`support.Intake`), and hand the chat to
+  staff. A failed call or a used-up budget shows a localized system notice, never invented AI text.
+- **`support.NewSQLStore`**: tickets, messages, recordings and intakes in SQL, built with
+  `database.Dialect`. It was run on SQLite only; it is written for PostgreSQL too.
+- **`support.Mount`**: HTTP routes for the chat (tickets, messages, voice, hand-off, recordings,
+  staff replies and resolve), live updates over server-sent events, rate limits and size limits.
+- **`support.Widget`**: a chat widget (templ and plain JavaScript) with a voice button.
+- **`Service.SendVoiceMessage`** and **`support.NewHTTPSpeechProcessor`**: voice messages through any
+  OpenAI-compatible transcription endpoint.
+- Docs: [AI Providers](docs/ai.md) and [AI Support Chat](docs/support-chat.md).
+
+### Changed
+
+- **`pkg/support`, for upgraders (GoFilament included).** Exported names and signatures are unchanged,
+  but behavior is not:
+  - Keyword replies and sample transcriptions are gone.
+  - With no AI provider registered, every message is handed to staff.
+  - With no speech driver, `SubmitVoiceFeatureRequest` returns `ErrVoiceNotConfigured`.
+  - `EscalateToLive` now sets `TargetPanel`.
+  - Staff reach a ticket only once it was handed to a person; a chat held only with the AI is private
+    to its user.
+
 ---
 
 ## [v1.38.0] - 2026-12-11

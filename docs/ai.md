@@ -1,0 +1,189 @@
+# AI Providers & Token Budgets (pkg/ai)
+
+`pkg/ai` is a small, provider-neutral interface for chat models. It has one method to implement, a registry of named providers, a Claude driver (`pkg/ai/anthropic`), a scripted `Fake` for tests, and a per-key daily token budget. `pkg/support` uses it for the AI support chat (see [Support Chat](./support-chat.md)); you can use it for anything else that needs a model.
+
+Requests go through `pkg/http`, so the package adds no modules to `go.mod`.
+
+> **Status of the Anthropic driver.** Its tests use a fake HTTP client. It has not been run against the live Anthropic API yet, so try it with a real key in a staging environment before you rely on it.
+
+---
+
+## Key Capabilities
+
+- **One interface**: `Provider.Complete(ctx, ai.Request) (*ai.Response, error)`.
+- **Messages made of parts**: text, tool calls, tool results and provider-private (opaque) blocks.
+- **Tool calling**: describe tools with a JSON Schema; the reply lists the calls the model wants to make.
+- **Registry**: `ai.Register`, `ai.Use`, `ai.Get`, `ai.Default`.
+- **Anthropic driver**: `anthropic.New(anthropic.Config{...})`.
+- **Fake provider**: `ai.NewFake(...)` serves scripted replies and records the requests it got.
+- **Token budgets**: `ai.NewMemoryBudget` and `ai.NewSQLBudget`, 200,000 tokens per key per UTC day by default.
+
+---
+
+## Registering a provider
+
+```go
+claude, err := anthropic.New(anthropic.Config{APIKey: os.Getenv("ANTHROPIC_API_KEY")})
+if err != nil {
+	log.Fatal(err)
+}
+ai.Register("anthropic", claude) // the first provider registered is the default
+
+res, err := ai.Default().Complete(ctx, ai.Request{
+	System:   "Answer in one sentence.",
+	Messages: []ai.Message{ai.Text(ai.RoleUser, "What is a ticket?")},
+})
+if err != nil {
+	return err
+}
+fmt.Println(res.Text, res.Usage.Total())
+```
+
+To make another registered provider the default, call `ai.Use("name")`. `ai.Get("name")` returns one by name, or `nil`.
+
+`anthropic.Config`:
+
+| Field | Default | Notes |
+|---|---|---|
+| `APIKey` | none, required | Sent as the `x-api-key` header. It is never put in an error string. |
+| `Model` | `claude-sonnet-5-5` | |
+| `BaseURL` | `https://api.anthropic.com` | Use it for a proxy or a test server. |
+| `MaxTokens` | `1024` | Used when `Request.MaxTokens` is 0. |
+| `Timeout` | `60s` | Per call. |
+| `Client` | `glhttp.NewClient()` | A `pkg/http` client; pass your own to share settings or to fake the network. |
+
+A failed API call returns an `*anthropic.Error` with `Status`, `Type` and `Message`.
+
+### Thinking blocks and `Response.Assistant`
+
+With Claude Sonnet 5.5 the model may return short progress notes as thinking blocks. The driver keeps them as opaque parts (`ai.Part.Opaque`) and sends them back exactly as it received them. For this to work, a caller that continues a conversation after a tool call must append `res.Assistant` unchanged, never a message it rebuilt from `res.Text` and `res.ToolCalls`:
+
+```go
+res, _ := p.Complete(ctx, req)
+for len(res.ToolCalls) > 0 {
+	results := ai.Message{Role: ai.RoleUser}
+	for _, tc := range res.ToolCalls {
+		r := ai.ToolResult{CallID: tc.ID, Content: run(tc)}
+		results.Parts = append(results.Parts, ai.Part{ToolResult: &r})
+	}
+	// res.Assistant goes back exactly as the provider returned it.
+	req.Messages = append(req.Messages, res.Assistant, results)
+	res, _ = p.Complete(ctx, req)
+}
+```
+
+Set `IsError: true` on a `ToolResult` to tell the model a call failed (bad arguments, unknown tool). Never inspect or edit `Opaque` data.
+
+---
+
+## Testing with the fake
+
+`ai.NewFake` serves replies in the order you queue them and never touches the network:
+
+```go
+fake := ai.NewFake(&ai.Response{Text: "Open Settings, then Users."})
+ai.Register("test", fake)
+defer ai.Reset() // empties the registry
+
+res, _ := ai.Default().Complete(ctx, ai.Request{
+	Messages: []ai.Message{ai.Text(ai.RoleUser, "Where do I add a user?")},
+})
+fmt.Println(res.Text)                                    // Open Settings, then Users.
+fmt.Println(fake.Requests()[0].Messages[0].Parts[0].Text) // Where do I add a user?
+```
+
+- `fake.Push(resp)` queues another reply and `fake.FailNext(err)` queues an error for the next call.
+- A reply with no `Assistant` gets one built from `Text` and `ToolCalls`.
+- When the queue is empty, `Complete` returns an error.
+- `fake.Requests()` returns copies of every request received, so a test can check the system text, the history and the tools sent.
+
+For the support chat you can skip the registry: `svc.SetProvider(fake)`.
+
+---
+
+## Token budgets
+
+A `Budget` caps how many tokens a key (usually a tenant) may spend per UTC day:
+
+```go
+type Budget interface {
+	Allow(ctx context.Context, key string) error // ai.ErrOverBudget once the key has spent its limit
+	Spend(ctx context.Context, key string, u ai.Usage) error
+}
+```
+
+Call `Allow` before a provider call and `Spend` with `res.Usage` after it. The support service does both for you once you call `svc.SetBudget(budget)`; it uses the ticket's tenant ID as the key, or `"app"` when the ticket has none.
+
+The check happens before a call, so the call that crosses the limit is allowed to finish and later calls are refused. Spend is not rolled back.
+
+### Memory
+
+```go
+budget := ai.NewMemoryBudget(ai.FixedLimit(1000))
+_ = budget.Spend(ctx, "tenant-1", ai.Usage{InputTokens: 700, OutputTokens: 300})
+budget.Allow(ctx, "tenant-1") // ai.ErrOverBudget
+budget.Allow(ctx, "tenant-2") // nil
+```
+
+Counts live in the process: they are lost on restart and not shared between processes. `Used(ctx, key)` returns today's spend.
+
+### SQL
+
+```go
+budget, err := ai.NewSQLBudget(db, database.SQLite, func(key string) int {
+	if key == "big-customer" {
+		return 0 // 0 = unlimited
+	}
+	return 50_000
+})
+if err != nil {
+	return err
+}
+if err := budget.Migrate(ctx); err != nil { // creates ai_usage if missing
+	return err
+}
+```
+
+One row per key and day in `<prefix>ai_usage`; every process that uses the database shares it, and concurrent spenders never lose tokens. An optional last argument is a table-name prefix. It is written for SQLite, MySQL and PostgreSQL through `database.Dialect`, but its tests were run on SQLite only. With several SQLite connections, set a busy timeout (for example `?_busy_timeout=5000`).
+
+### Choosing the limit
+
+- Default: `nil` as the limit gives `ai.FixedLimit(ai.DefaultDailyTokens)`, which is 200,000 tokens per key per UTC day.
+- `ai.FixedLimit(n)` gives every key the same limit.
+- Any `func(key string) int` works, for example one that looks up the tenant's plan.
+- **Unlimited**: a limit of 0 means unlimited. Return 0 for a key, or use `ai.FixedLimit(0)` for everyone.
+
+---
+
+## Writing a custom provider
+
+Anything with a `Complete` method is a provider:
+
+```go
+type echo struct{}
+
+func (echo) Complete(_ context.Context, req ai.Request) (*ai.Response, error) {
+	last := req.Messages[len(req.Messages)-1]
+	var text strings.Builder
+	for _, p := range last.Parts {
+		text.WriteString(p.Text)
+	}
+	return &ai.Response{
+		Text:      "You said: " + text.String(),
+		Assistant: ai.Text(ai.RoleAssistant, "You said: "+text.String()),
+		Usage:     ai.Usage{InputTokens: len(text.String()), OutputTokens: len(text.String())},
+	}, nil
+}
+
+ai.Register("echo", echo{})
+```
+
+Rules for a driver:
+
+- Fill `Response.Assistant` with the whole assistant turn in the model's original block order (text, tool calls, opaque blocks). Callers append it to the history as is. Also fill `Text` and `ToolCalls` for convenience.
+- Fill `Usage` so budgets work.
+- Return an error for a failed call; do not put the API key in it.
+- Map `Request.System`, `Messages`, `Tools` (each `Schema` is a JSON Schema object) and `MaxTokens` to your service. `Part.Opaque`, when set, belongs to the provider that produced it.
+- Use `pkg/http` for the network call so the app's mocking and retry tools work.
+
+The examples on this page are compiled and run by `go test ./pkg/ai/...` (`pkg/ai/example_test.go`).
