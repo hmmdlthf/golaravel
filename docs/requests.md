@@ -15,7 +15,7 @@ It is built from:
 > - MySQL and PostgreSQL were exercised by CI only, never run locally. Everything here was run on SQLite.
 > - The live GitHub test (`TestLive` in `pkg/requests/github`, opt-in) has **not** been run against real GitHub. The driver's unit tests use a fake HTTP client.
 > - The Sinhala, Tamil, Arabic, Spanish and German texts (the chat notices and the page labels) were not reviewed by native speakers.
-> - The requests page was checked in one browser (Chrome) only. Retrying a failed job, following an issue link and playing a recording were not exercised in the browser.
+> - The requests page was checked in one browser (Chrome) only. Retrying a failed job, following an issue link and playing a recording were not exercised in the browser, nor were the developer's `quoted`, `agreed` and `merged` filters and the narrowed Reopen button.
 > - Pricing has routes but no screens in this release.
 
 ---
@@ -88,7 +88,10 @@ func main() {
 		Store:    store,
 		Support:  svc,
 		Tracker:  tracker,
-		Provider: ai.Default(), // the duplicate check; nil for none
+		// The duplicate check; nil for none. ai.Default() is the provider the
+		// chat uses (ai.Register, see the support chat docs); it is nil until
+		// one is registered, so register it before this line.
+		Provider: ai.Default(),
 		Ladder: func(ctx context.Context, t *support.Ticket) []requests.Stage {
 			return []requests.Stage{
 				{Name: "owner", TenantID: t.TenantID},
@@ -131,13 +134,21 @@ func main() {
 	})
 	log.Fatal(app.Run(":8080"))
 }
+
+// resellerOf stands for your own lookup of the tenant that resold this
+// tenant's account. When a tenant has no reseller, leave that stage out of
+// the ladder: a stage with an empty TenantID is one stage for every tenant.
+func resellerOf(tenantID string) string { return "reseller-of-" + tenantID }
 ```
+
+The chat's AI provider must already be registered (`ai.Register`, as in the [support chat docs](./support-chat.md)) before `requests.New` runs, or `ai.Default()` is nil and there is no duplicate check.
 
 What each call does:
 
 - `Attach` sets the chat's boundaries hook and listens for every recorded or refused intake. It runs inside a chat turn, so it only writes to the queue's store; it never calls the chat service and never calls GitHub.
 - `Run(ctx, every)` calls `Work` every `every` until `ctx` ends. **Your app must start it**, or nothing is ever sent: no notice, no issue, no duplicate check. `Work` also catches up with intakes the live listener missed (for example while the app was down), so a restart loses nothing.
-- `Sync(ctx)` reads the issues that could have changed without telling you and applies them. **Call it on a schedule** (every few minutes is plenty) as the fallback for missed webhooks. It looks only at items updated in the last 90 days.
+- `Sync(ctx)` reads the issues that could have changed without telling you and applies them. **Call it on a schedule** (every few minutes is plenty) as the fallback for missed webhooks. It reads items at the developer stage (`with_developer`, `accepted`, `quoted`, `agreed`) updated in the last **90 days**, and `done` or developer-`rejected` items updated in the last **7 days**. Each item it reads costs at least two GitHub API calls (the issue, then its comments, one call per 100), so a run costs at least twice the number of items in those windows; GitHub allows a token 5,000 calls an hour. A webhook syncs its issue whatever the window.
+- **Upgrading an app that already has intakes.** With no catch-up mark stored yet (the first start of the queue), `Work` starts from `Config.StartFrom`. Left zero, the first pass only records "now" as the starting point and queues nothing recorded before it, so months of old tickets do not all get a "received" notice, an issue and a duplicate check at once. To take in older intakes on purpose, set `StartFrom` to the time to start from before the first start; once a mark is stored, `StartFrom` is ignored. An intake already in the queue is skipped before its ticket is read.
 - Run `Migrate` on both stores at start-up. It is safe to run again, and **it must be run again when you upgrade**: the support tables gain columns (intake `reason`, `recording_id`), and the request tables are new.
 - `Mount` panics when `Options.Approver` is nil.
 
@@ -152,6 +163,7 @@ What each call does:
 | `Tracker` | The issue tracker. Nil: the developer decides on the requests page. |
 | `Pricing` | `{Enabled, Currency}`. Off by default; currency defaults to `USD`. |
 | `AcceptedLabel` | The tracker label that means "accepted". Default `accepted`. |
+| `StartFrom` | Where the first catch-up starts when no mark is stored yet. Zero: from the first start, nothing older (see above). |
 | `Now` | The clock. Default `time.Now`. |
 
 ---
@@ -166,7 +178,7 @@ The states are `pending`, `with_developer`, `accepted`, `quoted`, `agreed`, `don
 4. At each stage, an approver approves (the item moves to the next stage and the requester is told) or rejects with a reason (the item ends as `rejected` and the requester is told the reason).
 5. After the last stage the item is `with_developer`. With a tracker, an issue is created. The developer then decides (see below).
 
-Notices are posted into the requester's own ticket with `support.Service.PostNotice`, in the ticket's language (`en`, `si`, `ta`, `ar`, `es`, `de`; English is the fallback). They are posted once even when a job is retried.
+Notices are posted into the requester's own ticket with `support.Service.PostNotice`, from the worker, in the ticket's language (`en`, `si`, `ta`, `ar`, `es`, `de`; English is the fallback). They are posted once even when a job is retried.
 
 ### The ladder hook
 
@@ -199,7 +211,7 @@ An approver acts on an item when the item waits at a stage with the same `Stage`
 - An approver sees an item only when it waits at their stage, when their stage has decided on it, or (for a developer) when it has reached the developer. Anything else answers the same `404` as an unknown ID, so an ID cannot be probed.
 - An approver sees the full history of **their own level's** decisions. For other levels' steps the history shows only that a step happened (from, to, when), not who or why.
 - A requester's original words and recording are shown only to a stage that is on that requester's ladder. **The developer never sees original words or recordings**, only the English summary and details the AI wrote.
-- Only the developer sees the raw quote.
+- Only the developer sees the raw quote, the issue number and the issue link. `Queue.Open` and the lists (`Waiting`, `Decided`, `AwaitingPrice`) already return items cut this way, and the history cut as above; the routes show exactly what they return.
 - Once an item has a price (`quoted` or `agreed`), any approver on one of its requesters' ladders may open it, to see the price they are asked about. Opening is all that grants.
 
 ### Duplicates
@@ -229,7 +241,15 @@ The developer's buttons on the page (Accept, Done, Reopen, and Reject at the dev
 
 1. **A token** for an account that is itself an **owner, member or collaborator of the repository**. A fine-grained token needs *Issues: read and write* on that one repository. If the account is not an owner, member or collaborator, the queue will not recognise its own issues.
 2. **The label** `accepted` on the repository (or the name you set in `Config.AcceptedLabel`), so the developer can apply it to say "we will do this". With pricing on, the queue itself adds the label `agreed` to an issue whose price was agreed.
-3. **A webhook** on the repository: payload URL `https://your-app/requests/github/webhook`, content type `application/json`, a secret (the same as `Config.WebhookSecret`), and the events **Issues** and **Issue comments**. Calls are checked by their `X-Hub-Signature-256` signature; with an empty secret every call is refused. The webhook route answers `202` even when the sync it triggered fails, so GitHub never redelivers; your scheduled `Sync` catches up.
+3. **A webhook** on the repository: payload URL `https://your-app/requests/github/webhook`, content type `application/json`, a secret (the same as `Config.WebhookSecret`), and the events **Issues** and **Issue comments**. Calls are checked by their `X-Hub-Signature-256` signature; with an empty secret every call is refused. The webhook route answers `202` even when the sync it triggered fails, so GitHub never redelivers; your scheduled `Sync` catches up. It answers `401 bad_signature` for a call that is not signed with the secret and `413 body_too_large` above `Options.MaxWebhookBytes`.
+
+   **Exclude the webhook path from your CSRF middleware.** GitHub cannot send your CSRF token, so with `middleware.CSRF` on the router every call would be refused. Pass the path to its `except` list (an entry ending in `*` matches a prefix):
+
+   ```go
+   app.Use(middleware.CSRF("/requests/github/webhook")) // pkg/middleware
+   ```
+
+   The signature is what authenticates the webhook; the other routes keep their CSRF check.
 4. **`BaseURL`** (default `https://api.github.com`) must be `https`; plain `http` is accepted only for `localhost`.
 
 ```go
@@ -261,7 +281,7 @@ Sent to GitHub: the item's **summary** and **details** (written in English by th
 
 Text sent to GitHub is neutralised, because a requester's words must not steer your repository:
 
-- `@name`, `#12`, `GH-12`, `http://`, `https://` and `www.` are broken with an invisible character, so nobody is mentioned, no issue is linked, and links in issues are **not clickable**;
+- `@name`, `#12`, `GH-12`, `http://`, `https://`, `www.` and markdown links (`[text](/path)`) are broken with an invisible character, so nobody is mentioned, no issue is linked, and links in issues are **not clickable**;
 - HTML comments are removed, so a summary cannot forge the `<!-- golaravel-request:... -->` marker the queue uses to find its own issues.
 
 ---
@@ -283,9 +303,11 @@ When it is on, `/quote <amount>` on the issue (or `POST /items/{id}/quote`) star
 - No level may go **below the price from above**. A level may **pass** the price down (at that price or higher), **pay** it itself, or **decline**.
 - When a level passes, the next level down decides. When every level passed, the requester sees the final price in their chat and accepts or declines.
 - A requester who declines, or who sits below a level that declined, drops out and is told. The item becomes `agreed` when every remaining requester has a payer, and `rejected` when none remains.
-- When **every requester declines**, the item is rejected, the issue gets one comment and is closed, and **only a `/quote` with a different amount reopens pricing**.
+- When **every requester declines**, the item is rejected, the issue gets one comment and is closed. **A `/quote` with a different amount, `/quote free` or the accepted label** reopens it; the same amount again does not.
+- Accepting (the accepted label, `/quote free`, or `Accept` without a tracker) or reopening an item that has a price drops the price and the walk, and every requester, including one who had dropped out, is told.
 - **A new price is offered again to everyone**, including those who declined.
 - `/quote free` accepts at no charge. `agreed` adds the label `agreed` to the issue.
+- **Letting the requester answer.** The price reaches the requester as a chat notice, which carries no item ID. Each time a requester is offered a price, once per requester and walk, the queue publishes a `*requests.PriceOfferedEvent` (`Item`, `SourceID`, `TicketID`, `Amount` in minor units, `Currency`) after the commit. Keep it (for example against the ticket), show the offer in your own screen, and send the requester's answer to `POST {prefix}/mine/{Item.ID}/accept` or `/decline`, with `Options.User` returning the signed-in requester.
 - **Nothing is charged.** The queue records who agreed to pay; taking the money is yours.
 - **Pricing has routes but no screens in this release.** The requests page does not show prices or the price decisions; call the routes from your own screens.
 
@@ -298,22 +320,24 @@ When it is on, `/quote <amount>` on the issue (or `POST /items/{id}/quote`) star
 | Method and path | Who | What |
 |---|---|---|
 | `GET /page.js`, `GET /page.css` | public | The requests page's assets. |
-| `GET /items?view=waiting\|decided\|developer\|price&state=` | approver | Lists, 200 items at most. `developer` (and `state`) is for the developer; `price` needs pricing on. |
-| `GET /items/{id}` | approver who may open it | One item with its history and sources. |
+| `GET /items?view=waiting\|decided\|developer\|price&state=` | approver | `{"items":[...]}`, 200 items at most; each item has a `count` (requesters still in). `developer` (and `state`) is for the developer; `price` needs pricing on. |
+| `GET /items/{id}` | approver who may open it | `{"item","count","can_act","history","sources"}`: one item with its history and sources, cut for the viewer. |
 | `GET /items/{id}/sources/{sid}/recording` | approver whose stage may hear it | The recording's audio. |
 | `POST /items/{id}/approve` | stage approver | Approve at the item's stage. |
-| `POST /items/{id}/reject` | stage approver, or the developer | Body `{"reason"}`. |
+| `POST /items/{id}/reject` | stage approver, or the developer | Body `{"reason"}`. The developer's reject answers `409 tracker_decides` with a tracker. |
 | `POST /items/{id}/merge` | approver | Body `{"into"}`. |
 | `POST /items/{id}/accept`, `/done`, `/reopen` | the developer | `409 tracker_decides` with a tracker. |
 | `GET`, `PUT /boundaries` | the developer | Body `{"allowed":[],"refused":[],"notes":""}`. |
 | `GET /refusals` | the developer | The refusal log. |
 | `GET /outbox`, `POST /outbox/{id}/retry` | the developer | Jobs that failed too often and were parked. |
 | `POST /items/{id}/quote` | the developer | Pricing on. Body `{"amount"}` (minor units) or `{"free":true}`. `409 tracker_decides` with a tracker. |
-| `GET`, `POST /items/{id}/price` | a stage | Pricing on. Body `{"choice":"pass\|pay\|decline","amount"}`. |
+| `GET`, `POST /items/{id}/price` | a stage | Pricing on. `GET` answers `{"price","currency"}`, the price that reaches the stage in minor units. `POST` body `{"choice":"pass\|pay\|decline","amount"}`. |
 | `POST /mine/{id}/accept`, `/decline` | the requester | Pricing on and `Options.User` set. |
-| `POST /github/webhook` | nobody; the signature decides | Only when the tracker reads webhooks. |
+| `POST /github/webhook` | nobody; the signature decides | Only when the tracker reads webhooks. `202`; `401 bad_signature`; `413 body_too_large`. Exclude it from CSRF (above). |
 
-Errors: `401 unauthenticated`; `404 not_found` (one body for an unknown item and one you may not open); `409 conflict` (someone already decided) and `409 tracker_decides`; `413 body_too_large`; `422 invalid`, `invalid_move`, `below_floor`, `reason_required`, `invalid_body`, `invalid_view`, `invalid_state`; `429` rate limit; `500 server_error` (also an `ErrorEvent` with `Op` `"http"`; the error text is never sent).
+Items carry `issue_number` and `issue_url` for the developer only, and `quote` for the developer only (pricing on).
+
+Errors: `401 unauthenticated`, and `401 bad_signature` on the webhook; `404 not_found` (one body for an unknown item and one you may not open); `409 conflict` (someone already decided) and `409 tracker_decides`; `413 body_too_large`; `422 invalid`, `invalid_move`, `below_floor`, `reason_required`, `invalid_body`, `invalid_view`, `invalid_state`; `429` rate limit; `500 server_error` (also an `ErrorEvent` with `Op` `"http"`; the error text is never sent).
 
 Decisions are limited to 60 a minute per approver (`Options.DecisionsPerMinute`); the webhook body to 1 MiB (`Options.MaxWebhookBytes`); JSON bodies to 64 KiB. `Options.User` is optional and used only by the requester's pricing routes.
 
@@ -339,6 +363,7 @@ Listen with `q.OnEvent(fn)`. Listeners run after the transaction that caused the
 |---|---|
 | `*requests.ItemArrivedEvent` (`Item`, `Stage`) | An item first waits at a stage. |
 | `*requests.ItemChangedEvent` (`Item`, `From`, `To`) | An item changes state. |
+| `*requests.PriceOfferedEvent` (`Item`, `SourceID`, `TicketID`, `Amount`, `Currency`) | A requester is offered a price, once per requester and walk (see Pricing). |
 | `*requests.ErrorEvent` (`ItemID`, `Op`, `Err`) | An error the queue cannot return. `Op` is `ingest`, `job`, `tracker`, `provider`, `store` or `http`. |
 
 ```go
@@ -348,6 +373,8 @@ q.OnEvent(func(e any) {
 	}
 })
 ```
+
+To tell a requester something in their chat from your own code, never call `svc.PostNotice` from a **chat** event listener (`svc.OnEvent`) for the ticket that event is about. Chat events fire inside the turn, which holds the ticket's lock, and the lock is not re-entrant: `PostNotice` would wait for the turn, and the turn for it, forever. The queue itself only posts notices from its worker.
 
 ---
 

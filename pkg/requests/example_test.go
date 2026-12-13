@@ -69,7 +69,9 @@ func ExampleMount() {
 		Support: svc,
 		Tracker: tracker,
 		// The duplicate check. Leave Provider nil for none; set Budget to
-		// count its tokens (the chat's budget works).
+		// count its tokens (the chat's budget works). ai.Default() is the
+		// provider registered with ai.Register for the chat; it is nil until
+		// one is registered, so register it before this line.
 		Provider: ai.Default(),
 		// A feature climbs this ladder before it reaches the developer. A
 		// bug goes straight to the developer.
@@ -126,4 +128,7 @@ func ExampleMount() {
 	log.Fatal(app.Run(":8080"))
 }
 
+// resellerOf stands for your own lookup of the tenant that resold this
+// tenant's account. When a tenant has no reseller, leave that stage out of
+// the ladder: a stage with an empty TenantID is one stage for every tenant.
 func resellerOf(tenantID string) string { return "reseller-of-" + tenantID }

@@ -147,6 +147,11 @@ func (s *Service) SetBoundaries(fn func(ctx context.Context, t *Ticket) string) 
 // key makes the call idempotent: the message ID derives from the key, and a
 // message already stored with that ID is returned as is. The ticket's mode
 // and status do not change.
+//
+// Never call it from an OnEvent listener for the ticket the event is about:
+// chat events fire inside the turn, which holds the ticket's lock, and the
+// lock is not re-entrant, so the call would wait for the turn forever. The
+// request queue calls it from its worker.
 func (s *Service) PostNotice(ctx context.Context, ticketID, text, key string) (*SupportMessage, error) {
 	unlock := s.lockTicket(ticketID)
 	defer unlock()

@@ -318,6 +318,8 @@ An intake also carries:
 
 `svc.PostNotice(ctx, ticketID, text, key)` stores a system message on a ticket from outside a chat turn, for status updates (the request queue uses it to tell a user their request was approved). It waits for any turn running on the ticket, and does not change the ticket's mode or status. A non-empty `key` makes the call idempotent: the message ID derives from the key, and a message already stored with that ID is returned as it is. It returns `ErrTicketNotFound` for a ticket that does not exist.
 
+**Never call it from a chat event listener (`svc.OnEvent`) for the ticket the event is about.** Those events fire inside the turn, which holds the ticket's lock; the lock is not re-entrant, so `PostNotice` would wait for the turn and the turn would never end. Post from elsewhere, as the request queue does from its worker.
+
 ---
 
 ## Limits and defaults
