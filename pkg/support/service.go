@@ -90,7 +90,9 @@ func NewService(store Store, kb ...*KnowledgeBase) *Service {
 
 // SetSpeechProcessor overrides the speech transcription and translation processor.
 func (s *Service) SetSpeechProcessor(sp SpeechProcessor) {
+	s.mu.Lock()
 	s.speechProcessor = sp
+	s.mu.Unlock()
 }
 
 // SetEventDispatcher sets the callback to emit framework events or notifications.

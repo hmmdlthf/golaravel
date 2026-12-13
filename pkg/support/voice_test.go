@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/golaravel/golaravel/pkg/ai"
 	glhttp "github.com/golaravel/golaravel/pkg/http"
 	"github.com/golaravel/golaravel/pkg/storage"
 )
@@ -48,7 +49,7 @@ func TestVoice_DefaultProcessorNotConfigured(t *testing.T) {
 }
 
 func TestVoice_TranscriptGoesThroughTurn(t *testing.T) {
-	svc, store, fake, events := newTurnSvc(t,
+	svc, _, fake, events := newTurnSvc(t,
 		call("request_feature", map[string]any{"summary": "report", "details": "wants a report", "size": "small"}),
 		text("හරි"))
 	svc.SetSpeechProcessor(stubSpeech{text: sinhalaText, lang: "si"})
@@ -85,7 +86,6 @@ func TestVoice_TranscriptGoesThroughTurn(t *testing.T) {
 	if _, rec, audio, err := svc.OpenRecording(context.Background(), um.RecordingID); err != nil || string(audio) != "abc" || rec.ID != um.RecordingID {
 		t.Errorf("OpenRecording inline: %v %q", err, audio)
 	}
-	_ = store
 }
 
 func TestVoice_SendVoiceMessageDefaultsToSupportAndIgnoresBadLanguage(t *testing.T) {
@@ -103,6 +103,9 @@ func TestVoice_SendVoiceMessageDefaultsToSupportAndIgnoresBadLanguage(t *testing
 	tk := ticket(t, store, "V1")
 	if tk.Category != CategorySupport || tk.Language != "en" {
 		t.Errorf("category %q language %q", tk.Category, tk.Language)
+	}
+	if tk.Voice.Language != "en" {
+		t.Errorf("recording language = %q", tk.Voice.Language)
 	}
 }
 
@@ -249,5 +252,149 @@ func parseMultipart(t *testing.T, req *glhttp.Request) (fields, files map[string
 		} else {
 			fields[p.FormName()] = string(b)
 		}
+	}
+}
+
+func TestVoice_ExistingTicketResolvedReopens(t *testing.T) {
+	svc, store, _, _ := newTurnSvc(t, text("back again"))
+	ctx := context.Background()
+	old := &VoiceRecording{ID: "REC-old", Language: "ta", AudioData: []byte("old")}
+	tk := &Ticket{ID: "V1", UserKey: "u1", Category: CategoryBug, Mode: ModeLive, Status: StatusResolved, Language: "ta", Voice: old}
+	if err := store.CreateTicket(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
+	// An unsupported detected language and no hint leave the language alone.
+	svc.SetSpeechProcessor(stubSpeech{text: "hello", lang: "xx"})
+	req := voiceReq()
+	req.Language = ""
+	um, reply, err := svc.SendVoiceMessage(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ticket(t, store, "V1")
+	if got.Status != StatusOpen || got.Mode != ModeAI || got.ResolvedAt != nil {
+		t.Errorf("not reopened: status %q mode %q", got.Status, got.Mode)
+	}
+	if got.Language != "ta" || got.Category != CategoryBug {
+		t.Errorf("language %q category %q", got.Language, got.Category)
+	}
+	if got.Voice == nil || got.Voice.ID == "REC-old" || got.Voice.ID != um.RecordingID || string(got.Voice.AudioData) != "abc" || got.Voice.Language != "ta" {
+		t.Errorf("recording not replaced: %+v", got.Voice)
+	}
+	if reply == nil || reply.Content != "back again" {
+		t.Errorf("reply = %+v", reply)
+	}
+	if _, rec, _, err := svc.OpenRecording(ctx, um.RecordingID); err != nil || rec.ID != um.RecordingID {
+		t.Errorf("OpenRecording: %v", err)
+	}
+
+	// A detected supported language switches the ticket.
+	svc.SetSpeechProcessor(stubSpeech{text: "hola", lang: "es"})
+	svc.provider().(interface{ Push(*ai.Response) *ai.Fake }).Push(text("hola"))
+	if _, _, err := svc.SendVoiceMessage(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := ticket(t, store, "V1"); got.Language != "es" || got.Voice.Language != "es" {
+		t.Errorf("language %q recording %q", got.Language, got.Voice.Language)
+	}
+}
+
+func TestVoice_ExistingLiveTicket(t *testing.T) {
+	svc, store, fake, _ := newTurnSvc(t, text("never"))
+	ctx := context.Background()
+	svc.SetSpeechProcessor(stubSpeech{text: "hello", lang: "en"})
+	for _, tc := range []struct{ from, want string }{
+		{StatusEscalated, StatusEscalated},
+		{StatusPending, StatusOpen},
+	} {
+		id := "L-" + tc.from
+		if err := store.CreateTicket(ctx, &Ticket{ID: id, Mode: ModeLive, Status: tc.from, Language: "en"}); err != nil {
+			t.Fatal(err)
+		}
+		req := voiceReq()
+		req.TicketID = id
+		um, reply, err := svc.SendVoiceMessage(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reply != nil {
+			t.Errorf("%s: live ticket got a reply %+v", tc.from, reply)
+		}
+		got := ticket(t, store, id)
+		if got.Status != tc.want || got.Mode != ModeLive {
+			t.Errorf("%s: status %q mode %q, want %q live", tc.from, got.Status, got.Mode, tc.want)
+		}
+		if got.Voice == nil || got.Voice.ID != um.RecordingID || len(got.Messages) != 1 {
+			t.Errorf("%s: voice %+v messages %d", tc.from, got.Voice, len(got.Messages))
+		}
+	}
+	if len(fake.Requests()) != 0 {
+		t.Error("provider was called for a live ticket")
+	}
+}
+
+// failingStore fails the writes a test asks it to.
+type failingStore struct {
+	*MemorySupportStore
+	failCreate, failRecording bool
+}
+
+func (f *failingStore) CreateTicket(ctx context.Context, t *Ticket) error {
+	if f.failCreate {
+		return errors.New("create failed")
+	}
+	return f.MemorySupportStore.CreateTicket(ctx, t)
+}
+
+func (f *failingStore) AddRecording(ctx context.Context, id string, r *VoiceRecording) error {
+	if f.failRecording {
+		return errors.New("recording failed")
+	}
+	return f.MemorySupportStore.AddRecording(ctx, id, r)
+}
+
+func TestVoice_FailureRemovesAudioFromDisk(t *testing.T) {
+	for name, fs := range map[string]*failingStore{
+		"create ticket": {MemorySupportStore: NewMemorySupportStore(), failCreate: true},
+		"add recording": {MemorySupportStore: NewMemorySupportStore(), failRecording: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := NewService(fs, NewKnowledgeBase())
+			disk := storage.NewMemoryDriver()
+			svc.SetDisk(disk)
+			svc.SetSpeechProcessor(stubSpeech{text: "hi", lang: "en"})
+			if _, _, err := svc.SendVoiceMessage(context.Background(), voiceReq()); err == nil {
+				t.Fatal("expected an error")
+			}
+			if files, _ := disk.List(""); len(files) != 0 {
+				t.Errorf("disk still holds %d file(s): %v", len(files), files)
+			}
+		})
+	}
+}
+
+func TestVoice_UnsafeTicketIDStaysOutOfPath(t *testing.T) {
+	for _, id := range []string{"../../etc", "a/b", "a b", "tick\u00e9"} {
+		svc, store, _, _ := newTurnSvc(t, text("ok"))
+		disk := storage.NewMemoryDriver()
+		svc.SetDisk(disk)
+		svc.SetSpeechProcessor(stubSpeech{text: "hi", lang: "en"})
+		req := voiceReq()
+		req.TicketID = id
+		if _, _, err := svc.SendVoiceMessage(context.Background(), req); err != nil {
+			t.Fatalf("%q: %v", id, err)
+		}
+		p := ticket(t, store, id).Voice.Path
+		parts := strings.Split(p, "/")
+		if len(parts) != 4 || parts[0] != "support" || parts[1] != "recordings" || parts[2] != "_" ||
+			!strings.HasPrefix(parts[3], "REC-") || strings.Contains(p, "..") {
+			t.Errorf("%q: path = %q", id, p)
+		}
+		if b, err := disk.Get(p); err != nil || string(b) != "abc" {
+			t.Errorf("%q: disk.Get = %q, %v", id, b, err)
+		}
+	}
+	if got := recordingPath("V-1_x", "REC-1", ".webm"); got != "support/recordings/V-1_x/REC-1.webm" {
+		t.Errorf("safe id path = %q", got)
 	}
 }

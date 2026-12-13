@@ -129,14 +129,17 @@ func (s *Service) SubmitVoiceFeatureRequest(ctx context.Context, req VoiceFeatur
 }
 
 func (s *Service) sendVoice(ctx context.Context, req VoiceFeatureRequest, category string) (*Ticket, *SupportMessage, *SupportMessage, error) {
-	if s.speechProcessor == nil {
+	s.mu.RLock()
+	sp := s.speechProcessor
+	s.mu.RUnlock()
+	if sp == nil {
 		return nil, nil, nil, ErrVoiceNotConfigured
 	}
 	hint := ""
 	if isValidLanguage(req.Language) {
 		hint = normalizeLanguage(req.Language)
 	}
-	transcript, english, detected, err := s.speechProcessor.ProcessVoice(ctx, req.AudioBytes, req.MimeType, hint)
+	transcript, english, detected, err := sp.ProcessVoice(ctx, req.AudioBytes, req.MimeType, hint)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("speech processing failed: %w", err)
 	}
@@ -157,13 +160,30 @@ func (s *Service) sendVoice(ctx context.Context, req VoiceFeatureRequest, catego
 	unlock := s.lockTicket(ticketID)
 	defer unlock()
 
-	rec, err := s.saveRecording(ticketID, req, lang, transcript, english)
+	ticket, err := s.store.GetTicket(ctx, ticketID)
+	isNew := err != nil
+	// The recording carries the language the ticket will have.
+	recLang := lang
+	switch {
+	case recLang != "":
+	case isNew:
+		recLang = "en"
+	default:
+		recLang = ticketLang(ticket)
+	}
+	rec, err := s.saveRecording(ticketID, req, recLang, transcript, english)
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// Until the recording is stored, a failure must not leave its audio behind.
+	stored := false
+	defer func() {
+		if !stored {
+			s.removeAudio(rec)
+		}
+	}()
 
-	ticket, err := s.store.GetTicket(ctx, ticketID)
-	if err != nil {
+	if isNew {
 		ticket = &Ticket{
 			ID:         ticketID,
 			TenantID:   req.TenantID,
@@ -206,6 +226,8 @@ func (s *Service) sendVoice(ctx context.Context, req VoiceFeatureRequest, catego
 		}
 	}
 
+	stored = true
+
 	userMsg := &SupportMessage{
 		TicketID:          ticket.ID,
 		SenderType:        "user",
@@ -243,7 +265,7 @@ func (s *Service) saveRecording(ticketID string, req VoiceFeatureRequest, lang, 
 		rec.AudioBase64 = base64.StdEncoding.EncodeToString(req.AudioBytes)
 		return rec, nil
 	}
-	path := "support/recordings/" + ticketID + "/" + rec.ID + audioExt(req.MimeType)
+	path := recordingPath(ticketID, rec.ID, audioExt(req.MimeType))
 	if err := disk.Put(path, req.AudioBytes); err != nil {
 		return nil, fmt.Errorf("failed saving recording: %w", err)
 	}
@@ -285,4 +307,34 @@ func (s *Service) OpenRecording(ctx context.Context, id string) (string, *VoiceR
 		return ticketID, rec, audio, nil
 	}
 	return "", nil, nil, errors.New("support: recording has no audio")
+}
+
+// recordingPath returns the disk path of a recording. A ticket ID that holds
+// anything but letters, digits, "-" and "_" is not used in the path.
+func recordingPath(ticketID, recID, ext string) string {
+	dir := ticketID
+	ok := dir != ""
+	for _, r := range dir {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			ok = false
+			break
+		}
+	}
+	if !ok {
+		dir = "_"
+	}
+	return "support/recordings/" + dir + "/" + recID + ext
+}
+
+// removeAudio deletes a recording's file from the disk, if it has one.
+func (s *Service) removeAudio(rec *VoiceRecording) {
+	if rec.Path == "" {
+		return
+	}
+	s.mu.RLock()
+	disk := s.disk
+	s.mu.RUnlock()
+	if disk != nil {
+		_ = disk.Delete(rec.Path)
+	}
 }
