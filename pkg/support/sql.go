@@ -18,6 +18,9 @@ import (
 // support_recordings and support_intakes. Create them with Migrate, or with
 // the app's own migration of the same shape.
 //
+// With several connections to SQLite, set a busy timeout (for example
+// "?_busy_timeout=5000"); every write transaction here begins with a write.
+//
 // Times are Unix seconds (0 = none), except message and intake creation
 // times, which are Unix nanoseconds so their order within a second holds.
 type SQLStore struct {
@@ -223,6 +226,8 @@ func (s *SQLStore) ticketExists(ctx context.Context, x execer, id string) (bool,
 	return err == nil, err
 }
 
+var errRecordingNotFound = errors.New("support: recording not found")
+
 func notFound(id string) error { return fmt.Errorf("%w: %s", ErrTicketNotFound, id) }
 
 // inTx runs fn in a transaction, committing when it returns nil.
@@ -296,8 +301,12 @@ func (s *SQLStore) GetTicket(ctx context.Context, id string) (*Ticket, error) {
 	}
 	rows.Close()
 	if voiceID != "" {
-		if _, rec, err := s.GetRecording(ctx, voiceID); err == nil {
+		_, rec, err := s.GetRecording(ctx, voiceID)
+		switch {
+		case err == nil:
 			t.Voice = rec
+		case !errors.Is(err, errRecordingNotFound):
+			return nil, err
 		}
 	}
 	return t, nil
@@ -371,22 +380,26 @@ func (s *SQLStore) AddMessage(ctx context.Context, ticketID string, msg *Support
 		msg.CreatedAt = time.Unix(0, s.nano())
 	}
 	msg.TicketID = ticketID
+	// The transaction starts with a write, so SQLite takes its write lock at
+	// once instead of upgrading a read snapshot that another writer can stale.
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		ok, err := s.ticketExists(ctx, tx, ticketID)
+		res, err := tx.ExecContext(ctx, s.q("UPDATE "+s.tickets+" SET updated_at = ? WHERE id = ?"), time.Now().Unix(), ticketID)
 		if err != nil {
 			return err
 		}
-		if !ok {
-			return notFound(ticketID)
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			// Some engines count only changed rows, so check by ID.
+			if ok, err := s.ticketExists(ctx, tx, ticketID); err != nil {
+				return err
+			} else if !ok {
+				return notFound(ticketID)
+			}
 		}
-		if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO `+s.messages+` (id, ticket_id, sender_type, sender_name,
+		_, err = tx.ExecContext(ctx, s.q(`INSERT INTO `+s.messages+` (id, ticket_id, sender_type, sender_name,
 			sender_role, content, original_language, translated_english, audio_url, recording_id, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 			msg.ID, ticketID, msg.SenderType, msg.SenderName, msg.SenderRole, msg.Content, msg.OriginalLanguage,
-			msg.TranslatedEnglish, msg.AudioURL, msg.RecordingID, msg.CreatedAt.UnixNano()); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, s.q("UPDATE "+s.tickets+" SET updated_at = ? WHERE id = ?"), time.Now().Unix(), ticketID)
+			msg.TranslatedEnglish, msg.AudioURL, msg.RecordingID, msg.CreatedAt.UnixNano())
 		return err
 	})
 }
@@ -396,30 +409,33 @@ func (s *SQLStore) AddMessage(ctx context.Context, ticketID string, msg *Support
 func (s *SQLStore) UpdateTicket(ctx context.Context, t *Ticket) error {
 	t.UpdatedAt = time.Now()
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		ok, err := s.ticketExists(ctx, tx, t.ID)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return notFound(t.ID)
-		}
 		cols := make([]string, 0, len(ticketCols))
 		args := make([]any, 0, len(ticketCols)+1)
+		all := ticketArgs(t)
 		for i, c := range ticketCols {
 			// created_at never changes; voice_id changes only with a Voice.
 			if c == "created_at" || c == "voice_id" && t.Voice == nil {
 				continue
 			}
 			cols = append(cols, c+" = ?")
-			args = append(args, ticketArgs(t)[i])
+			args = append(args, all[i])
 		}
-		if t.Voice != nil {
-			if err := s.putRecording(ctx, tx, t.ID, t.Voice); err != nil {
+		// Write first (see AddMessage); the recording follows in the same transaction.
+		res, err := tx.ExecContext(ctx, s.q("UPDATE "+s.tickets+" SET "+strings.Join(cols, ", ")+" WHERE id = ?"), append(args, t.ID)...)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			if ok, err := s.ticketExists(ctx, tx, t.ID); err != nil {
 				return err
+			} else if !ok {
+				return notFound(t.ID)
 			}
 		}
-		_, err = tx.ExecContext(ctx, s.q("UPDATE "+s.tickets+" SET "+strings.Join(cols, ", ")+" WHERE id = ?"), append(args, t.ID)...)
-		return err
+		if t.Voice != nil {
+			return s.putRecording(ctx, tx, t.ID, t.Voice)
+		}
+		return nil
 	})
 }
 
@@ -506,7 +522,7 @@ func (s *SQLStore) GetRecording(ctx context.Context, id string) (string, *VoiceR
 		Scan(&ticketID, &rec.MimeType, &rec.DurationSeconds, &rec.Language, &rec.Path, &rec.URL,
 			&rec.OriginalText, &rec.TranslatedEnglish, &rec.AudioData, &created)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil, fmt.Errorf("recording %s not found", id)
+		return "", nil, fmt.Errorf("%w: %s", errRecordingNotFound, id)
 	}
 	if err != nil {
 		return "", nil, err

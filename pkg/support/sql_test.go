@@ -110,8 +110,8 @@ func storeContract(t *testing.T, s fullStore) {
 	if _, err := s.GetTicket(ctx, "nope"); !errors.Is(err, ErrTicketNotFound) {
 		t.Fatalf("GetTicket(nope) = %v", err)
 	}
-	if err := s.AddMessage(ctx, "nope", &SupportMessage{Content: "x"}); err == nil {
-		t.Fatal("AddMessage on a missing ticket succeeded")
+	if err := s.AddMessage(ctx, "nope", &SupportMessage{Content: "x"}); !errors.Is(err, ErrTicketNotFound) {
+		t.Fatalf("AddMessage on a missing ticket = %v", err)
 	}
 
 	// Messages keep insertion order, even within one second, and keep their fields.
@@ -198,11 +198,15 @@ func storeContract(t *testing.T, s fullStore) {
 	want("by panel", list(TicketFilter{PanelID: "client"}), "T1")
 	want("by panel, other", list(TicketFilter{PanelID: "admin"}))
 	want("search 50%", list(TicketFilter{Search: "50%"}), "T2")
-	want("search _", list(TicketFilter{Search: "5_ off"}))
+	must(s.CreateTicket(ctx, &Ticket{ID: "T6", Subject: "5x off", Mode: ModeAI, Status: StatusOpen}))
+	must(s.CreateTicket(ctx, &Ticket{ID: "T7", Subject: "5_ off!", Mode: ModeAI, Status: StatusOpen}))
+	want("search _ is literal", list(TicketFilter{Search: "5_ off"}), "T7")
+	want("search ! is literal", list(TicketFilter{Search: "off!"}), "T7")
+	want("search !_ ", list(TicketFilter{Search: "_ off!"}), "T7")
 	want("search subject", list(TicketFilter{Search: "500 OFF"}), "T3")
 	want("search user name", list(TicketFilter{Search: "ann"}), "T1")
-	want("all", list(TicketFilter{}), "T1", "T2", "T3", "T4")
-	if all, _ := s.ListTickets(ctx, TicketFilter{}); len(all) == 4 {
+	want("all", list(TicketFilter{}), "T1", "T2", "T3", "T4", "T6", "T7")
+	if all, _ := s.ListTickets(ctx, TicketFilter{}); len(all) > 1 {
 		for i := 1; i < len(all); i++ {
 			if all[i].UpdatedAt.After(all[i-1].UpdatedAt) {
 				t.Fatalf("ListTickets not newest first: %v then %v", all[i-1].UpdatedAt, all[i].UpdatedAt)
@@ -388,6 +392,40 @@ func TestSQLStore_ConcurrentMessages(t *testing.T) {
 		if got.Messages[i].CreatedAt.Before(got.Messages[i-1].CreatedAt) {
 			t.Fatal("messages out of order")
 		}
+	}
+}
+
+// With several connections, concurrent writers on one ticket lose nothing.
+func TestSQLStore_ConcurrentMessagesManyConnections(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "many.db")+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	st, err := NewSQLStore(db, database.SQLite, "x_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateTicket(ctx, &Ticket{ID: "T1", Mode: ModeAI, Status: StatusOpen}); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := st.AddMessage(ctx, "T1", &SupportMessage{SenderType: "user", Content: "m"}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got, err := st.GetTicket(ctx, "T1"); err != nil || len(got.Messages) != 20 {
+		t.Fatalf("messages: %v %v", err, got)
 	}
 }
 
