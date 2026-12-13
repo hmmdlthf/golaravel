@@ -282,7 +282,6 @@ Listen with `svc.OnEvent(fn)` (any number of listeners) or `svc.SetEventDispatch
 | `*support.IntakeRecordedEvent` | The AI recorded a bug or feature request (`Intake` has the details). |
 | `*support.FeatureRequestLoggedEvent` | The AI logged a feature request: original text, English summary, feasibility. |
 | `*support.TicketEscalatedEvent` | A ticket was handed to staff (`Reason`, `TargetPanel`). |
-
 | `*support.ErrorEvent` | Something failed that the user only sees as a notice or a `server_error`. See below. |
 
 Use them to notify your team by mail, Slack or a push notification.
