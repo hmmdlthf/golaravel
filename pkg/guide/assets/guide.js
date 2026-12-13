@@ -533,17 +533,11 @@
     if (o.after) b.appendChild(el("p", "gl-guide-text", o.after));
     var actions = el("div", "gl-guide-actions");
     (o.buttons || []).forEach(function (btn) {
-      var n = el("button", "gl-guide-btn gl-guide-btn-main " + btn.cls, btn.text);
-      n.type = "button";
-      n.addEventListener("click", guard(btn.run));
-      actions.appendChild(n);
+      actions.appendChild(button("gl-guide-btn gl-guide-btn-main " + btn.cls, btn.text, btn.run));
     });
-    var stop = el("button", "gl-guide-btn gl-guide-stop", text("stop"));
-    stop.type = "button";
-    stop.addEventListener("click", guard(function () {
+    actions.appendChild(button("gl-guide-btn gl-guide-stop", text("stop"), function () {
       end("stopped");
     }));
-    actions.appendChild(stop);
     b.appendChild(actions);
     if (u.target) u.target.scrollIntoView({ block: "center", inline: "nearest" });
     place();
@@ -554,6 +548,19 @@
       var a = document.activeElement;
       if (!(ui.target && a && ui.target.contains(a))) b.focus();
     }, 0);
+  }
+
+  // button is the one place a bubble button is made. It acts only on a
+  // trusted click (a person's mouse or keyboard), never on a page script's
+  // el.click() or dispatched event.
+  function button(cls, label, run) {
+    var n = el("button", cls, label);
+    n.type = "button";
+    n.addEventListener("click", guard(function (e) {
+      if (!e.isTrusted) return;
+      run(e);
+    }));
+    return n;
   }
 
   function box(n, top, left, width, height) {
@@ -653,11 +660,15 @@
   // page's own script cancels the submit.
   function onSubmit(e) {
     if (!state || state.there || !e.target || chat.contains(e.target)) return;
+    // Only an expectation set here is taken back when the page's script
+    // cancels the submit: one a press set stays until afterPress decides
+    // (the script may still load the next page itself).
+    var ownExpectation = !state.expecting;
     state.expecting = true;
     save();
     flush();
     later(function () {
-      if (state && e.defaultPrevented && !leaving) {
+      if (ownExpectation && state && e.defaultPrevented && !leaving) {
         state.expecting = false;
         save();
       }
@@ -666,11 +677,14 @@
 
   // A page load starts: nothing new may start on this page. If the page is
   // still here much later, the load was cancelled (a download, a 204).
+  var leaveTimer = null;
   function onLeave() {
     leaving = true;
-    setTimeout(function () {
+    clearTimeout(leaveTimer); // one give-up timer, counted from the latest load
+    leaveTimer = setTimeout(function () {
       leaving = false;
     }, LEAVE_GIVE_UP);
+    timers.push(leaveTimer); // ending the walk clears it
   }
 
   // A page restored from the back/forward cache still holds the overlay
@@ -828,6 +842,7 @@
 
   function begin(w) {
     reset();
+    leaving = false; // a walk starts on a live page; reset cleared any give-up timer
     state = {
       id: w.id, rev: w.rev, title: w.title || "", path: w.path || "", mode: w.mode || "guide",
       steps: [], kinds: {}, index: 0, done: [], page: location.pathname, expecting: false, there: false, mismatch: ""

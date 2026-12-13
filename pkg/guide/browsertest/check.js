@@ -527,6 +527,38 @@ const checks = {
     await highlighted(page, "category");
   },
 
+  "untrusted-click-ignored": async (page) => {
+    await open(page, "untrusted", "/products/new");
+    await startWalk(page);
+    await highlighted(page, "name");
+    const mark = page.requests.length;
+    await evaluate(page, `document.querySelector(".gl-guide-next").click(); document.querySelector(".gl-guide-stop").click(); true`);
+    await sleep(300);
+    const sent = page.requests.slice(mark).filter((r) => /\/(actions|end)$/.test(new URL(r.url).pathname));
+    expect(!sent.length, "a script's click sent " + sent.map((r) => r.url).join(", "));
+    expect(await evaluate(page, `!!document.querySelector(".gl-guide-bubble")`), "a script's click ended the walk");
+    expect(await evaluate(page, HIGHLIGHTED) === "name", "a script's click moved the walk on");
+    await click(page, ".gl-guide-next");
+    await highlighted(page, "price");
+  },
+
+  "script-save-continues": async (page) => {
+    await open(page, "ajax", "/products/new?ajax=1");
+    await startWalk(page);
+    for (const k of ["name", "price", "category", "active", "notes"]) {
+      await highlighted(page, k);
+      await click(page, ".gl-guide-next");
+    }
+    await highlighted(page, "add-row");
+    await click(page, '[data-guide="add-row"]');
+    await highlighted(page, "save");
+    await click(page, '[data-guide="save"]');
+    await waitFor(page, `location.pathname === "/products/1" && document.readyState === "complete"`, "the saved page");
+    await waitFor(page, OVERLAY_GONE, "the overlay to go");
+    await waitFor(page, `document.querySelector(".gl-support-messages").textContent.includes("Finished: Add a product")`, "the finished notice");
+    expect(!posts(page, "/end").some((b) => b.state === "left"), "the walk ended as left");
+  },
+
   "bfcache-back": async (page) => {
     await open(page, "bfcache", "/");
     await evaluate(page, `window.glCheckMark = 1`);

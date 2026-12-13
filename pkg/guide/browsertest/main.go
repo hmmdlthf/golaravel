@@ -123,11 +123,12 @@ func login(c *gcontext.Context) error {
 
 // productForm is the walk's screen. ?ticked=1 ticks Active, ?slow=1 makes
 // the save slow, ?odd=1 adds a select with 60 options and a submit button
-// whose kind is overridden as a link.
+// whose kind is overridden as a link, ?ajax=1 makes the page's own script
+// cancel the submit, save with fetch and then load the result page.
 func productForm(c *gcontext.Context) error {
 	token, _ := c.Get(middleware.CSRFContextKey)
 	tok, _ := token.(string)
-	action, ticked, odd := "/products/new", "", ""
+	action, ticked, odd, script := "/products/new", "", "", ""
 	if c.Query("slow") == "1" {
 		action += "?slow=1"
 	}
@@ -141,6 +142,16 @@ func productForm(c *gcontext.Context) error {
 		}
 		odd = `<p><label for="big">Size</label> <select id="big" data-guide="big">` + opts.String() + `</select>
 <button type="submit" form="none" data-guide="odd-submit" data-guide-kind="link">Odd</button></p>`
+	}
+	if c.Query("ajax") == "1" { // test code for this demo only
+		script = `<script>
+document.querySelector("form").addEventListener("submit", function (e) {
+  e.preventDefault();
+  fetch(e.target.action, { method: "POST", body: new FormData(e.target), credentials: "same-origin" }).then(function () {
+    setTimeout(function () { location.href = "/products/1"; }, 300);
+  });
+});
+</script>`
 	}
 	return page(c, "New product", `<h1>New product</h1>`+odd+`
 <form method="post" action="`+action+`">
@@ -159,7 +170,7 @@ func productForm(c *gcontext.Context) error {
 <input data-guide="bad key!" aria-label="Bad key"></p>
 <p><button type="button" data-guide="add-row" data-guide-safe>Add row</button>
 <button type="submit" data-guide="save">Save</button></p>
-</form>`)
+</form>`+script)
 }
 
 // page renders body inside the layout: a nav with one marked link to the
