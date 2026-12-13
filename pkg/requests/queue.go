@@ -40,6 +40,13 @@ type Queue struct {
 	cfg       Config
 	mu        sync.Mutex
 	listeners []func(event any)
+
+	// Worker settings; see worker.go. Tests shorten the delays.
+	holder      string
+	lease       time.Duration
+	retryDelays []time.Duration // wait after the 1st, 2nd, ... failed try; the last repeats
+	maxTries    int             // a job is parked after this many failed tries
+	handlers    map[string]func(ctx context.Context, j *Job) error
 }
 
 // New returns a Queue. Store and Support are required.
@@ -59,7 +66,15 @@ func New(cfg Config) (*Queue, error) {
 	if cfg.Pricing.Currency == "" {
 		cfg.Pricing.Currency = "USD"
 	}
-	return &Queue{cfg: cfg}, nil
+	q := &Queue{
+		cfg:         cfg,
+		holder:      newID("WRK-"),
+		lease:       jobLease,
+		retryDelays: append([]time.Duration{}, defaultRetryDelays...),
+		maxTries:    len(defaultRetryDelays) + 1,
+	}
+	q.handlers = map[string]func(context.Context, *Job) error{JobNotify: q.handleNotify}
+	return q, nil
 }
 
 // OnEvent adds a listener for the queue's events. Listeners run after the
