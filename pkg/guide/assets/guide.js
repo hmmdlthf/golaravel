@@ -9,12 +9,19 @@
                         plan, runNext, afterPress, checkControl, mismatch,
                         stepDone, end; onLeave/onShow (page loads, bfcache)
    - performing a step: perform (the one place a step is carried out; it
-                        picks a performer by mode: guideStep for "guide")
+                        picks a performer by mode: guideStep for "guide",
+                        doStep for "do")
+   - do-it mode:        doStep, act, write, confirmPress, filledPairs,
+                        handOver, takeOver/onTouch, doItForMe, postMode
    - the overlay:       show, place, hide
    - the server:        call, send, report, flush
 
-   Safety: a control's value is never read or sent; labels and say lines
-   are inserted with textContent only; no eval, no inline handlers. */
+   Safety: a control's value is never sent or stored; the one place a value
+   is read is filledPairs, for the "Press it" bubble only. Labels and say
+   lines are inserted with textContent only; no eval, no inline handlers.
+   In do mode the overlay decides from the element, at the moment it acts,
+   whether a control is a commit, private or custom; never from the plan.
+   Only a trusted click on "Press it" lets it press a commit. */
 (function () {
   "use strict";
 
@@ -39,6 +46,7 @@
   var PRESS_SETTLE = 1500; // ms a press may take to start a page load
   var STEP_SETTLE = 300; // ms after a press before the next step shows
   var LEAVE_GIVE_UP = 10000; // ms after beforeunload when a page load is taken as cancelled
+  var DO_BEAT = 350; // ms the overlay shows a do-it step before it acts
   var KEY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
   var KIND_OVERRIDES = ["radio", "custom"]; // the only data-guide-kind values (spec section 2)
   var PRIVATE_AUTOCOMPLETE = ["current-password", "new-password", "one-time-code"];
@@ -47,12 +55,15 @@
   var labels = {
     step: "Step {n} of {m}", stop: "Stop", take_me: "Take me there", need: "I need a little more from you.",
     tell_me: "Tell me in the chat, then I will go on.", your_turn: "Your turn", next: "Next",
-    planning: "Working out the next steps...", ended: "The walk has ended."
+    planning: "Working out the next steps...", ended: "The walk has ended.", do_it: "Do it for me",
+    press_it: "Press it", myself: "I will do it myself", about_to_press: "About to press: {label}"
   };
 
   // state is the running walk, kept in sessionStorage so it survives page
-  // loads in this tab: {id, rev, title, path, mode, steps, kinds, index,
-  // done, page, expecting, there, mismatch}. See save().
+  // loads in this tab: {id, rev, title, path, mode, steps, kinds, userOnly,
+  // index, done, page, expecting, there, mismatch}. See save(). In do mode
+  // the steps hold the values the user gave in the chat (the plan's step
+  // values); nothing read from the page is ever stored.
   var state = null;
   var ready = false; // GET /walk answered
   var off = false; // the guide is switched off for this user
@@ -66,6 +77,13 @@
   var leaving = false; // the page is unloading: no step or plan may start
   var warned = {};
   var uid = Math.random().toString(36).slice(2, 10); // for element ids
+  var sw = "guide"; // the switch GET /walk gave: "all" offers "Do it for me"
+  var doing = null; // the do-it step the overlay is about to act on: {step, target, finish}
+  var userTurn = false; // a do-it step was handed to the user
+  var switching = false; // a "Do it for me" request is on its way
+  var planEls = {}; // key -> the element reported in the request of the current plan
+  var filled = []; // keys the overlay filled on this page, for the "Press it" list
+  var showSeq = 0;
 
   // ---- small helpers ----
 
@@ -119,6 +137,7 @@
       fn();
     }), ms);
     timers.push(t);
+    return t;
   }
 
   function fail() {
@@ -347,8 +366,10 @@
     return out.length > MAX_CHOICES ? [] : out;
   }
 
+  // isPrivate: the control, a wrapper around it or a field inside it says
+  // so (spec section 2).
   function isPrivate(el) {
-    if (el.hasAttribute("data-guide-private")) return true;
+    if (el.closest("[data-guide-private]")) return true;
     var fields = [el].concat(Array.prototype.slice.call(el.querySelectorAll("input, select, textarea")));
     for (var i = 0; i < fields.length; i++) {
       var f = fields[i];
@@ -422,8 +443,8 @@
     return cut(textOf(el), MAX_STATUS);
   }
 
-  function readPage() {
-    var controls = marked().map(function (m) {
+  function readPage(list) {
+    var controls = (list || marked()).map(function (m) {
       return describe(m.el, m.key);
     });
     return { path: location.pathname, controls: controls, status: statusText() };
@@ -510,9 +531,11 @@
   // show puts the bubble up: o.target is highlighted (the rest dimmed);
   // o.dimAll dims the whole page; o.free leaves the page's fields usable;
   // o.count, o.text, o.list and o.buttons ({text, cls, run}) fill the
-  // bubble. Stop is always there.
+  // bubble. Stop is always there. o.noFocus leaves focus off the bubble
+  // (a do-it step: a key the user presses then lands on the page).
   function show(o) {
     var u = build();
+    var seq = ++showSeq;
     u.target = o.target || null;
     u.dimAll = !!o.dimAll;
     u.free = !!o.free;
@@ -541,10 +564,14 @@
     b.appendChild(actions);
     if (u.target) u.target.scrollIntoView({ block: "center", inline: "nearest" });
     place();
+    if (o.noFocus) {
+      if (b.contains(document.activeElement)) document.activeElement.blur();
+      return;
+    }
     // After the event that started this step has settled: the bubble takes
     // focus unless the user is already in the highlighted control.
     later(function () {
-      if (!ui || ui.bubble !== b) return;
+      if (!ui || ui.bubble !== b || seq !== showSeq) return;
       var a = document.activeElement;
       if (!(ui.target && a && ui.target.contains(a))) b.focus();
     }, 0);
@@ -605,6 +632,12 @@
       if (y + bh > vh - margin) y = r.top - gap - bh;
       if (y < margin) y = vh - bh - margin;
       x = dir === "rtl" ? r.right - bw : r.left;
+    } else if (ui.free) {
+      // The walk waits on the chat: the bubble goes to the top, away from
+      // the chat's side, so it never covers the chat's input.
+      var c = chat.getBoundingClientRect();
+      x = c.width && c.left + c.width / 2 > vw / 2 ? margin : vw - bw - margin;
+      y = margin;
     } else {
       x = (vw - bw) / 2;
       y = vh - bh - 3 * margin;
@@ -707,6 +740,8 @@
       fn();
     });
     stepOff = [];
+    doing = null; // a do-it beat still pending finds itself cancelled
+    userTurn = false;
   }
 
   // reset removes the overlay and forgets the walk, without telling the
@@ -766,6 +801,7 @@
           off = true;
           return;
         }
+        if (data && (data["switch"] === "all" || data["switch"] === "guide")) sw = data["switch"];
         if (data && data.labels) {
           for (var k in data.labels) labels[k] = data.labels[k];
         }
@@ -800,9 +836,10 @@
     if (state && state.id === w.id) {
       if (state.rev === w.rev) return;
       state.rev = w.rev;
-      state.mode = w.mode || state.mode;
+      state.mode = modeOf(w.mode || state.mode);
       save();
       if (w.state === "paused") return showNeed(w.need);
+      minimize(); // the chat had the walk's need; the page has it again
       return replan();
     }
     begin(w);
@@ -815,7 +852,7 @@
     state = s;
     state.title = w.title || state.title;
     state.path = w.path || state.path;
-    state.mode = w.mode || state.mode;
+    state.mode = modeOf(w.mode || state.mode);
     minimize();
     if (w.state === "paused") {
       state.rev = w.rev;
@@ -844,14 +881,20 @@
     reset();
     leaving = false; // a walk starts on a live page; reset cleared any give-up timer
     state = {
-      id: w.id, rev: w.rev, title: w.title || "", path: w.path || "", mode: w.mode || "guide",
-      steps: [], kinds: {}, index: 0, done: [], page: location.pathname, expecting: false, there: false, mismatch: ""
+      id: w.id, rev: w.rev, title: w.title || "", path: w.path || "", mode: modeOf(w.mode),
+      steps: [], kinds: {}, userOnly: [], index: 0, done: [], page: location.pathname, expecting: false, there: false, mismatch: ""
     };
     save();
     minimize();
     if (w.state === "paused") return showNeed(w.need);
     if (samePath(location.pathname, state.path)) return plan();
     getThere();
+  }
+
+  // modeOf is the mode the overlay runs a walk in: "do" only when the
+  // server says so and the switch allows it here too.
+  function modeOf(m) {
+    return m === "do" && sw === "all" ? "do" : "guide";
   }
 
   function linkTo(path) {
@@ -920,15 +963,25 @@
     var seq = ++planSeq;
     var id = state.id;
     state.there = false;
-    if (!samePath(state.page, location.pathname)) state.mismatch = "";
+    if (!samePath(state.page, location.pathname)) {
+      state.mismatch = "";
+      filled = [];
+    }
     state.page = location.pathname;
     state.expecting = false; // no page load happened since: a later one is not the walk's
     save();
     show({ count: state.title, text: text("planning"), dimAll: true });
-    var page = readPage();
+    var list = marked();
+    var page = readPage(list);
     var kinds = {};
+    var els = {};
+    var userOnly = [];
     page.controls.forEach(function (c) {
       kinds[c.key] = c.kind;
+      if (c.private || c.kind === "custom") userOnly.push(c.key);
+    });
+    list.forEach(function (m) {
+      els[m.key] = m.el;
     });
     var body = { path: page.path, controls: page.controls, done: state.done.slice(), status: page.status };
     send("POST", walkPath(id, "/plan"), body).then(
@@ -939,8 +992,15 @@
         if (!res.ok || !p) return end("failed");
         switch (p.result) {
           case "steps":
-            state.steps = p.steps || [];
+            // A value for a control reported private or custom is dropped
+            // (the server refuses one; this is belt and braces).
+            state.steps = (p.steps || []).map(function (st) {
+              if (userOnly.indexOf(st.control) >= 0) st.value = "";
+              return st;
+            });
             state.kinds = kinds;
+            state.userOnly = userOnly;
+            planEls = els;
             state.index = 0;
             save();
             return runNext();
@@ -988,13 +1048,14 @@
   }
 
   // checkControl finds the step's control, visible, enabled and of the
-  // kind planned, waiting up to 3 s for it.
+  // kind planned, waiting up to 3 s for it. In do mode it must also be the
+  // very element the plan was made for, not a new one with its key.
   function checkControl(step, ok) {
     var until = Date.now() + MISMATCH_WAIT;
     var waiting = false;
     (function attempt() {
       var target = findControl(step.control);
-      if (target && kindOf(target) === state.kinds[step.control]) return ok(target);
+      if (target && sameControl(step, target)) return ok(target);
       if (Date.now() < until) {
         if (!waiting) {
           waiting = true;
@@ -1008,6 +1069,11 @@
 
   // A second mismatch on the same page ends the walk; the first asks for a
   // fresh plan.
+  function sameControl(step, target) {
+    if (kindOf(target) !== state.kinds[step.control]) return false;
+    return state.mode !== "do" || planEls[step.control] === target;
+  }
+
   function mismatch(step, detail) {
     report("mismatch", step.control, step.do, "user", detail);
     if (samePath(state.mismatch, location.pathname)) return end("mismatch");
@@ -1019,7 +1085,7 @@
   // perform is the one place a step is carried out. Each mode has a
   // performer, which calls finish(by, outcome) once: outcome.detail is
   // "done" or "skipped", and outcome.keep adds the control to the done keys.
-  var performers = { guide: guideStep };
+  var performers = { guide: guideStep, "do": doStep };
   function perform(step, target) {
     var run = performers[state.mode] || guideStep;
     run(step, target, function (by, outcome) {
@@ -1049,6 +1115,9 @@
       finish("user", outcome);
     };
     var buttons = [];
+    if (state.mode === "guide" && sw === "all") {
+      buttons.push({ text: text("do_it"), cls: "gl-guide-doit", run: doItForMe });
+    }
     if (step.do !== "press") {
       buttons.push({ text: text("next"), cls: "gl-guide-next", run: function () {
         done({ detail: "skipped", keep: changed });
@@ -1092,7 +1161,7 @@
     clearStep();
     if (outcome.keep && state.done.indexOf(step.control) < 0) state.done.push(step.control);
     state.index++;
-    report("step", step.control, step.do, by, outcome.detail);
+    report(outcome.kind || "step", step.control, step.do, by, outcome.detail);
     if (step.do === "press") {
       // A press may load a page: until that is known, a page load is the walk's.
       state.expecting = true;
@@ -1103,11 +1172,288 @@
     runNext();
   }
 
+  // ---- do-it mode (spec section 4, "Do-it" and "Switching mode") ----
+
+  function stepCount() {
+    return text("step", { n: state.index + 1, m: state.steps.length });
+  }
+
+  function isButtonEl(el) {
+    var t = (el.getAttribute("type") || "").toLowerCase();
+    return el.tagName === "BUTTON" || (el.tagName === "INPUT" && /^(submit|button|reset|image)$/.test(t));
+  }
+
+  function isLink(el) {
+    return el.tagName === "A" && el.hasAttribute("href");
+  }
+
+  // followable: a link the overlay may follow itself, read from the element
+  // now: same origin, http(s), opening in this tab, not a download.
+  function followable(a) {
+    var u;
+    try {
+      u = new URL(a.getAttribute("href"), location.href);
+    } catch (e) {
+      return false;
+    }
+    var target = (a.getAttribute("target") || "").toLowerCase();
+    return (u.protocol === "http:" || u.protocol === "https:") && u.origin === location.origin &&
+      (target === "" || target === "_self") && !a.hasAttribute("download");
+  }
+
+  // userOnly: the step is left to the user, whatever the plan says. Decided
+  // from the element now: a private or custom control; a fill or choose
+  // with no value (the overlay never invents one); a press on anything but
+  // a button or a link the overlay may follow.
+  function userOnly(step, target) {
+    if (isPrivate(target) || kindOf(target) === "custom") return true;
+    if (step.do === "fill" || step.do === "choose") return !step.value;
+    if (step.do === "press") return !(isButtonEl(target) || (isLink(target) && followable(target)));
+    return false;
+  }
+
+  // recheck re-reads the page just before the overlay acts: "" when the
+  // step's control is still the element planned, visible, enabled and of
+  // the kind planned.
+  function recheck(step, target) {
+    var now = findControl(step.control);
+    if (!now) return "missing";
+    return now === target && sameControl(step, now) ? "" : "changed";
+  }
+
+  // doStep is the do-mode performer. It never presses a commit itself.
+  function doStep(step, target, finish) {
+    if (userOnly(step, target)) return handOver(step, target, finish);
+    if (step.do === "press" && isCommit(target)) return confirmPress(step, target, finish);
+    act(step, target, finish);
+  }
+
+  // handOver turns the step into a guiding step; do-it goes on after the
+  // user has done it. A value the plan gave is dropped, never shown.
+  function handOver(step, target, finish) {
+    if (step.value) {
+      step.value = "";
+      save();
+    }
+    guideStep(step, target, finish);
+    userTurn = true;
+  }
+
+  // act highlights the control, waits a beat, re-reads the page and does
+  // the step. The user touching the page in the meantime (takeOver) or the
+  // walk moving on cancels it: doing is no longer this step.
+  function act(step, target, finish) {
+    show({ target: target, count: stepCount(), text: step.say, noFocus: true });
+    var d = { step: step, target: target, finish: finish };
+    doing = d;
+    later(function () {
+      if (doing !== d || !state || state.mode !== "do") return;
+      doing = null;
+      if (recheck(step, target)) return runNext(); // waits for the control; a mismatch otherwise
+      if (userOnly(step, target)) return handOver(step, target, finish);
+      if (step.do === "press") {
+        if (isCommit(target)) return confirmPress(step, target, finish);
+        finish("ai"); // first: a press may start a page load (stepDone sets expecting)
+        target.click();
+        return;
+      }
+      if (!write(step, target)) return handOver(step, target, finish);
+      if (filled.indexOf(step.control) < 0) filled.push(step.control);
+      finish("ai");
+    }, DO_BEAT);
+  }
+
+  // setNative sets a property through the element's own prototype setter,
+  // so script-driven pages see the change as a person's.
+  function setNative(el, prop, value) {
+    var proto = Object.getPrototypeOf(el);
+    var desc = null;
+    while (proto && !(desc = Object.getOwnPropertyDescriptor(proto, prop))) proto = Object.getPrototypeOf(proto);
+    if (desc && desc.set) desc.set.call(el, value);
+    else el[prop] = value;
+  }
+
+  function fire(el) {
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function radioLabel(r) {
+    return cut((r.labels && r.labels.length ? textOf(r.labels[0]) : "") || norm(r.getAttribute("aria-label")), MAX_LABEL);
+  }
+
+  // write does a fill, choose, check or uncheck on the marked control
+  // itself (or, for a radio group, one radio inside it), with the plan's
+  // value only. false when it cannot: nothing was written then.
+  function write(step, target) {
+    var kind = kindOf(target);
+    var tag = target.tagName;
+    if (step.do === "fill") {
+      if (!(tag === "INPUT" || tag === "TEXTAREA") || target.readOnly) return false;
+      setNative(target, "value", step.value);
+      fire(target);
+      return true;
+    }
+    if (step.do === "choose" && kind === "select" && tag === "SELECT") {
+      for (var i = 0; i < target.options.length; i++) {
+        var o = target.options[i];
+        if (!o.hidden && !o.disabled && cut(norm(o.text), MAX_LABEL) === step.value) {
+          setNative(target, "selectedIndex", i);
+          fire(target);
+          return true;
+        }
+      }
+      return false;
+    }
+    if (step.do === "choose" && kind === "radio") {
+      var radios = target.querySelectorAll('input[type="radio"]');
+      for (var j = 0; j < radios.length; j++) {
+        if (usable(radios[j]) && radioLabel(radios[j]) === step.value) {
+          if (!radios[j].checked) {
+            setNative(radios[j], "checked", true);
+            fire(radios[j]);
+          }
+          return true;
+        }
+      }
+      return false;
+    }
+    if ((step.do === "check" || step.do === "uncheck") && tag === "INPUT" && /^(checkbox|radio)$/.test((target.type || "").toLowerCase())) {
+      var want = step.do === "check";
+      if (target.checked !== want) {
+        setNative(target, "checked", want);
+        fire(target);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // filledPairs lists what the overlay filled on this page as "label:
+  // value", read from the page now. Shown in the bubble only; never sent
+  // or stored. Private and custom controls are left out entirely.
+  function filledPairs() {
+    var out = [];
+    filled.forEach(function (key) {
+      var el = findControl(key);
+      if (!el || isPrivate(el)) return;
+      var kind = kindOf(el);
+      if (kind === "custom") return;
+      var value = "";
+      if (kind === "select") {
+        var o = el.options[el.selectedIndex];
+        value = o ? norm(o.text) : "";
+      } else if (kind === "radio") {
+        var r = el.querySelector('input[type="radio"]:checked');
+        value = r ? radioLabel(r) : "";
+      } else if (kind === "checkbox") {
+        value = el.checked ? "✓" : "✗";
+      } else {
+        value = norm(el.value);
+      }
+      out.push((cut(labelOf(el, kind), MAX_LABEL) || key) + ": " + cut(value, MAX_LABEL));
+    });
+    return out;
+  }
+
+  // confirmPress stops before a commit: the bubble names the control and
+  // what was filled. Only a trusted click on "Press it" (see button) lets
+  // the overlay click it, after the page is re-read.
+  function confirmPress(step, target, finish) {
+    var d = { step: step, target: target, finish: finish };
+    show({
+      target: target,
+      count: text("about_to_press", { label: cut(labelOf(target, kindOf(target)), MAX_LABEL) || step.control }),
+      list: filledPairs(),
+      buttons: [
+        { text: text("press_it"), cls: "gl-guide-press", run: function () {
+          if (doing !== d || !state || state.mode !== "do") return;
+          doing = null;
+          if (recheck(step, target) || !isCommit(target) || userOnly(step, target)) return runNext();
+          finish("ai", { detail: "done", keep: true, kind: "press" });
+          target.click();
+        } },
+        { text: text("myself"), cls: "gl-guide-myself", run: function () {
+          if (doing === d) takeOver();
+        } }
+      ]
+    });
+    doing = d;
+  }
+
+  // postMode tells the server the walk's mode; it records the change as
+  // the user's. A 404 means the walk ended elsewhere.
+  function postMode(mode, keepalive) {
+    var id = state.id;
+    return send("POST", walkPath(id, "/mode"), { mode: mode }, keepalive).then(guard(function (res) {
+      if (res.status === 404) gone(id);
+      return res;
+    }));
+  }
+
+  // takeOver gives the walk back to the user at once: guide mode at the
+  // current step. Nothing scripted runs after it: the pending beat finds
+  // doing cleared, and every do-it action re-checks the mode first.
+  function takeOver() {
+    if (!state || state.mode !== "do") return;
+    state.mode = "guide";
+    save();
+    postMode("guide", true).catch(noop);
+    var d = doing;
+    if (!d) return; // planning or between steps: the next step is a guiding one
+    clearStep();
+    guideStep(d.step, d.target, d.finish);
+  }
+
+  // onTouch: a key press or a pointer press by the user on the page (not
+  // on the bubble) during do-it. Not while a step is the user's own, or
+  // while the walk waits on the chat.
+  function onTouch(e) {
+    if (!e.isTrusted || !state || state.mode !== "do" || userTurn) return;
+    if (e.type === "keydown" && e.key === "Escape") return; // ends the walk (onKey)
+    if (ui && (ui.free || ui.bubble.contains(e.target))) return;
+    takeOver();
+  }
+
+  // reusable: every remaining fill and choose step has a value, or is one
+  // the user does anyway.
+  function reusable() {
+    return state.steps.slice(state.index).every(function (st) {
+      return (st.do !== "fill" && st.do !== "choose") || !!st.value || (state.userOnly || []).indexOf(st.control) >= 0;
+    });
+  }
+
+  // doItForMe switches the walk to do mode: the current plan goes on when
+  // it has every value, otherwise a fresh do-mode plan is asked for (it may
+  // answer need). 422 means this app allows guiding only.
+  function doItForMe() {
+    if (switching || !state || state.mode !== "guide" || sw !== "all") return;
+    switching = true;
+    var id = state.id;
+    postMode("do", false).then(guard(function (res) {
+      switching = false;
+      if (!state || state.id !== id || leaving) return;
+      if (res.status === 422) {
+        sw = "guide";
+        return runNext();
+      }
+      if (!res.ok || state.mode !== "guide") return;
+      state.mode = "do";
+      save();
+      if (reusable()) return runNext();
+      plan();
+    }), function () {
+      switching = false;
+    });
+  }
+
   // ---- wiring ----
 
   document.addEventListener("gl-support:walk", guard(function (e) {
     onWalk(e.detail);
   }));
+  window.addEventListener("keydown", guard(onTouch), true);
+  window.addEventListener("pointerdown", guard(onTouch), true);
   document.addEventListener("keydown", guard(onKey), true);
   document.addEventListener("focusin", guard(guardFocus), true);
   document.addEventListener("submit", guard(onSubmit), true);

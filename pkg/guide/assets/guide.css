@@ -76,6 +76,15 @@
   background: #2563eb;
   color: #ffffff;
 }
+/* Second choices beside the main one: "Do it for me", "I will do it myself". */
+.gl-guide-btn-main.gl-guide-doit,
+.gl-guide-btn-main.gl-guide-myself {
+  background: #ffffff;
+  color: #1d4ed8;
+}
+.gl-guide-list li {
+  overflow-wrap: anywhere;
+}
 .gl-guide-btn:hover {
   filter: brightness(0.96);
 }
