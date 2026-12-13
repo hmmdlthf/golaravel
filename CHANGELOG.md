@@ -9,6 +9,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`pkg/requests`**: a queue for the bugs and feature requests the support chat records. See
+  [Request Queue](docs/requests.md).
+  - A feature climbs an approval ladder your `Config.Ladder` hook returns (stages with a name and a
+    tenant); a bug goes straight to the developer. Each stage approves or rejects with a reason, and
+    the requester is told in their own chat, in `en`, `si`, `ta`, `ar`, `es` or `de`.
+  - Every state change is one transaction that also writes outbox jobs. A worker (`Queue.Run`, or
+    `Queue.Work` for tests) sends the notices, runs the duplicate check and calls the tracker, with
+    retries and parked jobs the developer can retry. The app must start it.
+  - Duplicates are merged: keyword candidates, then one AI question over summaries and details only.
+    A person can merge by hand.
+  - `requests.Tracker` and a GitHub driver in `pkg/requests/github`: issues are created, labelled,
+    commented on and closed, and the issue decides the item (closed as completed is done, closed as not
+    planned is rejected, label `accepted` is accepted, reopened is back with the developer). Webhooks
+    are checked by signature and answer 202, except 401 `bad_signature` for a call that is not signed
+    and 413 `body_too_large` for one that is too large; exclude the webhook path from
+    `middleware.CSRF`. `Queue.Sync` is the scheduled fallback (90 days for items at the developer, 7
+    days for done or rejected ones). `/reason` and `/quote` count only from owners, members and
+    collaborators.
+  - Without a tracker, the developer accepts, finishes, rejects or reopens on the requests page.
+  - Text sent to GitHub is neutralised (`@`, `#12`, `GH-12`, URLs, `www.` and markdown links are
+    broken, HTML comments removed). Tenant and user names or IDs, original words and recordings are
+    never sent to GitHub or to the duplicate check.
+  - Boundaries: the developer's allowed and refused rules go to the chat's AI, and a refused request
+    is logged, never queued.
+  - Pricing, off by default: `/quote <amount>` (major units) or `/quote free` starts a walk down each
+    requester's ladder where a level passes the price down, pays, or declines. Nothing is charged.
+    Routes only, no screens in this release. `requests.PriceOfferedEvent` tells the app each time a
+    requester is offered a price, so it can let them answer (`POST {prefix}/mine/{id}/accept|decline`).
+    After every requester declines, a different amount, `/quote free` or the accepted label reopens
+    the item.
+  - `requests.Mount` (JSON routes, rate limited, one 404 for unknown and forbidden items) and
+    `requests.Page`, a templ page with plain JavaScript and CSS.
+  - `requests.NewSQLStore` (SQLite, MySQL, PostgreSQL), `NewMemoryStore`, `NewFakeTracker`, and
+    `requeststest` for the shared store contract and an end-to-end scenario.
+  - `Config.StartFrom`: where the first catch-up starts. Left zero, an app that already has intakes
+    queues nothing recorded before the queue's first start.
+  - Events: `ItemArrivedEvent`, `ItemChangedEvent`, `PriceOfferedEvent` and `ErrorEvent`, published
+    after the commit.
+- **`pkg/support`**, for the request queue (non-breaking):
+  - `Service.SetBoundaries(fn)` and the `refuse_request` tool, only when the hook returns rules.
+  - `Service.PostNotice(ctx, ticketID, text, key)`: an idempotent system message from outside a turn.
+    Never call it from a chat event listener for the same ticket: the ticket lock is not re-entrant.
+  - `support.IntakeRefusedEvent`, `IntakeStatusRefused`, `Intake.Reason`, `Intake.RecordingID` and
+    `IntakeFilter.Since`.
+- Docs: [Request Queue](docs/requests.md); [AI Support Chat](docs/support-chat.md) covers the new hook,
+  tool, event, `PostNotice` and intake fields.
+
+### Changed
+
+- **Upgrading `pkg/support`: run `SQLStore.Migrate` again.** The intakes table gains the columns `reason`
+  and `recording_id`. The request queue's tables are new (`requests.SQLStore.Migrate`).
+
+### Notes
+
+- Finished queue jobs are kept in the jobs table; nothing prunes them yet.
+- MySQL and PostgreSQL were exercised by CI only, not run locally. The live GitHub test (`TestLive`)
+  has not been run against real GitHub. The Sinhala, Tamil, Arabic, Spanish and German texts were not
+  reviewed by native speakers. The requests page was checked in Chrome only.
+
 ---
 
 ## [v1.39.0] - 2026-12-13

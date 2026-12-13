@@ -2,6 +2,8 @@ package support
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"sync"
@@ -64,6 +66,7 @@ type Service struct {
 	appName      string
 	appVersion   string
 	instructions func(ctx context.Context, t *Ticket) string
+	boundaries   func(ctx context.Context, t *Ticket) string
 	parent       func(ctx context.Context, t *Ticket) string
 	defaultPanel string
 
@@ -127,6 +130,58 @@ func (s *Service) SetInstructions(fn func(ctx context.Context, t *Ticket) string
 	s.mu.Lock()
 	s.instructions = fn
 	s.mu.Unlock()
+}
+
+// SetBoundaries sets a hook returning the request rules for a ticket: what
+// the assistant must refuse to record. When it returns text, the rules join
+// the system prompt and the assistant gets the refuse_request tool. Without
+// the hook, or when it returns nothing, the chat is unchanged.
+func (s *Service) SetBoundaries(fn func(ctx context.Context, t *Ticket) string) {
+	s.mu.Lock()
+	s.boundaries = fn
+	s.mu.Unlock()
+}
+
+// PostNotice stores a system message on a ticket from outside a turn, for
+// status updates. It waits for any turn running on the ticket. A non-empty
+// key makes the call idempotent: the message ID derives from the key, and a
+// message already stored with that ID is returned as is. The ticket's mode
+// and status do not change.
+//
+// Never call it from an OnEvent listener for the ticket the event is about:
+// chat events fire inside the turn, which holds the ticket's lock, and the
+// lock is not re-entrant, so the call would wait for the turn forever. The
+// request queue calls it from its worker.
+func (s *Service) PostNotice(ctx context.Context, ticketID, text, key string) (*SupportMessage, error) {
+	unlock := s.lockTicket(ticketID)
+	defer unlock()
+
+	t, err := s.store.GetTicket(ctx, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	m := &SupportMessage{
+		TicketID:         t.ID,
+		SenderType:       "system",
+		SenderName:       "Support System",
+		SenderRole:       "system",
+		Content:          text,
+		OriginalLanguage: ticketLang(t),
+	}
+	if key != "" {
+		sum := sha256.Sum256([]byte(key))
+		m.ID = "MSG-" + hex.EncodeToString(sum[:])[:32]
+		for i := range t.Messages {
+			if t.Messages[i].ID == m.ID {
+				existing := t.Messages[i]
+				return &existing, nil
+			}
+		}
+	}
+	if err := s.addMessage(ctx, t, m); err != nil {
+		return nil, fmt.Errorf("failed storing notice: %w", err)
+	}
+	return m, nil
 }
 
 // SetParent sets a hook returning the panel a ticket is handed off to.

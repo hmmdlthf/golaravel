@@ -226,3 +226,8 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - AI replies that record bugs and feature requests, or hand the chat to staff
    - SQL store, HTTP routes with live updates (`support.Mount`), chat widget (`support.Widget`)
    - Voice messages with an HTTP speech driver, limits, events and the knowledge base
+
+36. **[Request Queue (pkg/requests)](./requests.md)**
+   - Bugs and feature requests from the chat into a queue with an approval ladder and duplicate merging
+   - GitHub issues (or the requests page) for the developer, chat notices in six languages, optional pricing
+   - Worker and outbox, boundaries, `requests.Mount` routes and the requests page

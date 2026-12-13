@@ -419,3 +419,24 @@ func TestVoice_SpeechErrorIsReported(t *testing.T) {
 		t.Fatalf("error events: %+v", got)
 	}
 }
+
+func TestVoiceIntakeCarriesRecordingID(t *testing.T) {
+	bug := map[string]any{"summary": "Save fails", "steps": "press save", "severity": "high"}
+	svc, store, _, _ := newTurnSvc(t, call("report_bug", bug), text("Logged."), call("report_bug", bug), text("Logged."))
+	svc.SetSpeechProcessor(stubSpeech{text: "saving fails", english: "saving fails", lang: "en"})
+
+	userMsg, _, err := svc.SendVoiceMessage(context.Background(), voiceReq())
+	if err != nil || userMsg.RecordingID == "" {
+		t.Fatalf("voice: %v %+v", err, userMsg)
+	}
+	got := intakes(t, store, "V1")
+	if len(got) != 1 || got[0].RecordingID != userMsg.RecordingID {
+		t.Fatalf("voice intake: %+v want %q", got, userMsg.RecordingID)
+	}
+
+	// A typed message in another ticket has no recording.
+	send(t, svc, "T9", "saving fails")
+	if got := intakes(t, store, "T9"); len(got) != 1 || got[0].RecordingID != "" {
+		t.Fatalf("typed intake: %+v", got)
+	}
+}

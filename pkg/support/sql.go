@@ -67,6 +67,12 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 	if s.d == database.MySQL {
 		text = "LONGTEXT"
 	}
+	// MySQL allows no default on a TEXT column before 8.0.13; the other
+	// databases, and every insert here, give the value.
+	textDefault := " DEFAULT ''"
+	if s.d == database.MySQL {
+		textDefault = ""
+	}
 	stmts := []string{
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, tenant_id %s NOT NULL DEFAULT '', panel_id %s NOT NULL DEFAULT '',
@@ -94,10 +100,26 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 			id %s PRIMARY KEY, ticket_id %s NOT NULL DEFAULT '', tenant_id %s NOT NULL DEFAULT '',
 			kind %s NOT NULL DEFAULT '', summary %s NOT NULL, details %s NOT NULL, level %s NOT NULL DEFAULT '',
 			original %s NOT NULL, app_name %s NOT NULL DEFAULT '', app_version %s NOT NULL DEFAULT '',
-			status %s NOT NULL DEFAULT '', created_at BIGINT NOT NULL)`,
-			s.intakes, k, k, k, k, text, text, k, text, k, k, k),
+			status %s NOT NULL DEFAULT '', reason %s NOT NULL%s, recording_id %s NOT NULL DEFAULT '',
+			created_at BIGINT NOT NULL)`,
+			s.intakes, k, k, k, k, text, text, k, text, k, k, k, text, textDefault, k),
 	}
 	for _, q := range stmts {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	// Tables made by v1.39.0 lack the columns added since.
+	for _, c := range []struct{ name, typ string }{{"reason", text}, {"recording_id", k}} {
+		if _, err := s.db.ExecContext(ctx, "SELECT "+c.name+" FROM "+s.intakes+" WHERE 1=0"); err == nil {
+			continue
+		}
+		q := "ALTER TABLE " + s.intakes + " ADD COLUMN " + c.name + " " + c.typ + " NOT NULL"
+		if c.typ != text {
+			q += " DEFAULT ''"
+		} else {
+			q += textDefault
+		}
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
 			return err
 		}
@@ -546,9 +568,10 @@ func (s *SQLStore) AddIntake(ctx context.Context, in *Intake) error {
 		in.CreatedAt = time.Unix(0, s.nano())
 	}
 	_, err := s.db.ExecContext(ctx, s.q(`INSERT INTO `+s.intakes+` (id, ticket_id, tenant_id, kind, summary, details,
-		level, original, app_name, app_version, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+		level, original, app_name, app_version, status, reason, recording_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		in.ID, in.TicketID, in.TenantID, in.Kind, in.Summary, in.Details, in.Level, in.Original, in.AppName,
-		in.AppVersion, in.Status, in.CreatedAt.UnixNano())
+		in.AppVersion, in.Status, in.Reason, in.RecordingID, in.CreatedAt.UnixNano())
 	return err
 }
 
@@ -564,8 +587,12 @@ func (s *SQLStore) ListIntakes(ctx context.Context, f IntakeFilter) ([]*Intake, 
 			args = append(args, c.v)
 		}
 	}
+	if !f.Since.IsZero() {
+		where = append(where, "created_at >= ?")
+		args = append(args, f.Since.UnixNano())
+	}
 	query := `SELECT id, ticket_id, tenant_id, kind, summary, details, level, original, app_name, app_version,
-		status, created_at FROM ` + s.intakes
+		status, reason, recording_id, created_at FROM ` + s.intakes
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -579,7 +606,7 @@ func (s *SQLStore) ListIntakes(ctx context.Context, f IntakeFilter) ([]*Intake, 
 		var in Intake
 		var created int64
 		if err := rows.Scan(&in.ID, &in.TicketID, &in.TenantID, &in.Kind, &in.Summary, &in.Details, &in.Level,
-			&in.Original, &in.AppName, &in.AppVersion, &in.Status, &created); err != nil {
+			&in.Original, &in.AppName, &in.AppVersion, &in.Status, &in.Reason, &in.RecordingID, &created); err != nil {
 			return nil, err
 		}
 		in.CreatedAt = time.Unix(0, created)
