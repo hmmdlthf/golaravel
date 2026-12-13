@@ -48,11 +48,17 @@ To make another registered provider the default, call `ai.Use("name")`. `ai.Get(
 | `APIKey` | none, required | Sent as the `x-api-key` header. It is never put in an error string. |
 | `Model` | `claude-sonnet-5-5` | |
 | `BaseURL` | `https://api.anthropic.com` | Use it for a proxy or a test server. |
-| `MaxTokens` | `1024` | Used when `Request.MaxTokens` is 0. |
+| `MaxTokens` | `4096` (`anthropic.DefaultMaxTokens`) | Used when `Request.MaxTokens` is 0. |
 | `Timeout` | `60s` | Per call. |
 | `Client` | `glhttp.NewClient()` | A `pkg/http` client; pass your own to share settings or to fake the network. |
 
 A failed API call returns an `*anthropic.Error` with `Status`, `Type` and `Message`.
+
+### Why the model stopped: `Response.StopReason`
+
+`Response.StopReason` is the reason the provider gives, unchanged. The Anthropic driver fills it from `stop_reason`: `end_turn`, `tool_use`, `max_tokens`, `refusal`, and so on. It is empty when a provider reports none; the `Fake` leaves it empty unless the scripted response sets it.
+
+Check it before you act on a reply. A reply that stopped at `max_tokens` was cut short: its text is incomplete and its tool calls may be missing arguments, so do not run them. A `refusal` reply should not be shown as an answer. `pkg/support` does both.
 
 ### Thinking blocks and `Response.Assistant`
 
@@ -182,6 +188,7 @@ Rules for a driver:
 
 - Fill `Response.Assistant` with the whole assistant turn in the model's original block order (text, tool calls, opaque blocks). Callers append it to the history as is. Also fill `Text` and `ToolCalls` for convenience.
 - Fill `Usage` so budgets work.
+- Fill `StopReason` with the service's own value when it reports one.
 - Return an error for a failed call; do not put the API key in it.
 - Map `Request.System`, `Messages`, `Tools` (each `Schema` is a JSON Schema object) and `MaxTokens` to your service. `Part.Opaque`, when set, belongs to the provider that produced it.
 - Use `pkg/http` for the network call so the app's mocking and retry tools work.

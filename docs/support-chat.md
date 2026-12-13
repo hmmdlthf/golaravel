@@ -149,6 +149,10 @@ templ Layout() {
 
 Call `support.Mount` once per service (see [Known limits](#known-limits)).
 
+### CSRF
+
+If the routes sit behind `middleware.CSRF()`, the widget passes its check. On every request it sends a token in the `X-XSRF-TOKEN` header (`middleware.CSRFHeaderName`): the `content` of a `<meta name="csrf-token">` tag when the page has one, else the value of the `XSRF-TOKEN` cookie (`middleware.CSRFCookieName`) that the middleware sets. The cookie is set on any request that passes through the middleware, so a page served behind it is enough; a meta tag is only needed when the cookie is not readable by the page.
+
 ### Service settings
 
 | Method | Effect |
@@ -186,9 +190,11 @@ A resolved or closed ticket goes back to AI mode when the user writes again.
 
 A ticket is handed off when the AI calls `hand_to_human`, when the user asks for a person (`POST /tickets/{id}/human`), or when no AI provider is available at all. The ticket then has `mode` `live`, `status` `escalated`, an `escalated_at` time, and a `target_panel`: the one `SetParent` returns, else `DefaultPanel()`.
 
+- Handing off a ticket that is already in live mode (and not resolved or closed) changes nothing and sends no event, so pressing "Talk to a person" twice is harmless.
 - In live mode the AI stops answering; the reply in the response is `null`.
 - A user message in live mode leaves status `escalated` alone and turns `pending` (staff replied) into `open`.
 - Staff reach a ticket only once it was handed to a person (`mode` live, or `escalated_at` set), and only when the ticket's target panel equals their panel (an empty target counts as the default panel) and, if their `TenantID` is set, the ticket's tenant matches. A conversation that only ever involved the AI is private to its user.
+- Staff write (reply or resolve) only while the ticket is in live mode. Once the user reopens a resolved ticket it is back with the AI: staff can still read it by ID, but a reply or resolve answers `409 not_live`.
 - Guessing another ticket's or recording's ID gives a 404 that looks the same as "does not exist".
 
 ### When the AI is unavailable
@@ -197,13 +203,17 @@ The user never sees text pretending to be the AI. In these cases they get a syst
 
 | Case | What the user sees |
 |---|---|
-| Provider returns an error, or an empty answer | "The assistant is unavailable right now. Please try again, or ask to talk to a person." |
-| Token budget used up for the tenant | The same notice. No provider call is made. |
-| The model keeps calling tools and never answers (4 rounds) | The same notice, or the hand-off notice when it did hand off. |
+| Provider returns an error, an empty answer, or a refusal (`StopReason` `refusal`) | "The assistant is unavailable right now. Please try again, or ask to talk to a person." No AI text is stored. |
+| The reply hit the token limit (`StopReason` `max_tokens`) with tool calls | The same notice. The cut-off tool calls are never run. |
+| The reply hit the token limit with text only | The text, stored as the AI reply, followed by "(reply cut short)". |
+| Token budget used up for the tenant | The same unavailable notice. No provider call is made. |
+| The model keeps calling tools and never answers (4 rounds) | The same unavailable notice. |
 | No provider registered or set | The ticket is handed to staff and the user gets the hand-off notice. |
 | No speech driver and the user sends a recording | `503 voice_unavailable` with a localized `notice` ("Voice messages are not set up. Please type your message."). |
 
-Notices exist in English, Sinhala, Tamil, Arabic, Spanish and German.
+When a turn fails after a tool already acted, the notice says what happened instead: the hand-off notice when the AI handed the ticket to staff in that turn, else "Your report was recorded, but the assistant cannot reply right now. ..." when it recorded a bug or feature request.
+
+Notices exist in English, Sinhala, Tamil, Arabic, Spanish and German. Each failure is also reported to your code as an [`ErrorEvent`](#errors-for-the-operator).
 
 ---
 
@@ -216,16 +226,16 @@ All paths are under the prefix you give `Mount` (`/support` here). Bodies are JS
 | `POST /tickets` | user | Start a conversation. Body `{"message", "language"?}`. Returns `201 {"ticket", "reply"}`. |
 | `GET /tickets` | user | The user's tickets (without messages). |
 | `GET /tickets/{id}` | user | One ticket with its messages. |
-| `POST /tickets/{id}/messages` | user | Body `{"message"}`. Returns `{"message", "reply"}`; `reply` is `null` in live mode. |
-| `POST /tickets/{id}/voice` | user | Multipart: `audio` (file, an `audio/*` type), `duration` (seconds), `language`. Returns `{"message", "reply"}`. |
-| `POST /tickets/{id}/human` | user | Hand the ticket to staff. Returns `{"ticket"}`. |
+| `POST /tickets/{id}/messages` | user | Body `{"message"}`. Returns `{"message", "reply", "ticket"}`; `reply` is `null` in live mode, `ticket` is `{"mode", "status"}` after the turn. |
+| `POST /tickets/{id}/voice` | user | Multipart: `audio` (file, an `audio/*` type), `duration` (seconds), `language`. Returns `{"message", "reply", "ticket"}` as above. |
+| `POST /tickets/{id}/human` | user | Hand the ticket to staff (does nothing when it already is). Returns `{"ticket"}`. Shares the message rate limit. |
 | `GET /events?channel=<channel>` | user or staff | Server-sent events for one ticket channel. `403` for a channel the caller may not see. |
-| `GET /recordings/{id}` | user or staff | The recording's audio, served only to someone who may see its ticket. |
+| `GET /recordings/{id}` | user or staff | The recording's audio, served only to someone who may see its ticket. `Range` requests are answered (`206`), so players can seek. |
 | `GET /widget.js`, `GET /widget.css` | public | The widget's assets. |
 | `GET /staff/tickets` | staff | Tickets in live mode for the staff member's panel (and tenant, when set). A ticket that was handed off and later went back to AI mode is not listed, but staff can still open it by ID. |
 | `GET /staff/tickets/{id}` | staff | One ticket with its messages. |
-| `POST /staff/tickets/{id}/messages` | staff | Body `{"message"}`. |
-| `POST /staff/tickets/{id}/resolve` | staff | Body `{"notes"?}`. |
+| `POST /staff/tickets/{id}/messages` | staff | Body `{"message"}`. `409 not_live` unless the ticket is in live mode. |
+| `POST /staff/tickets/{id}/resolve` | staff | Body `{"notes"?}`. `409 not_live` unless the ticket is in live mode. |
 
 The staff routes exist only when `Options.Staff` is set.
 
@@ -237,11 +247,12 @@ Errors:
 | 401 | `unauthenticated` |
 | 403 | `channel_forbidden` (events) |
 | 404 | `not_found` |
+| 409 | `not_live` (staff reply or resolve on a ticket that is back with the AI) |
 | 413 | `body_too_large` (JSON over 1 MiB), `recording_too_large` |
 | 422 | `empty_message`, `message_too_long`, `missing_audio`, `not_audio`, `recording_too_long`, `empty_transcript` |
-| 429 | rate limit (messages and voice) |
+| 429 | rate limit (messages, hand-off and voice) |
 | 503 | `voice_unavailable` |
-| 500 | `server_error` |
+| 500 | `server_error` (also reported as an `ErrorEvent` with `Op` `"http"`) |
 
 An empty or oversized message, or a recording over the limits, is refused before anything is stored and before any provider call.
 
@@ -255,10 +266,10 @@ An empty or oversized message, or a recording over the limits, is refused before
 
 | SSE event | Payload |
 |---|---|
-| `message` | The message as JSON: `id`, `ticket_id`, `sender_type` (`user`, `ai`, `agent`, `system`), `sender_name`, `content`, `created_at`, and when present `sender_role`, `original_language`, `translated_english`, `recording_id`, `audio_url`. Audio is never sent inline. |
-| `ticket` | `{"mode", "status"}`, after a hand-off or a resolve. |
+| `message` | The message as JSON: `id`, `ticket_id`, `sender_type` (`user`, `ai`, `agent`, `system`), `sender_name`, `content`, `created_at`, and when present `sender_role`, `original_language`, `translated_english`, `recording_id`, `audio_url`. Audio is never sent inline. `audio_url` is built from the `Mount` prefix; a client behind another path should build `<endpoint>/recordings/<recording_id>` itself, as the widget does. |
+| `ticket` | `{"mode", "status"}`, after a hand-off, a resolve, or a reopen (the user wrote to a resolved ticket). |
 
-The widget subscribes with `GET /events?channel=...` and shows messages as they come. Because of that, the user sees staff replies without reloading.
+The widget subscribes with `GET /events?channel=...` and shows messages as they come. Because of that, the user sees staff replies without reloading. When the stream drops and reconnects, the widget fetches the ticket and adds any messages it missed.
 
 ### Events for your code
 
@@ -272,7 +283,21 @@ Listen with `svc.OnEvent(fn)` (any number of listeners) or `svc.SetEventDispatch
 | `*support.FeatureRequestLoggedEvent` | The AI logged a feature request: original text, English summary, feasibility. |
 | `*support.TicketEscalatedEvent` | A ticket was handed to staff (`Reason`, `TargetPanel`). |
 
+| `*support.ErrorEvent` | Something failed that the user only sees as a notice or a `server_error`. See below. |
+
 Use them to notify your team by mail, Slack or a push notification.
+
+### Errors for the operator
+
+A failed provider call, a budget error, a speech service error or a failed write during a tool call shows the user a notice, and a failed handler answers `500 server_error`. None of that reaches your logs by itself. Each one is dispatched as a `*support.ErrorEvent{TicketID, Op, Err}`, with `Op` one of `"provider"`, `"budget"` (including `ai.ErrOverBudget` when a tenant runs out), `"speech"` (not for `ErrVoiceNotConfigured`), `"store"` (a tool's write failed; the model is only told it "could not be recorded, please try again") and `"http"` (`TicketID` is empty for list routes). `Err` never contains a provider or speech key. `Mount` never sends it to browsers. Log it:
+
+```go
+svc.OnEvent(func(e any) {
+	if ev, ok := e.(*support.ErrorEvent); ok {
+		log.Printf("support %s error on %q: %v", ev.Op, ev.TicketID, ev.Err)
+	}
+})
+```
 
 ### Bugs and feature requests
 
@@ -289,13 +314,13 @@ When the store supports it (`SQLStore` and `MemorySupportStore` do), each record
 | `MaxMessageLen` | 4000 | Characters (runes) per message. |
 | `MaxRecordingBytes` | 10 MiB | Size of one recording. |
 | `MaxRecordingSeconds` | 120 | Longest recording. |
-| `MessagesPerMinute` | 20 | Per user key, on `POST /tickets` and `POST /tickets/{id}/messages`. |
-| `VoicePerMinute` | 5 | Per user key, on `POST /tickets/{id}/voice`. |
+| `MessagesPerMinute` | 20 | Per tenant and user key, shared by `POST /tickets`, `POST /tickets/{id}/messages` and `POST /tickets/{id}/human`. |
+| `VoicePerMinute` | 5 | Per tenant and user key, on `POST /tickets/{id}/voice`. |
 | `Hub` | `broadcast.DefaultHub()` | |
 | `User` | required | `Mount` panics when it is nil. |
 | `Staff` | nil | No staff routes. |
 
-Other defaults: 40 messages of history and 4 provider calls per user message; 200,000 tokens per tenant per UTC day (when you set a budget with the default limit); 60 second timeout per Anthropic call; JSON bodies up to 1 MiB.
+Other defaults: 40 messages of history and 4 provider calls per user message; 200,000 tokens per tenant per UTC day (when you set a budget with the default limit); 4096 output tokens and a 60 second timeout per Anthropic call; JSON bodies up to 1 MiB.
 
 `Identity` holds `UserKey`, `UserName`, `UserEmail`, `TenantID` and `PanelID`. A user sees only tickets with their `UserKey` and `TenantID`. `StaffIdentity` holds `ID`, `Name`, `Role`, `Panel` and `TenantID` (empty means all tenants). `ListTickets` matches `TenantID` and `PanelID` by strict equality; an empty filter field means no filter.
 
@@ -308,6 +333,9 @@ Other defaults: 40 messages of history and 4 provider calls per user message; 20
 - SQLite with several connections needs a busy timeout, for example `?_busy_timeout=5000` in the DSN.
 - The widget was checked in headless Chrome only.
 - Only the SQLite behavior of `SQLStore` has been run. Check your PostgreSQL setup before relying on it.
+- Event listeners run while the ticket's lock is held. A listener must not call back into the service for the same ticket synchronously (that waits for itself); start a goroutine for that.
+- The ticket's lock is held for the whole AI turn, so a staff reply or "Talk to a person" pressed during a slow turn waits for the turn to finish. The lock is per process: several app instances on one database do not serialise work on a ticket.
+- The widget shows one ongoing conversation per user; nothing in this version closes a ticket. Its limits are not read from `Options`: the 120-second recording limit is fixed in the script, and the script has no message-length check. If you lower `MaxRecordingSeconds`, or a user types more than `MaxMessageLen`, the server refuses what the widget sent and the widget shows its generic error.
 
 ---
 
@@ -358,4 +386,6 @@ If you used `pkg/support` before this version (GoFilament included), the exporte
 - Keyword replies and sample transcriptions are gone. Replies now come from the AI provider.
 - With no AI provider registered, every message is handed to staff.
 - With no speech driver, `SubmitVoiceFeatureRequest` fails with an error that wraps `ErrVoiceNotConfigured` (`speech processing failed: ...`); check it with `errors.Is`.
-- `EscalateToLive` now sets `TargetPanel` (the `SetParent` answer, else the default panel).
+- `EscalateToLive` now sets `TargetPanel` (the `SetParent` answer, else the default panel), and does nothing for a ticket that is already in live mode and not resolved or closed.
+- The in-memory store's `ListTickets` now matches `TenantID` and `PanelID` by exact equality; an empty filter field still means no filter.
+- Tests that expect the old keyword replies or sample transcriptions need a fake provider (`ai.NewFake`) and a speech processor (`svc.SetSpeechProcessor`).

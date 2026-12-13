@@ -18,14 +18,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     use a fake HTTP client; it has not been run against the live API yet.
   - Token budgets: `ai.NewMemoryBudget` and `ai.NewSQLBudget`, per key and UTC day, 200,000 tokens by
     default, 0 for unlimited.
+  - `ai.Response.StopReason`: why the model stopped (`end_turn`, `tool_use`, `max_tokens`, `refusal`,
+    ...), filled by the Anthropic driver. The driver's default `MaxTokens` is 4096
+    (`anthropic.DefaultMaxTokens`).
 - **The AI turn in `pkg/support`**: replies come from the registered provider, which can search the
   knowledge base, record a bug report or feature request (`support.Intake`), and hand the chat to
   staff. A failed call or a used-up budget shows a localized system notice, never invented AI text.
+  A refusal stores no AI text; a reply cut at the token limit never runs its tool calls, and its text
+  is marked "(reply cut short)". When a turn fails after a hand-off or a recorded report, the notice
+  says so.
+- **`support.ErrorEvent`** (`TicketID`, `Op`, `Err`): provider, budget, speech, tool store and HTTP
+  `server_error` failures are dispatched to `OnEvent` listeners so operators can log them. It never
+  carries a key and is never sent to browsers.
 - **`support.NewSQLStore`**: tickets, messages, recordings and intakes in SQL, built with
   `database.Dialect`. It was run on SQLite only; it is written for PostgreSQL too.
 - **`support.Mount`**: HTTP routes for the chat (tickets, messages, voice, hand-off, recordings,
   staff replies and resolve), live updates over server-sent events, rate limits and size limits.
-- **`support.Widget`**: a chat widget (templ and plain JavaScript) with a voice button.
+  - Message JSON carries `recording_id` next to `audio_url`.
+  - `POST /tickets/{id}/messages` and `/voice` responses carry `ticket: {mode, status}`, and a
+    reopened ticket is broadcast as a `ticket` event.
+  - Staff reply and resolve answer `409 not_live` unless the ticket is in live mode.
+  - Recordings answer `Range` requests; `POST /tickets/{id}/human` shares the message rate limit;
+    rate limits count per tenant and user key.
+- **`support.Widget`**: a chat widget (templ and plain JavaScript) with a voice button. It sends the
+  CSRF token that `middleware.CSRF` checks (meta tag, else the `XSRF-TOKEN` cookie, in
+  `X-XSRF-TOKEN`).
 - **`Service.SendVoiceMessage`** and **`support.NewHTTPSpeechProcessor`**: voice messages through any
   OpenAI-compatible transcription endpoint.
 - Docs: [AI Providers](docs/ai.md) and [AI Support Chat](docs/support-chat.md).
@@ -38,7 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - With no AI provider registered, every message is handed to staff.
   - With no speech driver, `SubmitVoiceFeatureRequest` fails with an error that wraps
     `ErrVoiceNotConfigured` (`speech processing failed: ...`); test it with `errors.Is`.
-  - `EscalateToLive` now sets `TargetPanel`.
+  - `EscalateToLive` now sets `TargetPanel`, and is idempotent: a ticket already in live mode (not
+    resolved or closed) is left unchanged and no `TicketEscalatedEvent` is sent.
+  - `GenerateMessageID` returns 128-bit IDs (`MSG-` and 32 hex digits) instead of 32-bit ones.
   - The in-memory store's `ListTickets` now matches `TenantID` and `PanelID` by exact equality; an
     empty filter field still means no filter.
   - Projects whose tests expect the old keyword replies and sample transcriptions (GoFilament has
