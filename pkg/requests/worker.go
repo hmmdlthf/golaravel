@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/golaravel/golaravel/pkg/support"
@@ -25,7 +26,7 @@ const maxErrorText = 500
 // ErrorEvent and does not stop the pass. Jobs may run twice in a rare race, so
 // every handler must be safe to run again.
 func (q *Queue) Work(ctx context.Context) (done int, err error) {
-	if _, cerr := q.CatchUp(ctx); cerr != nil {
+	if _, cerr := q.CatchUp(ctx); cerr != nil && ctx.Err() == nil {
 		q.emit(&ErrorEvent{Op: "ingest", Err: cerr})
 	}
 	for ctx.Err() == nil {
@@ -47,6 +48,11 @@ func (q *Queue) Work(ctx context.Context) (done int, err error) {
 // job finished.
 func (q *Queue) runJob(ctx context.Context, j *Job) bool {
 	herr := q.callHandler(ctx, j)
+	if herr != nil && ctx.Err() != nil && (errors.Is(herr, context.Canceled) || errors.Is(herr, context.DeadlineExceeded)) {
+		// The worker is stopping, not the job failing: no try is counted and
+		// the job is left to its lease.
+		return false
+	}
 	// The outcome is recorded even when ctx ended while the handler ran.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -60,7 +66,7 @@ func (q *Queue) runJob(ctx context.Context, j *Job) bool {
 	q.emit(&ErrorEvent{ItemID: j.ItemID, Op: "job", Err: herr})
 	text := herr.Error()
 	if len(text) > maxErrorText {
-		text = text[:maxErrorText]
+		text = strings.ToValidUTF8(text[:maxErrorText], "")
 	}
 	// FailJob counts the try itself.
 	park := j.Tries+1 >= q.maxTries

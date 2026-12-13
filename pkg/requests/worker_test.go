@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/golaravel/golaravel/pkg/support"
 )
@@ -483,3 +484,47 @@ func TestRunSurvivesAPanic(t *testing.T) {
 type panicMark struct{ *MemoryStore }
 
 func (panicMark) Mark(context.Context) (time.Time, error) { panic("store exploded") }
+
+func TestStoredErrorTextIsCutOnARuneBoundary(t *testing.T) {
+	f := newFixture(t, ladderOf(), nil)
+	f.q.retryDelays = []time.Duration{0}
+	f.q.maxTries = 1
+	long := strings.Repeat("අයිතමය", 200) // three-byte letters; 500 is not a multiple of 3
+	f.q.handlers[JobDedupe] = func(context.Context, *Job) error { return errors.New(long) }
+	f.ingestKind(t, "a", support.IntakeBug)
+	f.work(t)
+	parked, _ := f.q.Parked(context.Background(), dev)
+	if len(parked) != 1 {
+		t.Fatalf("parked: %+v", parked)
+	}
+	got := parked[0].LastError
+	if !utf8.ValidString(got) || len(got) > maxErrorText || len(got) < maxErrorText-3 || !strings.HasPrefix(long, got) {
+		t.Fatalf("stored error: valid=%v len=%d", utf8.ValidString(got), len(got))
+	}
+}
+
+func TestCancelledHandlerIsNotAFailedTry(t *testing.T) {
+	f := newFixture(t, ladderOf(), nil)
+	f.q.retryDelays = []time.Duration{0}
+	f.q.maxTries = 1
+	errs := f.errors()
+	ctx, cancel := context.WithCancel(context.Background())
+	f.q.handlers[JobDedupe] = func(ctx context.Context, _ *Job) error { cancel(); return ctx.Err() }
+	f.ingestKind(t, "a", support.IntakeBug)
+	if _, err := f.q.Work(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if parked, _ := f.q.Parked(context.Background(), dev); len(parked) != 0 {
+		t.Fatalf("a cancelled job was parked: %+v", parked)
+	}
+	for _, e := range *errs {
+		if e.Op == "job" || e.Op == "ingest" {
+			t.Fatalf("error event after cancel: %+v", e)
+		}
+	}
+	// The job is left to its lease with no try counted.
+	j, err := f.store.ClaimJob(context.Background(), "other", time.Minute, f.now.Add(jobLease+time.Second))
+	if err != nil || j == nil || j.Kind != JobDedupe || j.Tries != 0 {
+		t.Fatalf("job after cancel: %+v %v", j, err)
+	}
+}
