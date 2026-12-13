@@ -3,6 +3,7 @@ package money
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,7 +18,7 @@ import (
 )
 
 const goodBody = `{"result":"success","base_code":"USD","time_last_update_unix":1765584000,
-"rates":{"USD":1,"LKR":300.5,"EUR":0.91,"GBP":0.79,"INR":84.1,"AED":3.6725,"SAR":3.75,"JPY":151.2,"KWD":0.307,"BHD":0.376,"OMR":0.385,"XYZ":-1}}`
+"rates":{"USD":1,"LKR":300.5,"EUR":0.91,"GBP":0.79,"INR":84.1,"AED":3.6725,"SAR":3.75,"JPY":151.2,"KWD":0.307,"BHD":0.376,"OMR":0.385}}`
 
 func newStore(t *testing.T) *SQLStore {
 	t.Helper()
@@ -51,9 +52,6 @@ func TestSyncSavesAndServesRates(t *testing.T) {
 	if cur.PerUSD["LKR"] != 300.5 || !cur.FetchedAt.Equal(time.Unix(1765584000, 0)) {
 		t.Fatalf("%+v", cur)
 	}
-	if _, ok := cur.PerUSD["XYZ"]; ok {
-		t.Fatal("negative rate must be dropped")
-	}
 	saved, err := store.Load(ctx)
 	if err != nil || saved.PerUSD["LKR"] != 300.5 || !saved.FetchedAt.Equal(cur.FetchedAt) {
 		t.Fatalf("store: %+v %v", saved, err)
@@ -74,6 +72,12 @@ func TestSyncKeepsOldRatesOnBadResponse(t *testing.T) {
 			io.WriteString(w, `{"result":"success","base_code":"USD","time_last_update_unix":1765590000,"rates":{"USD":0,"LKR":0,"EUR":0,"GBP":0,"INR":0,"AED":0,"SAR":0,"JPY":0,"KWD":0,"BHD":0,"OMR":0}}`)
 		},
 		func(w http.ResponseWriter) { io.WriteString(w, `{"result":"success","base_code":"EUR",`) },
+		func(w http.ResponseWriter) { // one broken rate in an otherwise good answer
+			io.WriteString(w, `{"result":"success","base_code":"USD","time_last_update_unix":1765590000,"rates":{"USD":1,"LKR":0,"EUR":0.9,"GBP":0.8,"INR":92,"AED":4,"SAR":4.1,"JPY":160,"KWD":0.33,"BHD":0.41,"OMR":0.42}}`)
+		},
+		func(w http.ResponseWriter) { // no USD
+			io.WriteString(w, `{"result":"success","base_code":"USD","time_last_update_unix":1765590000,"rates":{"LKR":301,"EUR":0.9,"GBP":0.8,"INR":92,"AED":4,"SAR":4.1,"JPY":160,"KWD":0.33,"BHD":0.41,"OMR":0.42}}`)
+		},
 		func(w http.ResponseWriter) {
 			io.WriteString(w, `{"result":"success","base_code":"EUR","time_last_update_unix":1765590000,"rates":{"USD":1.1,"LKR":330,"GBP":0.8,"INR":92,"AED":4,"SAR":4.1,"JPY":160,"KWD":0.33,"BHD":0.41,"OMR":0.42}}`)
 		},
@@ -133,7 +137,81 @@ func TestStartSyncsOnlyWhenStale(t *testing.T) {
 	}
 	s2 := NewSyncer(NewOpenERAPI(srv.URL, nil), store, quiet())
 	s2.Start(ctx, time.Hour, 24*time.Hour)
-	if hits.Load() != 1 || s2.Current().PerUSD["LKR"] != 300.5 {
+	if s2.Current().PerUSD["LKR"] != 299 {
+		t.Fatal("stored rates must be served at once", s2.Current())
+	}
+	waitFor(t, func() bool { return s2.Current().PerUSD["LKR"] == 300.5 })
+	if hits.Load() != 1 {
 		t.Fatal("stale rates must be refetched", hits.Load(), s2.Current())
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatal("timed out")
+}
+
+func TestStartBlocksOnlyWithoutStoredRates(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, goodBody) }))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := NewSyncer(NewOpenERAPI(srv.URL, nil), newStore(t), quiet())
+	s.Start(ctx, time.Hour, 24*time.Hour)
+	if s.Current().PerUSD["LKR"] != 300.5 {
+		t.Fatal("empty store: Start must sync before returning", s.Current())
+	}
+}
+
+func TestSyncRetriesSoonAfterFailure(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) <= 2 {
+			w.WriteHeader(500)
+			return
+		}
+		io.WriteString(w, goodBody)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := NewSyncer(NewOpenERAPI(srv.URL, nil), newStore(t), quiet())
+	s.retry = 10 * time.Millisecond
+	s.Start(ctx, time.Hour, 24*time.Hour) // first sync fails; daily tick is an hour away
+	waitFor(t, func() bool { return s.Current().PerUSD["LKR"] == 300.5 })
+}
+
+type failingStore struct{ Store }
+
+func (failingStore) Save(context.Context, Rates, string) error { return errors.New("no table") }
+
+func TestSyncServesRatesWhenSaveFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, goodBody) }))
+	defer srv.Close()
+	s := NewSyncer(NewOpenERAPI(srv.URL, nil), failingStore{newStore(t)}, quiet())
+	if err := s.Sync(context.Background()); err == nil {
+		t.Fatal("save error must be reported")
+	}
+	if s.Current().PerUSD["LKR"] != 300.5 {
+		t.Fatal("fetched rates must be served even when saving fails", s.Current())
+	}
+}
+
+func TestSaveTwiceKeepsOneRowPerCurrency(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	at := time.Unix(1765584000, 0)
+	_ = st.Save(ctx, Rates{PerUSD: map[string]float64{"LKR": 300, "EUR": 0.9}, FetchedAt: at}, "t")
+	if err := st.Save(ctx, Rates{PerUSD: map[string]float64{"LKR": 301}, FetchedAt: at.Add(time.Hour)}, "t"); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := st.Load(ctx)
+	if len(r.PerUSD) != 1 || r.PerUSD["LKR"] != 301 || !r.FetchedAt.Equal(at.Add(time.Hour)) {
+		t.Fatal(r)
 	}
 }

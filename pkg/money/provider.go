@@ -74,13 +74,19 @@ func (p openERAPI) Fetch(ctx context.Context) (Rates, error) {
 		return Rates{}, errors.New("money: rates without a publish time")
 	}
 	out := Rates{PerUSD: make(map[string]float64, len(body.Rates)), FetchedAt: time.Unix(body.Updated, 0)}
+	// One broken rate means the answer can't be trusted: refuse all of it,
+	// so the stored rates (which age out on their own) stay.
 	for code, v := range body.Rates {
-		if v > 0 && !math.IsInf(v, 0) && !math.IsNaN(v) {
-			out.PerUSD[strings.ToUpper(code)] = v
+		if !(v > 0) || math.IsInf(v, 0) {
+			return Rates{}, fmt.Errorf("money: bad rate %v for %s", v, code)
 		}
+		out.PerUSD[strings.ToUpper(code)] = v
+	}
+	if usd, ok := out.PerUSD["USD"]; !ok || math.Abs(usd-1) > 1e-6 {
+		return Rates{}, errors.New("money: rates without USD = 1")
 	}
 	if len(out.PerUSD) < minRates {
-		return Rates{}, fmt.Errorf("money: only %d usable rates", len(out.PerUSD))
+		return Rates{}, fmt.Errorf("money: only %d rates", len(out.PerUSD))
 	}
 	return out, nil
 }

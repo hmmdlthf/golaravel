@@ -66,22 +66,24 @@ func (s *SQLStore) Load(ctx context.Context) (Rates, error) {
 	return r, rows.Err()
 }
 
-// Save replaces the stored snapshot with r in one transaction.
+// Save replaces the stored snapshot with r in one transaction. Rows are
+// upserted, so two instances saving at once don't collide; currencies r no
+// longer has are removed.
 func (s *SQLStore) Save(ctx context.Context, r Rates, source string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "DELETE FROM "+s.table); err != nil {
-		return err
-	}
-	ins := s.d.Rebind("INSERT INTO " + s.table + " (currency, per_usd, fetched_at, source) VALUES (?, ?, ?, ?)")
+	ins := s.d.Rebind(s.d.Upsert(s.table, "currency", "per_usd", "fetched_at", "source"))
 	at := r.FetchedAt.UTC()
 	for code, v := range r.PerUSD {
 		if _, err := tx.ExecContext(ctx, ins, code, v, at, source); err != nil {
 			return err
 		}
+	}
+	if _, err := tx.ExecContext(ctx, s.d.Rebind("DELETE FROM "+s.table+" WHERE fetched_at <> ?"), at); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

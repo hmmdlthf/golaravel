@@ -21,11 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     rate (false when a rate is missing or not positive) and `Fresh`.
   - `Round` with `none`, `whole` and `99` (up to the next .99; whole units for currencies without
     cents) and `Format` (`USD 1,234.50`, `JPY 1,234`, `KWD 1.235`).
-  - `NewOpenERAPI`, a provider for ExchangeRate-API's keyless daily feed; bad answers (HTTP errors,
-    `"result":"error"`, another base, fewer than 10 usable rates) are refused and non-positive rates
-    dropped. Its terms require the credit "Rates by ExchangeRate-API".
-  - `SQLStore` (one table; `Migrate` for apps without their own migrations) and `Syncer`, which keeps
-    the snapshot in memory, keeps the old rates when a sync fails and refreshes on a ticker (`Start`).
+  - `NewOpenERAPI`, a provider for ExchangeRate-API's keyless daily feed; a bad answer (HTTP error,
+    `"result":"error"`, another base, no USD, any zero or negative rate, fewer than 10 rates) is refused
+    whole. Its terms require the credit "Rates by ExchangeRate-API".
+  - `SQLStore` (one table, upserted; `Migrate` for apps without their own migrations) and `Syncer`,
+    which serves the snapshot from memory, keeps the old rates when a fetch fails, retries an hour
+    later, and syncs daily (`Start`, which waits for the network only when nothing is stored).
 
 ---
 

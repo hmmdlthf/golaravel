@@ -48,14 +48,16 @@ rates.Start(ctx, 24*time.Hour, 24*time.Hour) // load, sync now if older than a d
 snap := rates.Current()                      // from memory; never calls the network
 ```
 
-The table is `(currency, per_usd, fetched_at, source)`. `Start` loads the stored snapshot and syncs
-before it returns when the snapshot is missing or older than `staleAfter` (up to the 15 second HTTP
-timeout), then syncs on a ticker until `ctx` ends. A failed sync is logged and the old rates stay.
+The table is `(currency, per_usd, fetched_at, source)`. `Start` loads the stored snapshot and returns
+at once, syncing in the background when the snapshot is older than `staleAfter`; only when nothing is
+stored does it wait for the first sync (up to the 15 second HTTP timeout). It then syncs every interval
+until `ctx` ends, and an hour after a sync that failed. A failed fetch is logged and the old rates stay;
+if only saving fails, the fetched rates are still served from memory.
 
 `NewOpenERAPI` reads ExchangeRate-API's free, keyless feed
-(`https://open.er-api.com/v6/latest/USD`, updated daily). It refuses HTTP errors, a `"result"` other
-than `success`, a base other than USD and answers with fewer than 10 usable rates, and drops zero or
-negative rates.
+(`https://open.er-api.com/v6/latest/USD`, updated daily). It refuses the whole answer on an HTTP error,
+a `"result"` other than `success`, a base other than USD, a missing USD rate, any zero, negative or
+infinite rate, or fewer than 10 rates.
 
 **Credit required:** the feed's terms ask every page that shows converted prices to carry the text
 "Rates by ExchangeRate-API" linking to https://www.exchangerate-api.com.
