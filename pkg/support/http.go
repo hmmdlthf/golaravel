@@ -492,7 +492,11 @@ func (h *handlers) createTicket(c *gcontext.Context) error {
 	if err != nil {
 		return h.serverError(c, t.ID, err)
 	}
-	return c.JSON(http.StatusCreated, map[string]any{"ticket": tj, "reply": h.optionalMessage(reply)})
+	out := map[string]any{"ticket": tj, "reply": h.optionalMessage(reply)}
+	if cur, err := h.svc.Store().GetTicket(c.Context(), t.ID); err == nil {
+		h.addWalk(c, out, cur)
+	}
+	return c.JSON(http.StatusCreated, out)
 }
 
 func (h *handlers) listTickets(c *gcontext.Context) error {
@@ -543,7 +547,17 @@ func (h *handlers) sent(c *gcontext.Context, ticketID string, msg, reply *Suppor
 	if err != nil {
 		return h.serverError(c, ticketID, err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{"message": h.messageJSON(msg), "reply": h.optionalMessage(reply), "ticket": ticketState(t)})
+	out := map[string]any{"message": h.messageJSON(msg), "reply": h.optionalMessage(reply), "ticket": ticketState(t)}
+	h.addWalk(c, out, t)
+	return c.JSON(http.StatusOK, out)
+}
+
+// addWalk adds the ticket's walk to an answer when it has an active or
+// paused one.
+func (h *handlers) addWalk(c *gcontext.Context, out map[string]any, t *Ticket) {
+	if w := h.svc.activeWalk(c.Context(), t); w != nil {
+		out["walk"] = w
+	}
 }
 
 func (h *handlers) postVoice(c *gcontext.Context) error {

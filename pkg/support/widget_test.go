@@ -108,3 +108,14 @@ func TestWidgetCSRFMatchesMiddleware(t *testing.T) {
 		}
 	}
 }
+
+func TestWidgetGuideAttribute(t *testing.T) {
+	out := renderWidget(t, WidgetProps{Endpoint: "/support", Guide: "/support/guide"})
+	if !strings.Contains(out, `data-guide-endpoint="/support/guide"`) {
+		t.Errorf("render lacks data-guide-endpoint:\n%s", out)
+	}
+	none := renderWidget(t, WidgetProps{Endpoint: "/support"})
+	if strings.Contains(none, "data-guide") {
+		t.Errorf("no guide still renders an attribute:\n%s", none)
+	}
+}

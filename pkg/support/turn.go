@@ -88,12 +88,16 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 	if rules != "" {
 		tools = append(slices.Clone(turnTools), refuseTool)
 	}
+	guide := s.guideFor(ctx, fresh)
+	if guide != nil {
+		tools = append(slices.Clone(tools), guideTools...)
+	}
 	req := ai.Request{
-		System:   s.instruction(ctx, fresh, lang, rules),
+		System:   s.instruction(ctx, fresh, lang, rules, guide),
 		Messages: withUserText(history(fresh.Messages), userText),
 		Tools:    tools,
 	}
-	run := &toolRun{s: s, ticketID: t.ID, userText: userText, lang: lang, recordingID: turnRecording(fresh.Messages), canRefuse: rules != ""}
+	run := &toolRun{s: s, ticketID: t.ID, userText: userText, lang: lang, recordingID: turnRecording(fresh.Messages), canRefuse: rules != "", guide: guide}
 
 	for range maxTurnRounds {
 		res, err := p.Complete(ctx, req)
@@ -178,8 +182,9 @@ func (s *Service) requestRules(ctx context.Context, t *Ticket) string {
 }
 
 // instruction builds the system prompt for a ticket. rules are the request
-// rules for this turn, or "" for none.
-func (s *Service) instruction(ctx context.Context, t *Ticket, lang, rules string) string {
+// rules for this turn, or "" for none; guide is the guide offered this turn,
+// or nil.
+func (s *Service) instruction(ctx context.Context, t *Ticket, lang, rules string, guide Guide) string {
 	s.mu.RLock()
 	about, name, version, extra := s.about, s.appName, s.appVersion, s.instructions
 	s.mu.RUnlock()
@@ -223,6 +228,12 @@ Rules:
 `)
 	if rules != "" {
 		fmt.Fprintf(&b, "\nRequest rules:\n%s\nWhen a request breaks one of these rules, refuse it in the chat, give the matching rule as the reason, and call refuse_request. Never invent a rule.\n", rules)
+	}
+	if guide != nil {
+		b.WriteString(guideRules)
+		if more := strings.TrimSpace(guide.Context(ctx, t)); more != "" {
+			fmt.Fprintf(&b, "\n%s\n", more)
+		}
 	}
 	if extra != nil {
 		if more := strings.TrimSpace(extra(ctx, t)); more != "" {
@@ -374,6 +385,7 @@ type toolRun struct {
 	handedOff   bool   // hand_to_human succeeded
 	recorded    bool   // report_bug or request_feature recorded something
 	canRefuse   bool   // the turn has request rules, so refuse_request exists
+	guide       Guide  // the guide offered this turn, or nil
 }
 
 // toolStoreFailure is the tool result the model gets when storing failed.
@@ -403,6 +415,26 @@ func (a *args) str(name string, enum ...string) string {
 		return ""
 	}
 	if len(enum) > 0 && !contains(enum, s) {
+		a.problems = append(a.problems, fmt.Sprintf("argument %q must be one of %s, got %q", name, strings.Join(enum, ", "), s))
+		return ""
+	}
+	return s
+}
+
+// optStr reads an optional string argument: "" when absent, a problem when
+// it is not a string or not in enum.
+func (a *args) optStr(name string, enum ...string) string {
+	v, ok := a.m[name]
+	if !ok || v == nil {
+		return ""
+	}
+	s, ok := v.(string)
+	if !ok {
+		a.problems = append(a.problems, fmt.Sprintf("argument %q must be a string", name))
+		return ""
+	}
+	s = strings.TrimSpace(s)
+	if s != "" && len(enum) > 0 && !contains(enum, s) {
 		a.problems = append(a.problems, fmt.Sprintf("argument %q must be one of %s, got %q", name, strings.Join(enum, ", "), s))
 		return ""
 	}
@@ -474,6 +506,12 @@ func (r *toolRun) call(ctx context.Context, tc ai.ToolCall) ai.ToolResult {
 		if a.err() == nil {
 			content, err = r.refuseRequest(ctx, summary, reason)
 		}
+	case "find_screen", "start_walk", "continue_walk":
+		if r.guide == nil {
+			a.problems = append(a.problems, fmt.Sprintf("unknown tool %q", tc.Name))
+			break
+		}
+		content, err = r.guideCall(ctx, a, tc.Name)
 	case "hand_to_human":
 		reason := a.str("reason")
 		if a.err() == nil {

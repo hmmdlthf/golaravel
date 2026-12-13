@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -808,4 +809,96 @@ func TestHTTP_RateLimitPerTenant(t *testing.T) {
 	expect(t, a.do("POST", "/support/tickets", user("u1", "t1"), map[string]any{"message": "again"}), http.StatusTooManyRequests, "")
 	// The same user key in another tenant has its own bucket.
 	a.openTicket(user("u1", "t2"))
+}
+
+func TestWalkInAnswers(t *testing.T) {
+	g := &fakeGuide{}
+	a := newApp(t, appConfig{setup: func(svc *Service) { svc.SetGuide(g) }})
+	walkOf := func(w map[string]any) (map[string]any, bool) {
+		v, ok := w["walk"]
+		if !ok {
+			return nil, false
+		}
+		return v.(map[string]any), true
+	}
+
+	a.fake.Push(&ai.Response{Text: "hi"})
+	w := a.do("POST", "/support/tickets", user("u1", "t1"), map[string]any{"message": "hello"})
+	expect(t, w, http.StatusCreated, "")
+	if _, ok := walkOf(decode(t, w)); ok {
+		t.Fatalf("walk without an active walk: %s", w.Body)
+	}
+	id := decode(t, w)["ticket"].(map[string]any)["id"].(string)
+
+	for _, state := range []string{"active", "paused"} {
+		g.active = &GuideWalk{ID: "W1", Rev: 3, Screen: "products.create", Title: "New product", Path: "/products/new", Mode: "do", State: state}
+		a.fake.Push(&ai.Response{Text: "ok"})
+		w = a.do("POST", "/support/tickets/"+id+"/messages", user("u1", "t1"), map[string]any{"message": "go"})
+		expect(t, w, http.StatusOK, "")
+		wk, ok := walkOf(decode(t, w))
+		if !ok || wk["id"] != "W1" || wk["rev"] != float64(3) || wk["screen"] != "products.create" ||
+			wk["path"] != "/products/new" || wk["mode"] != "do" || wk["state"] != state || wk["title"] != "New product" {
+			t.Fatalf("%s walk: %s", state, w.Body)
+		}
+	}
+
+	g.active = &GuideWalk{ID: "W1", State: "done"}
+	a.fake.Push(&ai.Response{Text: "ok"})
+	w = a.do("POST", "/support/tickets/"+id+"/messages", user("u1", "t1"), map[string]any{"message": "go"})
+	if _, ok := walkOf(decode(t, w)); ok {
+		t.Fatalf("walk in state done: %s", w.Body)
+	}
+
+	// The create route too.
+	g.active = &GuideWalk{ID: "W2", State: "active"}
+	a.fake.Push(&ai.Response{Text: "ok"})
+	w = a.do("POST", "/support/tickets", user("u2", "t1"), map[string]any{"message": "hello"})
+	expect(t, w, http.StatusCreated, "")
+	if wk, ok := walkOf(decode(t, w)); !ok || wk["id"] != "W2" {
+		t.Fatalf("create walk: %s", w.Body)
+	}
+
+	// The voice route.
+	va := newApp(t, appConfig{setup: func(svc *Service) {
+		svc.SetSpeechProcessor(stubSpeech{text: "hello by voice", lang: "en"})
+		svc.SetDisk(storage.NewMemoryDriver())
+		svc.SetGuide(g)
+	}})
+	vid := va.openTicket(user("u1", "t1"))
+	g.active = &GuideWalk{ID: "W3", State: "paused"}
+	va.fake.Push(&ai.Response{Text: "ok"})
+	w = va.do("POST", "/support/tickets/"+vid+"/voice", user("u1", "t1"), voiceBody(t, []byte("abc"), "audio/webm", "3.5"))
+	expect(t, w, http.StatusOK, "")
+	if wk, ok := walkOf(decode(t, w)); !ok || wk["id"] != "W3" {
+		t.Fatalf("voice walk: %s", w.Body)
+	}
+}
+
+func TestWalkInAnswersNoGuide(t *testing.T) {
+	a := newApp(t)
+	a.fake.Push(&ai.Response{Text: "hi"})
+	w := a.do("POST", "/support/tickets", user("u1", "t1"), map[string]any{"message": "hello"})
+	expect(t, w, http.StatusCreated, "")
+	if _, ok := decode(t, w)["walk"]; ok {
+		t.Fatalf("walk with no guide: %s", w.Body)
+	}
+}
+
+func TestWalkInAnswersActiveWalkError(t *testing.T) {
+	g := &fakeGuide{active: &GuideWalk{ID: "W1", State: "active"}, activeEr: errors.New("db down")}
+	a := newApp(t, appConfig{setup: func(svc *Service) { svc.SetGuide(g) }})
+	var mu sync.Mutex
+	var events []any
+	a.svc.OnEvent(func(e any) { mu.Lock(); events = append(events, e); mu.Unlock() })
+	a.fake.Push(&ai.Response{Text: "hi"})
+	w := a.do("POST", "/support/tickets", user("u1", "t1"), map[string]any{"message": "hello"})
+	expect(t, w, http.StatusCreated, "")
+	if _, ok := decode(t, w)["walk"]; ok {
+		t.Fatalf("walk despite error: %s", w.Body)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !hasEvent[*ErrorEvent](events) {
+		t.Fatalf("no ErrorEvent: %v", events)
+	}
 }

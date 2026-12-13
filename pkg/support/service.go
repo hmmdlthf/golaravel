@@ -69,6 +69,7 @@ type Service struct {
 	boundaries   func(ctx context.Context, t *Ticket) string
 	parent       func(ctx context.Context, t *Ticket) string
 	defaultPanel string
+	guide        Guide
 
 	ticketLocks sync.Map // ticket ID -> *sync.Mutex
 }

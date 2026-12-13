@@ -304,6 +304,9 @@
     else if (data.ticket) applyTicket(data.ticket);
     appendMessage(data.message);
     appendMessage(data.reply);
+    if (data.walk) {
+      document.dispatchEvent(new CustomEvent("gl-support:walk", { detail: data.walk }));
+    }
   }
 
   function send(text) {
@@ -508,4 +511,26 @@
   });
 
   humanBtn.hidden = true;
+
+  // --- guide ---
+
+  // The guide overlay lives in its own script and stylesheet, loaded once
+  // when the page mounts the guide routes. It talks to the chat through
+  // document events: the chat sends "gl-support:walk", the overlay sends
+  // "gl-support:minimize" and "gl-support:restore".
+  document.addEventListener("gl-support:minimize", hidePanel);
+  document.addEventListener("gl-support:restore", openPanel);
+
+  var guideEndpoint = (root.getAttribute("data-guide-endpoint") || "").replace(/\/+$/, "");
+  if (guideEndpoint && root.getAttribute("data-guide-loaded") !== "1") {
+    root.setAttribute("data-guide-loaded", "1");
+    var guideCSS = document.createElement("link");
+    guideCSS.rel = "stylesheet";
+    guideCSS.href = guideEndpoint + "/guide.css";
+    document.head.appendChild(guideCSS);
+    var guideJS = document.createElement("script");
+    guideJS.src = guideEndpoint + "/guide.js";
+    guideJS.defer = true;
+    document.head.appendChild(guideJS);
+  }
 })();
