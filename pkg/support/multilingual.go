@@ -130,3 +130,19 @@ func (p *DefaultSpeechProcessor) ProcessVoice(ctx context.Context, audioBytes []
 	}
 	return "", "", "", ErrVoiceNotConfigured
 }
+
+// VoiceAvailable reports whether the service can transcribe voice notes: a
+// speech processor is set and, for the default one, a custom handler.
+func (s *Service) VoiceAvailable() bool {
+	s.mu.RLock()
+	sp := s.speechProcessor
+	s.mu.RUnlock()
+	switch p := sp.(type) {
+	case nil:
+		return false
+	case *DefaultSpeechProcessor:
+		return p != nil && p.customHandler != nil
+	default:
+		return true
+	}
+}

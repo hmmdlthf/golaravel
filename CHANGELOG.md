@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`pkg/support`**: `GET {prefix}/config` (signed-in users) answers the mount's limits and whether voice notes
+  are accepted: `{"max_message_len", "max_recording_bytes", "max_recording_seconds", "voice"}`, with
+  `Cache-Control: private, no-store`. For app clients that check before sending.
+- **`pkg/support`**: `Options.SkipBroadcast`. A `Mount` with it serves the routes but does not send the
+  service's events to `Hub`; set it on every mount after the first for one service, such as a second,
+  CSRF-free mount for bearer-token apps (see "App clients (Flutter)" in `docs/support-chat.md`).
+- **`pkg/support`**: `Service.VoiceAvailable()` reports whether a speech processor that can transcribe is set
+  (the default processor counts only with a custom handler).
+
 ---
 
 ## [v1.42.0] - 2026-12-14

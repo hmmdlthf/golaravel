@@ -44,6 +44,10 @@ type Options struct {
 	MaxRecordingSeconds float64 // default 120
 	MessagesPerMinute   int     // default 20, per tenant and user key
 	VoicePerMinute      int     // default 5, per tenant and user key
+
+	// SkipBroadcast: Mount serves the routes but does not send the service's
+	// events to Hub; set it on every Mount after the first for one Service.
+	SkipBroadcast bool
 }
 
 const (
@@ -59,7 +63,7 @@ func TicketChannel(ticketID string) string { return ticketChannelBase + ticketID
 
 // Mount registers the support chat routes under prefix:
 //
-//	POST /tickets, GET /tickets, GET /tickets/{id},
+//	GET /config, POST /tickets, GET /tickets, GET /tickets/{id},
 //	POST /tickets/{id}/messages, /voice and /human,
 //	GET /events (server-sent events), GET /recordings/{id},
 //	GET /widget.js and GET /widget.css (the chat widget's assets, public),
@@ -67,7 +71,7 @@ func TicketChannel(ticketID string) string { return ticketChannelBase + ticketID
 //	POST /staff/tickets/{id}/messages and /resolve.
 //
 // Each ticket's messages and state changes are broadcast on
-// TicketChannel(id) through Options.Hub.
+// TicketChannel(id) through Options.Hub, unless Options.SkipBroadcast is set.
 func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	if opts.User == nil {
 		panic("support: Mount needs Options.User")
@@ -93,7 +97,9 @@ func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	prefix = strings.TrimRight(prefix, "/")
 	h := &handlers{svc: svc, opts: opts, prefix: prefix}
 
-	svc.OnEvent(h.broadcast)
+	if !opts.SkipBroadcast {
+		svc.OnEvent(h.broadcast)
+	}
 
 	msgLimit := ratelimit.ThrottleMax(opts.MessagesPerMinute, time.Minute, func(c *gcontext.Context) string {
 		return rateKey("msg", currentUser(c))
@@ -105,6 +111,7 @@ func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	r.GET(prefix+"/widget.js", assetHandler("text/javascript; charset=utf-8", widgetJS))
 	r.GET(prefix+"/widget.css", assetHandler("text/css; charset=utf-8", widgetCSS))
 
+	r.GET(prefix+"/config", h.requireUser, h.config)
 	r.POST(prefix+"/tickets", h.requireUser, msgLimit, h.createTicket)
 	r.GET(prefix+"/tickets", h.requireUser, h.listTickets)
 	r.GET(prefix+"/tickets/{id}", h.requireUser, h.showTicket)
@@ -497,6 +504,18 @@ func (h *handlers) createTicket(c *gcontext.Context) error {
 		h.addWalk(c, out, cur)
 	}
 	return c.JSON(http.StatusCreated, out)
+}
+
+// config answers the limits a client checks before sending, and whether
+// voice notes are accepted.
+func (h *handlers) config(c *gcontext.Context) error {
+	c.SetHeader("Cache-Control", "private, no-store")
+	return c.JSON(http.StatusOK, map[string]any{
+		"max_message_len":       h.opts.MaxMessageLen,
+		"max_recording_bytes":   h.opts.MaxRecordingBytes,
+		"max_recording_seconds": h.opts.MaxRecordingSeconds,
+		"voice":                 h.svc.VoiceAvailable(),
+	})
 }
 
 func (h *handlers) listTickets(c *gcontext.Context) error {
