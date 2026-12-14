@@ -116,8 +116,10 @@ class SupportClient {
   /// reconnects after 1, 2, 4, 8, 16, then every 30 s, and after each
   /// reconnect a [ResyncEvent] carries the whole ticket, so nothing missed
   /// is lost. With no `connected` within 10 s, after 3 failed attempts in a
-  /// row, or when [polling] is set, it polls the ticket every
-  /// [pollInterval] instead. A 401, 403 or 404 ends the stream with that
+  /// row, or when [polling] is set, it polls the ticket at once and then
+  /// every [pollInterval] instead, each poll a [ResyncEvent]; a poll that
+  /// works or fails is a [ConnectionEvent] when that changes. A 401, 403 or
+  /// 404 ends the stream with that
   /// [GoLaravelHttpError]; nothing is retried.
   Stream<TicketEvent> events(String ticketId) => ticketEvents(
         open: () => _openEvents(ticketId),

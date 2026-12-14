@@ -132,6 +132,7 @@ void main() {
       send(body, 'connected', connected);
       send(body, 'message', msg('m2'));
       send(body, 'typing', {'who': 'agent'}); // unknown: ignored
+      send(body, 'ticket', {'mode': 'live'}); // malformed: dropped
       send(body, 'ticket', {'mode': 'live', 'status': 'escalated'});
       async.flushMicrotasks();
 
@@ -183,7 +184,7 @@ void main() {
     });
   });
 
-  test('backoff doubles while reconnecting', () {
+  test('backoff resets after connected and doubles while failing', () {
     fakeAsync((async) {
       final srv = FakeEvents();
       open(srv).events('T1').listen((_) {});
@@ -210,7 +211,8 @@ void main() {
       async.elapse(const Duration(milliseconds: 1999));
       expect(failing.requests, hasLength(2));
       async.elapse(const Duration(milliseconds: 1));
-      expect(failing.requests, hasLength(3));
+      // The third failure also starts polling; count the stream attempts.
+      expect(failing.paths.where((p) => p.endsWith('/events')), hasLength(3));
     });
   });
 
@@ -227,18 +229,20 @@ void main() {
 
       async.elapse(const Duration(seconds: 1)); // 10 s without connected
       expect(srv.bodies.single.hasListener, isFalse); // the stream is closed
-      expect(got, [live(false)]);
-
-      async.elapse(const Duration(seconds: 5));
+      // The first poll goes out at once.
       expect(srv.paths, ['/app/support/events', '/app/support/tickets/T1']);
-      async.elapse(const Duration(seconds: 5));
+      expect(got, [live(false), live(true), resync]);
+
+      async.elapse(const Duration(seconds: 4));
+      expect(srv.requests, hasLength(2));
+      async.elapse(const Duration(seconds: 1));
       expect(srv.paths, ['/app/support/events', '/app/support/tickets/T1', '/app/support/tickets/T1']);
-      expect(got, [live(false), resync, resync]);
+      expect(got, [live(false), live(true), resync, resync]);
 
       // A late connected on the dropped stream changes nothing.
       expect(() => send(srv.bodies.single, 'connected', connected), returnsNormally);
       async.flushMicrotasks();
-      expect(got, [live(false), resync, resync]);
+      expect(got, [live(false), live(true), resync, resync]);
     });
   });
 
@@ -247,15 +251,17 @@ void main() {
       final srv = FakeEvents(events: (_) => json({'error': 'oops'}, 500));
       final got = <TicketEvent>[];
       open(srv).events('T1').listen(got.add);
-      async.elapse(const Duration(seconds: 3)); // attempts at 0, 1 and 3 s
-      expect(srv.paths, List.filled(3, '/app/support/events'));
+      async.elapse(const Duration(milliseconds: 2999));
+      expect(srv.paths, List.filled(2, '/app/support/events'));
+      async.elapse(const Duration(milliseconds: 1)); // attempts at 0, 1 and 3 s
+      // The third failure switches to polling, which polls at once.
+      expect(srv.paths, [...List.filled(3, '/app/support/events'), '/app/support/tickets/T1']);
 
-      async.elapse(const Duration(seconds: 5));
-      expect(srv.paths.last, '/app/support/tickets/T1');
       async.elapse(const Duration(seconds: 60));
       expect(srv.paths.where((p) => p.endsWith('/events')), hasLength(3));
-      expect(got.first, live(false));
-      expect(got.skip(1), everyElement(resync));
+      expect(srv.paths.where((p) => p.endsWith('/tickets/T1')), hasLength(13)); // at 3, 8, ..., 63 s
+      expect(got.take(2), [live(false), live(true)]);
+      expect(got.skip(2), everyElement(resync));
     });
   });
 
@@ -264,20 +270,19 @@ void main() {
       final srv = FakeEvents();
       final got = <TicketEvent>[];
       open(srv, polling: true).events('T1').listen(got.add, onError: (Object e) => fail('$e'));
-      async.flushMicrotasks();
-      expect(srv.requests, isEmpty);
-
-      async.elapse(const Duration(seconds: 5));
-      expect(got, [resync]);
+      async.flushMicrotasks(); // polls at once
+      expect(got, [live(true), resync]);
 
       srv.offline = true; // network errors keep polling
       async.elapse(const Duration(seconds: 5));
-      expect(got, [resync]);
+      expect(got, [live(true), resync, live(false)]);
+      async.elapse(const Duration(seconds: 5));
+      expect(got, [live(true), resync, live(false)]); // no repeat
       srv.offline = false;
       async.elapse(const Duration(seconds: 5));
-      expect(got, [resync, resync]);
+      expect(got, [live(true), resync, live(false), live(true), resync]);
 
-      expect(srv.paths, List.filled(3, '/app/support/tickets/T1'));
+      expect(srv.paths, List.filled(4, '/app/support/tickets/T1')); // at 0, 5, 10, 15 s
       expect(srv.requests.every((r) => r.headers['Accept'] == 'application/json'), isTrue);
     });
   });
@@ -303,7 +308,7 @@ void main() {
       final errors = <Object>[];
       var done = false;
       open(srv, polling: true).events('T1').listen((_) {}, onError: errors.add, onDone: () => done = true);
-      async.elapse(const Duration(seconds: 5));
+      async.flushMicrotasks(); // the first poll goes out at once
 
       expect(errors.single, isA<GoLaravelHttpError>().having((e) => e.status, 'status', 403));
       expect(done, isTrue);
@@ -321,9 +326,11 @@ void main() {
       async.flushMicrotasks();
       expect(srv.bodies.single.hasListener, isTrue);
 
-      sub.cancel();
+      var cancelled = false;
+      sub.cancel().then((_) => cancelled = true);
       async.flushMicrotasks();
       expect(srv.bodies.single.hasListener, isFalse);
+      expect(cancelled, isTrue); // cancel does not wait for another event
       async.elapse(const Duration(minutes: 5));
       expect(srv.requests, hasLength(1));
     });

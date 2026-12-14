@@ -36,7 +36,8 @@ class ResyncEvent extends TicketEvent {
   final SupportTicket ticket;
 }
 
-/// The stream connected ([live]) or dropped. Not sent while polling.
+/// Updates arrive ([live]) or not: the stream connected or dropped, or,
+/// while polling, a poll succeeded or failed. Sent on changes only.
 class ConnectionEvent extends TicketEvent {
   const ConnectionEvent(this.live);
 
@@ -57,28 +58,46 @@ class SseEvent {
 /// Reads server-sent events from UTF-8 [bytes]: `\n` or `\r\n` line ends,
 /// multi-line `data:` joined with `\n`, `:` comments ignored. An event not
 /// finished by a blank line when the stream ends is dropped.
-Stream<SseEvent> parseSse(Stream<List<int>> bytes) async* {
-  var event = '';
-  final data = <String>[];
-  await for (final line in bytes.transform(utf8.decoder).transform(const LineSplitter())) {
+///
+/// Pausing or cancelling the result pauses or cancels [bytes] at once, so
+/// cancelling closes the response.
+Stream<SseEvent> parseSse(Stream<List<int>> bytes) => Stream<SseEvent>.eventTransformed(
+    bytes.transform(utf8.decoder).transform(const LineSplitter()), (sink) => _SseFramer(sink));
+
+/// Turns lines into [SseEvent]s, synchronously.
+class _SseFramer implements EventSink<String> {
+  _SseFramer(this._out);
+
+  final EventSink<SseEvent> _out;
+  var _event = '';
+  final _data = <String>[];
+
+  @override
+  void add(String line) {
     if (line.isEmpty) {
-      if (data.isNotEmpty) yield SseEvent(event.isEmpty ? 'message' : event, data.join('\n'));
-      event = '';
-      data.clear();
-      continue;
+      if (_data.isNotEmpty) _out.add(SseEvent(_event.isEmpty ? 'message' : _event, _data.join('\n')));
+      _event = '';
+      _data.clear();
+      return;
     }
-    if (line.startsWith(':')) continue;
+    if (line.startsWith(':')) return;
     final colon = line.indexOf(':');
     final field = colon < 0 ? line : line.substring(0, colon);
     var value = colon < 0 ? '' : line.substring(colon + 1);
     if (value.startsWith(' ')) value = value.substring(1);
     switch (field) {
       case 'event':
-        event = value;
+        _event = value;
       case 'data':
-        data.add(value);
+        _data.add(value);
     }
   }
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) => _out.addError(error, stackTrace);
+
+  @override
+  void close() => _out.close();
 }
 
 /// Waits before reconnect [attempt] (from 0): 1, 2, 4, 8, 16, then 30 s.
@@ -138,7 +157,7 @@ class _TicketEvents {
 
   void _start() {
     if (_polling) {
-      _poll(_pollInterval);
+      _pollNow();
     } else {
       _connect();
     }
@@ -192,7 +211,7 @@ class _TicketEvents {
       if (gen != _gen) return;
       unawaited(_drop());
       _setLive(false);
-      _poll(_pollInterval);
+      _pollNow();
     });
     unawaited(_open().then((body) {
       if (_closed || gen != _gen) {
@@ -230,8 +249,9 @@ class _TicketEvents {
         }
       case 'ticket':
         final json = _object(e.data);
-        if (json == null) return;
-        _emit(TicketStateEvent(_str(json['mode']), _str(json['status'])));
+        final mode = json?['mode'], status = json?['status'];
+        if (mode is! String || status is! String) return; // malformed: dropped
+        _emit(TicketStateEvent(mode, status));
     }
   }
 
@@ -261,35 +281,41 @@ class _TicketEvents {
     unawaited(_drop());
     _setLive(false);
     if (!_connected && ++_failures >= 3) {
-      _poll(_pollInterval);
+      _pollNow();
       return;
     }
     final wait = _backoff(_attempt++);
     _timer = Timer(err == null ? wait : _atLeast(wait, err), _connect);
   }
 
-  /// Polls the ticket every [_pollInterval], starting after [wait].
+  /// Polls the ticket now, then every [_pollInterval].
+  void _pollNow() => unawaited(_pollOnce());
+
+  /// Schedules the next poll after [wait].
   void _poll(Duration wait) {
     if (_closed) return;
-    _timer = Timer(wait, () async {
-      var next = _pollInterval;
-      try {
-        final ticket = await _resync();
-        if (_closed) return;
-        _emit(ResyncEvent(ticket));
-      } catch (err) {
-        if (_closed) return;
-        if (_fatal(err)) {
-          _fail(err);
-          return;
-        }
-        next = _atLeast(next, err); // network or server trouble: keep polling
-      }
-      _poll(next);
-    });
+    _timer = Timer(wait, _pollNow);
   }
 
-  static String _str(Object? v) => v is String ? v : '';
+  Future<void> _pollOnce() async {
+    if (_closed) return;
+    var next = _pollInterval;
+    try {
+      final ticket = await _resync();
+      if (_closed) return;
+      _setLive(true);
+      _emit(ResyncEvent(ticket));
+    } catch (err) {
+      if (_closed) return;
+      if (_fatal(err)) {
+        _fail(err);
+        return;
+      }
+      _setLive(false);
+      next = _atLeast(next, err); // network or server trouble: keep polling
+    }
+    _poll(next);
+  }
 
   static Map<String, dynamic>? _object(String data) {
     try {
