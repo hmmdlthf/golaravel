@@ -1,0 +1,194 @@
+// The JSON shapes of pkg/support's user routes (http.go: messageJSON,
+// ticketJSON, sent, config).
+
+import 'dart:typed_data';
+
+/// The limits the server checks, from `GET {prefix}/config`.
+class SupportConfig {
+  const SupportConfig({
+    required this.maxMessageLen,
+    required this.maxRecordingBytes,
+    required this.maxRecordingSeconds,
+    required this.voice,
+  });
+
+  factory SupportConfig.fromJson(Map<String, dynamic> json) => SupportConfig(
+        maxMessageLen: (json['max_message_len'] as num).toInt(),
+        maxRecordingBytes: (json['max_recording_bytes'] as num).toInt(),
+        maxRecordingSeconds: (json['max_recording_seconds'] as num).toDouble(),
+        voice: json['voice'] == true,
+      );
+
+  /// Longest message, in Unicode code points (`text.runes.length`).
+  final int maxMessageLen;
+
+  /// Largest voice note, in bytes.
+  final int maxRecordingBytes;
+
+  /// Longest voice note, in seconds.
+  final double maxRecordingSeconds;
+
+  /// Whether the server accepts voice notes.
+  final bool voice;
+}
+
+/// One message of a ticket.
+class SupportMessage {
+  const SupportMessage({
+    required this.id,
+    required this.ticketId,
+    required this.senderType,
+    required this.senderName,
+    required this.content,
+    required this.createdAt,
+    this.senderRole,
+    this.recordingId,
+  });
+
+  /// Reads the server's form. Its `audio_url` is ignored: it carries the
+  /// prefix of whichever mount broadcast it; use
+  /// `SupportClient.recording` with [recordingId] instead.
+  factory SupportMessage.fromJson(Map<String, dynamic> json) => SupportMessage(
+        id: json['id'] as String,
+        ticketId: json['ticket_id'] as String? ?? '',
+        senderType: json['sender_type'] as String? ?? '',
+        senderName: json['sender_name'] as String? ?? '',
+        content: json['content'] as String? ?? '',
+        createdAt: DateTime.parse(json['created_at'] as String),
+        senderRole: _nonEmpty(json['sender_role']),
+        recordingId: _nonEmpty(json['recording_id']),
+      );
+
+  final String id;
+  final String ticketId;
+
+  /// `user`, `ai`, `agent` or `system`.
+  final String senderType;
+  final String senderName;
+  final String? senderRole;
+  final String content;
+
+  /// Set when the message is a voice note.
+  final String? recordingId;
+  final DateTime createdAt;
+
+  bool get isUser => senderType == 'user';
+  bool get isAi => senderType == 'ai';
+  bool get isAgent => senderType == 'agent';
+  bool get isSystem => senderType == 'system';
+  bool get hasAudio => recordingId != null;
+}
+
+/// A support conversation.
+class SupportTicket {
+  SupportTicket({
+    required this.id,
+    required this.subject,
+    required this.mode,
+    required this.status,
+    required this.createdAt,
+    required this.updatedAt,
+    List<SupportMessage> messages = const [],
+  }) : messages = List.unmodifiable(messages);
+
+  /// Reads the server's form. The ticket list carries no messages.
+  factory SupportTicket.fromJson(Map<String, dynamic> json) => SupportTicket(
+        id: json['id'] as String,
+        subject: json['subject'] as String? ?? '',
+        mode: json['mode'] as String? ?? '',
+        status: json['status'] as String? ?? '',
+        createdAt: DateTime.parse(json['created_at'] as String),
+        updatedAt: DateTime.parse(json['updated_at'] as String),
+        messages: [
+          for (final m in (json['messages'] as List?) ?? const [])
+            SupportMessage.fromJson((m as Map).cast<String, dynamic>()),
+        ],
+      );
+
+  final String id;
+  final String subject;
+
+  /// `ai` or `live` (a person answers).
+  final String mode;
+
+  /// `open`, `pending`, `escalated`, `resolved` or `closed`.
+  final String status;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  /// Oldest first; empty in the ticket list.
+  final List<SupportMessage> messages;
+
+  bool get isLive => mode == 'live';
+  bool get isClosed => status == 'resolved' || status == 'closed';
+
+  /// A copy with a new mode or status, e.g. after a send answer.
+  SupportTicket copyWith({String? mode, String? status}) => SupportTicket(
+        id: id,
+        subject: subject,
+        mode: mode ?? this.mode,
+        status: status ?? this.status,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        messages: messages,
+      );
+}
+
+/// The answer to a message or voice note sent, or a ticket created.
+class SendResult {
+  const SendResult({
+    required this.mode,
+    required this.status,
+    this.message,
+    this.reply,
+    this.ticket,
+    this.walk = false,
+  });
+
+  factory SendResult.fromJson(Map<String, dynamic> json) {
+    final t = json['ticket'];
+    final state = t is Map ? t : const {};
+    return SendResult(
+      message: _message(json['message']),
+      reply: _message(json['reply']),
+      mode: state['mode'] as String? ?? '',
+      status: state['status'] as String? ?? '',
+      // A created ticket comes whole; a send answer carries only its state.
+      ticket: t is Map && t['id'] != null ? SupportTicket.fromJson(t.cast<String, dynamic>()) : null,
+      walk: json['walk'] != null,
+    );
+  }
+
+  /// The message stored for the user; null when a ticket was created (it is
+  /// in [ticket]'s messages).
+  final SupportMessage? message;
+
+  /// The AI's answer, if it answered.
+  final SupportMessage? reply;
+
+  /// The ticket's mode and status after the turn.
+  final String mode;
+  final String status;
+
+  /// The whole ticket, when one was created.
+  final SupportTicket? ticket;
+
+  /// The answer started a walkthrough. Walkthroughs run in the web app; the
+  /// walk itself is not kept.
+  final bool walk;
+}
+
+/// A voice note to send.
+class RecordedAudio {
+  const RecordedAudio({required this.bytes, required this.mimeType, required this.duration});
+
+  final Uint8List bytes;
+
+  /// An `audio/*` type, e.g. `audio/mp4` or `audio/webm;codecs=opus`.
+  final String mimeType;
+  final Duration duration;
+}
+
+SupportMessage? _message(Object? v) => v is Map ? SupportMessage.fromJson(v.cast<String, dynamic>()) : null;
+
+String? _nonEmpty(Object? v) => v is String && v.isNotEmpty ? v : null;
