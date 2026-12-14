@@ -106,7 +106,9 @@ Duration eventsBackoff(int attempt) => Duration(seconds: attempt >= 5 ? 30 : 1 <
 /// The engine behind `SupportClient.events`; not exported.
 ///
 /// [open] starts one streamed request and resolves to its body; it throws
-/// [GoLaravelHttpError] for a non-2xx answer. [resync] re-reads the ticket.
+/// [GoLaravelHttpError] for a non-2xx answer. [resync] re-reads the ticket:
+/// on every `connected`, then every [resyncInterval] while connected, so a
+/// connection that died without closing still brings new messages.
 /// Work starts on listen and stops on cancel, which closes the response.
 Stream<TicketEvent> ticketEvents({
   required Future<Stream<List<int>>> Function() open,
@@ -114,12 +116,14 @@ Stream<TicketEvent> ticketEvents({
   required bool polling,
   required Duration pollInterval,
   Duration connectTimeout = const Duration(seconds: 10),
+  Duration resyncInterval = const Duration(seconds: 60),
   Duration Function(int attempt) backoff = eventsBackoff,
 }) =>
-    _TicketEvents(open, resync, polling, pollInterval, connectTimeout, backoff)._out.stream;
+    _TicketEvents(open, resync, polling, pollInterval, connectTimeout, resyncInterval, backoff)._out.stream;
 
 class _TicketEvents {
-  _TicketEvents(this._open, this._resync, this._polling, this._pollInterval, this._connectTimeout, this._backoff) {
+  _TicketEvents(this._open, this._resync, this._polling, this._pollInterval, this._connectTimeout,
+      this._resyncInterval, this._backoff) {
     _out = StreamController<TicketEvent>(onListen: _start, onCancel: _stop);
   }
 
@@ -128,6 +132,7 @@ class _TicketEvents {
   final bool _polling;
   final Duration _pollInterval;
   final Duration _connectTimeout;
+  final Duration _resyncInterval;
   final Duration Function(int attempt) _backoff;
   late final StreamController<TicketEvent> _out;
 
@@ -139,7 +144,8 @@ class _TicketEvents {
   int _gen = 0;
   StreamSubscription<SseEvent>? _sub;
 
-  /// The connect timeout, the backoff wait or the poll wait.
+  /// The connect timeout, the backoff wait, the poll wait or, while
+  /// connected, the wait for the next resync.
   Timer? _timer;
 
   /// The last [ConnectionEvent] sent.
@@ -147,7 +153,6 @@ class _TicketEvents {
 
   /// The current attempt got `connected`.
   bool _connected = false;
-  bool _everConnected = false;
 
   /// Attempts in a row that ended without `connected`.
   int _failures = 0;
@@ -237,8 +242,9 @@ class _TicketEvents {
         _failures = 0;
         _attempt = 0;
         _setLive(true);
-        if (_everConnected) unawaited(_resyncNow(gen));
-        _everConnected = true;
+        // The ticket was read before this stream opened, or before a drop:
+        // re-read it, so a message stored in between is not missed.
+        unawaited(_resyncNow(gen));
       case 'message':
         final json = _object(e.data);
         if (json == null) return;
@@ -255,9 +261,11 @@ class _TicketEvents {
     }
   }
 
-  /// Re-reads the ticket after a reconnect. Events that arrive meanwhile are
+  /// Re-reads the ticket after `connected`, then again every
+  /// [_resyncInterval] while connected. Events that arrive meanwhile are
   /// held back until the [ResyncEvent] is out, so it cannot hide them.
   Future<void> _resyncNow(int gen) async {
+    if (gen != _gen || _closed) return;
     final sub = _sub;
     sub?.pause();
     try {
@@ -265,6 +273,7 @@ class _TicketEvents {
       if (gen != _gen || _closed) return;
       _emit(ResyncEvent(ticket));
       sub?.resume();
+      _timer = Timer(_resyncInterval, () => unawaited(_resyncNow(gen)));
     } catch (err) {
       if (gen != _gen || _closed) return;
       _ended(gen, err); // reconnect, which re-reads again

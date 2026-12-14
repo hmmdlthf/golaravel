@@ -136,8 +136,10 @@ void main() {
       send(body, 'ticket', {'mode': 'live', 'status': 'escalated'});
       async.flushMicrotasks();
 
+      // connected re-reads the ticket; the events follow its resync.
       expect(got, [
         live(true),
+        resync,
         isA<MessageEvent>()
             .having((e) => e.message.id, 'id', 'm2')
             .having((e) => e.message.content, 'content', 'text m2'),
@@ -145,29 +147,34 @@ void main() {
       ]);
 
       // Connected in time: the 10 s fallback does not fire.
-      async.elapse(const Duration(seconds: 60));
-      expect(srv.requests, hasLength(1));
+      async.elapse(const Duration(seconds: 59));
+      expect(srv.paths, ['/app/support/events', '/app/support/tickets/T1']);
       expect(body.hasListener, isTrue);
     });
   });
 
-  test('resyncs after reconnect', () {
+  test('resyncs on every connected, the first included', () {
     fakeAsync((async) {
       final srv = FakeEvents();
       final got = <TicketEvent>[];
       open(srv).events('T1').listen(got.add);
       async.flushMicrotasks();
 
+      // The ticket was read before subscribing; a reply stored in between
+      // would be lost without this first resync.
       send(srv.bodies[0], 'connected', connected);
       async.flushMicrotasks();
+      expect(srv.paths, ['/app/support/events', '/app/support/tickets/T1']);
+      expect(got, [live(true), resync]);
+
       srv.bodies[0].close(); // a proxy dropped the stream
       async.flushMicrotasks();
-      expect(got, [live(true), live(false)]);
+      expect(got, [live(true), resync, live(false)]);
 
       async.elapse(const Duration(milliseconds: 999));
-      expect(srv.requests, hasLength(1)); // backoff: 1 s
+      expect(srv.requests, hasLength(2)); // backoff: 1 s
       async.elapse(const Duration(milliseconds: 1));
-      expect(srv.paths, ['/app/support/events', '/app/support/events']);
+      expect(srv.paths, ['/app/support/events', '/app/support/tickets/T1', '/app/support/events']);
 
       // A reply sent while the ticket is re-read comes after the resync.
       send(srv.bodies[1], 'connected', connected);
@@ -176,11 +183,55 @@ void main() {
       expect(srv.paths.last, '/app/support/tickets/T1');
       expect(got, [
         live(true),
+        resync,
         live(false),
         live(true),
         resync,
         isA<MessageEvent>().having((e) => e.message.id, 'id', 'm3'),
       ]);
+    });
+  });
+
+  test('resyncs every 60 s while connected; a drop stops it', () {
+    fakeAsync((async) {
+      final srv = FakeEvents();
+      final got = <TicketEvent>[];
+      open(srv).events('T1').listen(got.add);
+      async.flushMicrotasks();
+      send(srv.bodies.single, 'connected', connected);
+      async.flushMicrotasks();
+      expect(got, [live(true), resync]);
+      List<String> reads() => [for (final p in srv.paths) if (p.endsWith('/tickets/T1')) p];
+
+      // The stream goes silent without closing, as a dead connection does:
+      // the ticket is still re-read every 60 s.
+      async.elapse(const Duration(seconds: 59));
+      expect(reads(), hasLength(1));
+      async.elapse(const Duration(seconds: 1));
+      expect(reads(), hasLength(2));
+      async.elapse(const Duration(seconds: 120));
+      expect(reads(), hasLength(4)); // at 0, 60, 120 and 180 s
+      expect(got, [live(true), resync, resync, resync, resync]);
+      expect(srv.paths.where((p) => p.endsWith('/events')), hasLength(1)); // no reconnect
+      expect(srv.bodies.single.hasListener, isTrue);
+
+      // Live messages still come through between resyncs.
+      send(srv.bodies.single, 'message', msg('m9'));
+      async.flushMicrotasks();
+      expect(got.last, isA<MessageEvent>().having((e) => e.message.id, 'id', 'm9'));
+
+      // Dropped: no more resyncs on this connection; the next connected
+      // starts them again.
+      srv.bodies.single.close();
+      async.flushMicrotasks();
+      expect(got.last, live(false));
+      async.elapse(const Duration(seconds: 1)); // the reconnect
+      expect(reads(), hasLength(4));
+      send(srv.bodies[1], 'connected', connected);
+      async.flushMicrotasks();
+      expect(reads(), hasLength(5));
+      async.elapse(const Duration(seconds: 60));
+      expect(reads(), hasLength(6));
     });
   });
 
@@ -331,8 +382,9 @@ void main() {
       async.flushMicrotasks();
       expect(srv.bodies.single.hasListener, isFalse);
       expect(cancelled, isTrue); // cancel does not wait for another event
+      // Neither a reconnect nor a periodic resync after cancel.
       async.elapse(const Duration(minutes: 5));
-      expect(srv.requests, hasLength(1));
+      expect(srv.paths, ['/app/support/events', '/app/support/tickets/T1']);
     });
   });
 }

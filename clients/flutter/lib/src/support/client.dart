@@ -113,14 +113,15 @@ class SupportClient {
   ///
   /// Streams `GET {baseUrl}/events` (server-sent events) and emits
   /// [ConnectionEvent]s as it connects and drops. A dropped stream
-  /// reconnects after 1, 2, 4, 8, 16, then every 30 s, and after each
-  /// reconnect a [ResyncEvent] carries the whole ticket, so nothing missed
-  /// is lost. With no `connected` within 10 s, after 3 failed attempts in a
-  /// row, or when [polling] is set, it polls the ticket at once and then
-  /// every [pollInterval] instead, each poll a [ResyncEvent]; a poll that
-  /// works or fails is a [ConnectionEvent] when that changes. A 401, 403 or
-  /// 404 ends the stream with that
-  /// [GoLaravelHttpError]; nothing is retried.
+  /// reconnects after 1, 2, 4, 8, 16, then every 30 s. After each connect,
+  /// the first included, and every 60 s while connected, a [ResyncEvent]
+  /// carries the whole ticket, so nothing missed is lost, even on a
+  /// connection that died without closing. With no `connected` within
+  /// 10 s, after 3 failed attempts in a row, or when [polling] is set, it
+  /// polls the ticket at once and then every [pollInterval] instead, each
+  /// poll a [ResyncEvent]; a poll that works or fails is a
+  /// [ConnectionEvent] when that changes. A 401, 403 or 404 ends the stream
+  /// with that [GoLaravelHttpError]; nothing is retried.
   Stream<TicketEvent> events(String ticketId) => ticketEvents(
         open: () => _openEvents(ticketId),
         resync: () => ticket(ticketId),
@@ -194,11 +195,12 @@ class SupportClient {
     }
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       final e = json is Map ? json : const {};
+      final code = e['error'], notice = e['notice'], message = e['message'];
       final ra = int.tryParse(resp.headers['retry-after'] ?? '');
       throw GoLaravelHttpError(
         resp.statusCode,
-        e['error'] as String? ?? 'http_error',
-        e['notice'] as String? ?? e['message'] as String? ?? '',
+        code is String ? code : 'http_error',
+        notice is String ? notice : (message is String ? message : ''),
         ra != null && ra > 0 ? ra : null,
       );
     }

@@ -247,6 +247,20 @@ void main() {
             .having((e) => e.status, 'status', 502)
             .having((e) => e.code, 'code', 'http_error')));
 
+    // Fields of the wrong type fall back instead of throwing a TypeError.
+    next = answer({'error': 42, 'notice': {'text': 'x'}, 'message': 'Plain words'}, 500);
+    await expectLater(
+        c.config(),
+        throwsA(isA<GoLaravelHttpError>()
+            .having((e) => e.code, 'code', 'http_error')
+            .having((e) => e.message, 'message', 'Plain words')));
+    next = answer({'error': 'bad_input', 'notice': 7, 'message': false}, 400);
+    await expectLater(
+        c.config(),
+        throwsA(isA<GoLaravelHttpError>()
+            .having((e) => e.code, 'code', 'bad_input')
+            .having((e) => e.message, 'message', '')));
+
     thrown = http.ClientException('connection refused');
     await expectLater(c.tickets(), throwsA(isA<GoLaravelNetworkError>()));
   });

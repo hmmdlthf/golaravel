@@ -103,7 +103,7 @@ Scaffold(
 ```
 
 - **Headers are built per request.** `headers` is called afresh for every request, so a refreshed token is used at once. The package never stores the token and never puts it in a URL; voice notes are fetched as bytes with the same headers.
-- **Live updates.** On Android, iOS and desktop the chat streams the ticket's events (`GET {prefix}/events`) and reconnects when the stream drops, then re-reads the ticket so no reply is lost. With no answer within 10 s it polls instead. On the web it always polls (`pollInterval`, default 5 s). A 401, 403 or 404 ends the updates; nothing is retried with a token that no longer works.
+- **Live updates.** On Android, iOS and desktop the chat streams the ticket's events (`GET {prefix}/events`) and re-reads the ticket each time it connects (the first time too) and every 60 s while connected, so no reply is lost, even on a connection that died without closing. It reconnects when the stream drops. With no answer within 10 s it polls instead. On the web it always polls (`pollInterval`, default 5 s). A 401, 403 or 404 ends the updates; nothing is retried with a token that no longer works.
 - **Without the widget.** `SupportClient` has `config()`, `tickets()`, `ticket(id)`, `createTicket`, `sendMessage`, `sendVoice`, `requestHuman`, `recording(id)` and `events(id)`; `SupportChatController` holds all the chat's state for your own UI. Errors are `GoLaravelHttpError` (with the server's `error` code) or `GoLaravelNetworkError`.
 - **Walkthroughs.** When the assistant starts a [guide](./guide.md) walk, the app shows one line saying the walkthrough works in the web app.
 
