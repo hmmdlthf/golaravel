@@ -105,6 +105,12 @@ class SupportChatController extends ChangeNotifier {
   bool get connected => _connected;
   bool _connected = false;
 
+  /// The open thread's live updates have reported in: a connection event or
+  /// an error arrived. Until then a false [connected] means "not yet", not
+  /// "dropped".
+  bool get connectionKnown => _connectionKnown;
+  bool _connectionKnown = false;
+
   /// An answer started a walkthrough, which runs in the web app only. The
   /// walk itself is not kept.
   bool get walkNotice => _walkNotice;
@@ -250,6 +256,7 @@ class SupportChatController extends ChangeNotifier {
     _current = null;
     _thread.clear();
     _connected = false;
+    _connectionKnown = false;
     _walkNotice = false;
     _error = null;
     _loading = false;
@@ -378,6 +385,7 @@ class SupportChatController extends ChangeNotifier {
       onError: (Object err) {
         if (gen != _gen || _disposed) return;
         _connected = false;
+        _connectionKnown = true;
         _error = err;
         _notify();
       },
@@ -396,6 +404,7 @@ class SupportChatController extends ChangeNotifier {
         _replaceSent(ticket.messages);
       case ConnectionEvent(:final live):
         _connected = live;
+        _connectionKnown = true;
     }
   }
 }
