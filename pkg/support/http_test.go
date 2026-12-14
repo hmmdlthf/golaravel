@@ -992,6 +992,10 @@ func twoMounts(t *testing.T, skip bool) (*testApp, *broadcast.Hub) {
 	return &testApp{t: t, r: r, svc: svc, store: store, fake: fake}, hub
 }
 
+// countMessageEvents counts the "message" events one sent message
+// broadcasts. It relies on Hub.Broadcast handing events to subscribers
+// before the request returns (buffered channels, no goroutine), so the
+// 50 ms quiet period only has to cover a duplicate, never a slow first event.
 func countMessageEvents(t *testing.T, a *testApp, hub *broadcast.Hub) int {
 	t.Helper()
 	a.fake.Push(&ai.Response{Text: "Hello!"})

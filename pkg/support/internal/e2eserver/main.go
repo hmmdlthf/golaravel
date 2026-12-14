@@ -14,6 +14,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -70,7 +71,11 @@ func main() {
 	app.Router.POST("/test/tickets/{id}/staff-reply", func(c *gcontext.Context) error {
 		id := c.Param("id")
 		if err := svc.EscalateToLive(c.Context(), id, "e2e"); err != nil {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
+			status := http.StatusInternalServerError
+			if errors.Is(err, support.ErrTicketNotFound) {
+				status = http.StatusNotFound
+			}
+			return c.JSON(status, map[string]string{"error": err.Error()})
 		}
 		msg, err := svc.SendAgentMessage(c.Context(), id, "staff-1", "Sam", "", staffReply)
 		if err != nil {

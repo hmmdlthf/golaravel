@@ -27,6 +27,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   widget are not yet reviewed by native speakers.
 - **`pkg/support/internal/e2eserver`**: a test fixture serving the support chat for the Flutter client's
   end-to-end test (`clients/flutter/test/support_e2e_test.dart`, run with `GOLARAVEL_E2E=1`).
+- **`pkg/broadcast`**: `Options.AuthorizeErr`, an `Authorize` that can also fail. An error answers SSE with
+  503 `{"error":"unavailable"}` and refuses a WebSocket subscription with `"unavailable"`, so clients retry
+  instead of treating an outage as a refusal.
+
+### Fixed
+
+- **`pkg/support`**: a store error while loading a ticket answered 404 (and 403 on `/events`), so app clients
+  stopped live updates on a passing database error. Only a missing ticket, or one the caller may not see, is
+  404/403 now; other errors are 500, or 503 on `/events`.
+
+### Changed
+
+- **`clients/flutter`**: requires `http` 1.5 or later (to abort the live-updates request).
 
 ---
 

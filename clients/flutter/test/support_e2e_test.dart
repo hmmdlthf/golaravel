@@ -88,16 +88,17 @@ void main() {
       final sent = await c.sendMessage(ticket.id, 'Still jams');
       final ids = [sent.message!.id, sent.reply!.id];
       await until(() => ids.every((id) => count(id) > 0), 'the sent message and the reply');
-      await Future<void>.delayed(const Duration(milliseconds: 300)); // room for a duplicate
-      for (final id in ids) {
-        expect(count(id), 1, reason: id);
-      }
 
       // Staff answer: the ticket goes live and the agent's message arrives.
       final r = await http.post(server.base.resolve('/test/tickets/${ticket.id}/staff-reply'));
       expect(r.statusCode, 200, reason: r.body);
       final staffId = (jsonDecode(r.body) as Map)['id'] as String;
       await until(() => count(staffId) > 0, 'the staff message');
+      // One ordered stream: a duplicate of the earlier two would have come
+      // before the staff message, so no fixed wait is needed.
+      for (final id in ids) {
+        expect(count(id), 1, reason: id);
+      }
       final staff = seen().firstWhere((m) => m.id == staffId);
       expect(staff.isAgent, isTrue);
       expect(staff.content, staffReply);
@@ -124,6 +125,10 @@ void main() {
       final stored = await c.ticket(ticket.id);
       expect(stored.isLive, isTrue);
       expect(stored.messages.map((m) => m.id), containsAll([...ids, staffId, note.id]));
+
+      // Stop listening before tearDown closes the client (the tear-down
+      // above only covers a failure part way).
+      await sub.cancel();
     });
 
     test('another user gets 404 on the ticket and 403 on its events; no bearer is 401', () async {

@@ -257,8 +257,8 @@ Errors:
 | 413 | `body_too_large` (JSON over 1 MiB), `recording_too_large` |
 | 422 | `empty_message`, `message_too_long`, `missing_audio`, `not_audio`, `recording_too_long`, `empty_transcript` |
 | 429 | rate limit (messages, hand-off and voice) |
-| 503 | `voice_unavailable` |
-| 500 | `server_error` (also reported as an `ErrorEvent` with `Op` `"http"`) |
+| 503 | `voice_unavailable`, `unavailable` (events: the ticket could not be checked; retry) |
+| 500 | `server_error` (also reported as an `ErrorEvent` with `Op` `"http"`), including a store error while loading a ticket: only a missing ticket is a 404 |
 
 An empty or oversized message, or a recording over the limits, is refused before anything is stored and before any provider call.
 
