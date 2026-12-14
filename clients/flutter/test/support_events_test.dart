@@ -396,6 +396,25 @@ void main() {
     });
   });
 
+  test('dropping an attempt aborts its request', () {
+    fakeAsync((async) {
+      final srv = FakeEvents();
+      final sub = open(srv).events('T1').listen((_) {});
+      async.flushMicrotasks();
+      final req = srv.requests.single as http.Abortable;
+      var aborted = false;
+      req.abortTrigger!.then((_) => aborted = true);
+      async.flushMicrotasks();
+      expect(aborted, isFalse);
+
+      // The 10 s wait for `connected` runs out: that attempt is aborted.
+      async.elapse(const Duration(seconds: 10));
+      expect(aborted, isTrue);
+      unawaited(sub.cancel());
+      async.flushMicrotasks();
+    });
+  });
+
   test('cancel closes the connection', () {
     fakeAsync((async) {
       final srv = FakeEvents();

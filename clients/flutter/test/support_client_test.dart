@@ -290,8 +290,31 @@ void main() {
     expect(req.method, 'GET');
     expect(req.url.toString(), 'https://api.test/app/support/recordings/r1');
     expect(req.headers['Authorization'], 'Bearer tok');
+    expect(req.headers['Accept'], 'audio/*, */*');
     expect(bytes, audio);
     expect(c.recordingUrl('r1'), Uri.parse('https://api.test/app/support/recordings/r1'));
+  });
+
+  test('a 2xx body of the wrong shape is a bad_response error', () async {
+    final badResponse = isA<GoLaravelHttpError>().having((e) => e.code, 'code', 'bad_response');
+    final srv = FakeSupport((req) => switch (req.url.path) {
+          '/app/support/config' => answer({'max_message_len': 'lots'}),
+          '/app/support/tickets' when req.method == 'GET' => answer({'tickets': 'none'}),
+          '/app/support/tickets' => answer({'message': {'id': 7}}),
+          _ => answer({'ticket': {'id': 'T1', 'created_at': 'yesterday'}}),
+        });
+    final c = open(srv);
+    await expectLater(c.config(), throwsA(badResponse));
+    await expectLater(c.tickets(), throwsA(badResponse));
+    await expectLater(c.createTicket('hi'), throwsA(badResponse));
+    await expectLater(c.ticket('T1'), throwsA(badResponse));
+  });
+
+  test('a voice note with a bad mime type throws ArgumentError, sends nothing', () async {
+    final srv = FakeSupport((_) => answer({}));
+    final audio = RecordedAudio(bytes: Uint8List(3), mimeType: 'not a type', duration: const Duration(seconds: 1));
+    await expectLater(open(srv).sendVoice('T1', audio), throwsArgumentError);
+    expect(srv.requests, isEmpty);
   });
 
   test('a trailing slash on the base url is not doubled; ids are escaped', () async {

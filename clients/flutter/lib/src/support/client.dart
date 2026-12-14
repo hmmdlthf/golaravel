@@ -59,12 +59,18 @@ class SupportClient {
   final bool _ownsClient;
 
   /// The limits the server checks, and whether voice notes are accepted.
-  Future<SupportConfig> config() async => SupportConfig.fromJson(await _json('GET', '/config'));
+  Future<SupportConfig> config() async {
+    final json = await _json('GET', '/config');
+    return _parse(() => SupportConfig.fromJson(json));
+  }
 
   /// The user's tickets, newest first, without their messages.
   Future<List<SupportTicket>> tickets() async {
-    final list = (await _json('GET', '/tickets'))['tickets'] as List? ?? const [];
-    return [for (final t in list) SupportTicket.fromJson((t as Map).cast<String, dynamic>())];
+    final json = await _json('GET', '/tickets');
+    return _parse(() {
+      final list = json['tickets'] as List? ?? const [];
+      return [for (final t in list) SupportTicket.fromJson((t as Map).cast<String, dynamic>())];
+    });
   }
 
   /// One ticket with its messages.
@@ -72,24 +78,30 @@ class SupportClient {
 
   /// Starts a conversation with [message]; [language] (e.g. `ar`) is the
   /// ticket's language. The result carries the whole new ticket.
-  Future<SendResult> createTicket(String message, {String? language}) async => SendResult.fromJson(
+  Future<SendResult> createTicket(String message, {String? language}) async => _sent(
       await _json('POST', '/tickets', {'message': message, if (language != null) 'language': language}));
 
   /// Sends [message] to the ticket.
   Future<SendResult> sendMessage(String ticketId, String message) async =>
-      SendResult.fromJson(await _json('POST', '/tickets/${_seg(ticketId)}/messages', {'message': message}));
+      _sent(await _json('POST', '/tickets/${_seg(ticketId)}/messages', {'message': message}));
 
   /// Sends a voice note. The server transcribes it; a 503 `voice_unavailable`
-  /// error carries the server's notice as its message.
+  /// error carries the server's notice as its message. An [audio] whose
+  /// `mimeType` is not a media type throws [ArgumentError].
   Future<SendResult> sendVoice(String ticketId, RecordedAudio audio, {String? language}) async {
-    final type = MediaType.parse(audio.mimeType);
+    final MediaType type;
+    try {
+      type = MediaType.parse(audio.mimeType);
+    } on FormatException {
+      throw ArgumentError.value(audio.mimeType, 'audio.mimeType', 'not a media type');
+    }
     final req = http.MultipartRequest('POST', _url('/tickets/${_seg(ticketId)}/voice'))
       ..headers.addAll(await _requestHeaders())
       ..fields['duration'] = (audio.duration.inMicroseconds / Duration.microsecondsPerSecond).toString()
       ..files.add(http.MultipartFile.fromBytes('audio', audio.bytes,
           filename: 'voice.${type.subtype}', contentType: type));
     if (language != null) req.fields['language'] = language;
-    return SendResult.fromJson(_decode(await _send(req)));
+    return _sent(_decode(await _send(req)));
   }
 
   /// Hands the ticket to a person.
@@ -99,7 +111,8 @@ class SupportClient {
   /// A voice note's audio, fetched with [headers]. Always under [baseUrl],
   /// whatever `audio_url` a message carried.
   Future<Uint8List> recording(String recordingId) async {
-    final resp = await _send(http.Request('GET', recordingUrl(recordingId))..headers.addAll(await _requestHeaders()));
+    final resp = await _send(
+        http.Request('GET', recordingUrl(recordingId))..headers.addAll(await _requestHeaders(accept: 'audio/*, */*')));
     if (resp.statusCode < 200 || resp.statusCode >= 300) _decode(resp); // throws
     return resp.bodyBytes;
   }
@@ -123,7 +136,7 @@ class SupportClient {
   /// [ConnectionEvent] when that changes. A 401, 403 or 404 ends the stream
   /// with that [GoLaravelHttpError]; nothing is retried.
   Stream<TicketEvent> events(String ticketId) => ticketEvents(
-        open: () => _openEvents(ticketId),
+        open: (abort) => _openEvents(ticketId, abort),
         resync: () => ticket(ticketId),
         polling: polling,
         pollInterval: pollInterval,
@@ -138,9 +151,9 @@ class SupportClient {
 
   static String _seg(String id) => Uri.encodeComponent(id);
 
-  Future<Map<String, String>> _requestHeaders() async => {
+  Future<Map<String, String>> _requestHeaders({String accept = 'application/json'}) async => {
         if (_headers != null) ...await _headers(),
-        'Accept': 'application/json',
+        'Accept': accept,
       };
 
   Future<Map<String, dynamic>> _json(String method, String path, [Map<String, Object?>? body]) async {
@@ -153,10 +166,11 @@ class SupportClient {
   }
 
   /// Opens the event stream with fresh headers. No [timeout]: the stream's
-  /// own 10 s wait for `connected` covers the answer too.
-  Future<Stream<List<int>>> _openEvents(String ticketId) async {
+  /// own 10 s wait for `connected` covers the answer too, and [abort] stops
+  /// the request when the attempt is dropped.
+  Future<Stream<List<int>>> _openEvents(String ticketId, Future<void> abort) async {
     final url = _url('/events').replace(queryParameters: {'channel': 'private-support.ticket.$ticketId'});
-    final req = http.Request('GET', url)
+    final req = http.AbortableRequest('GET', url, abortTrigger: abort)
       ..headers.addAll(await _requestHeaders())
       ..headers['Accept'] = 'text/event-stream';
     final http.StreamedResponse resp;
@@ -211,6 +225,20 @@ class SupportClient {
   static SupportTicket _ticket(Map<String, dynamic> json) {
     final t = json['ticket'];
     if (t is! Map) throw GoLaravelHttpError(200, 'bad_response', 'expected a ticket');
-    return SupportTicket.fromJson(t.cast<String, dynamic>());
+    return _parse(() => SupportTicket.fromJson(t.cast<String, dynamic>()));
+  }
+
+  static SendResult _sent(Map<String, dynamic> json) => _parse(() => SendResult.fromJson(json));
+
+  /// Runs a fromJson; a body of the wrong shape is a `bad_response`
+  /// [GoLaravelHttpError], not a TypeError.
+  static T _parse<T>(T Function() fromJson) {
+    try {
+      return fromJson();
+    } on TypeError catch (err) {
+      throw GoLaravelHttpError(200, 'bad_response', '$err');
+    } on FormatException catch (err) {
+      throw GoLaravelHttpError(200, 'bad_response', err.message);
+    }
   }
 }

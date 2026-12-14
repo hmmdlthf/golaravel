@@ -106,12 +106,14 @@ Duration eventsBackoff(int attempt) => Duration(seconds: attempt >= 5 ? 30 : 1 <
 /// The engine behind `SupportClient.events`; not exported.
 ///
 /// [open] starts one streamed request and resolves to its body; it throws
-/// [GoLaravelHttpError] for a non-2xx answer. [resync] re-reads the ticket:
+/// [GoLaravelHttpError] for a non-2xx answer. Its `abort` completes when
+/// the attempt is dropped (cancel, timeout, reconnect): the request should
+/// stop then, even before its headers arrive. [resync] re-reads the ticket:
 /// on every `connected`, then every [resyncInterval] while connected, so a
 /// connection that died without closing still brings new messages.
 /// Work starts on listen and stops on cancel, which closes the response.
 Stream<TicketEvent> ticketEvents({
-  required Future<Stream<List<int>>> Function() open,
+  required Future<Stream<List<int>>> Function(Future<void> abort) open,
   required Future<SupportTicket> Function() resync,
   required bool polling,
   required Duration pollInterval,
@@ -127,7 +129,7 @@ class _TicketEvents {
     _out = StreamController<TicketEvent>(onListen: _start, onCancel: _stop);
   }
 
-  final Future<Stream<List<int>>> Function() _open;
+  final Future<Stream<List<int>>> Function(Future<void> abort) _open;
   final Future<SupportTicket> Function() _resync;
   final bool _polling;
   final Duration _pollInterval;
@@ -143,6 +145,9 @@ class _TicketEvents {
   /// ignored.
   int _gen = 0;
   StreamSubscription<SseEvent>? _sub;
+
+  /// Completed to abort the current attempt's request.
+  Completer<void>? _abort;
 
   /// The connect timeout, the backoff wait, the poll wait or, while
   /// connected, the wait for the next resync.
@@ -209,6 +214,9 @@ class _TicketEvents {
     final sub = _sub;
     _sub = null;
     unawaited(sub?.cancel());
+    final abort = _abort;
+    _abort = null;
+    if (abort != null && !abort.isCompleted) abort.complete();
   }
 
   void _connect() {
@@ -222,7 +230,8 @@ class _TicketEvents {
       _setLive(false);
       _pollNow();
     });
-    unawaited(_open().then((body) {
+    final abort = _abort = Completer<void>();
+    unawaited(_open(abort.future).then((body) {
       if (_closed || gen != _gen) {
         unawaited(body.listen(null).cancel()); // too late: close it
         return;
