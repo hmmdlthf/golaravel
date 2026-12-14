@@ -30,6 +30,7 @@ class GuideOverlay extends StatelessWidget {
     required this.stopLabel,
     required this.onStop,
     required this.direction,
+    this.bubbleKey,
   });
 
   final GuideView? view;
@@ -43,6 +44,10 @@ class GuideOverlay extends StatelessWidget {
   /// The walk's language's direction.
   final TextDirection direction;
 
+  /// Put on the bubble, so its owner can tell touches on it from touches
+  /// elsewhere (`SupportGuide`'s take-over).
+  final GlobalKey? bubbleKey;
+
   @override
   Widget build(BuildContext context) {
     final v = view;
@@ -51,7 +56,10 @@ class GuideOverlay extends StatelessWidget {
       key: const Key('guide-layer'),
       view: v,
       direction: direction,
-      child: Directionality(textDirection: direction, child: _Bubble(view: v, stopLabel: stopLabel, onStop: onStop)),
+      child: KeyedSubtree(
+        key: bubbleKey,
+        child: Directionality(textDirection: direction, child: _Bubble(view: v, stopLabel: stopLabel, onStop: onStop)),
+      ),
     );
   }
 }

@@ -9,11 +9,18 @@
 //                  _teardown; _onNavigation and routeChanged (page loads)
 // - a step:        _perform (picks a performer by mode: _guideStep for
 //                  "guide", _doStep for "do")
+// - do-it mode:    runner_do.dart: _doStep, _userOnly, _recheck,
+//                  _handOver, _act, _write, _confirmPress, _filledPairs,
+//                  _postMode, _takeOver/_onTouch, _reusable, _doItForMe
 // - the server:    _report, _flush, _post
 //
-// Safety: a control's value is never read, sent or stored here; the plan's
-// step values are dropped for private and custom controls. Only marks of
-// the topmost route (GuideMarks.current) are reported or acted on.
+// Safety: a control's value is never sent or stored; the one place one is
+// read is _filledPairs, for the "Press it" bubble only. The plan's step
+// values are dropped for private and custom controls. Only marks of the
+// topmost route (GuideMarks.current) are reported or acted on. In do mode
+// the runner decides from the mark, at the moment it acts, whether a
+// control is a commit, private or custom; never from the plan. Only the
+// user's tap on "Press it" lets it press a commit.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -29,6 +36,8 @@ import 'marks.dart';
 import 'models.dart';
 import 'navigator.dart';
 import 'view.dart';
+
+part 'runner_do.dart';
 
 /// English fallbacks; `GET /walk` sends the labels in the user's language
 /// (guide.js's labels).
@@ -54,9 +63,13 @@ const _maxSay = 200;
 
 /// How a step ended, for the report and the done keys.
 class _Outcome {
-  const _Outcome(this.detail, {this.keep = false});
+  const _Outcome(this.detail, {this.keep = false, this.kind = 'step'});
 
   final String detail;
+
+  /// The report's kind: `step`, or `press` for a commit pressed after
+  /// "Press it".
+  final String kind;
 
   /// Adds the control to the walk's done keys.
   final bool keep;
@@ -183,6 +196,13 @@ class GuideWalkRunner extends ChangeNotifier {
   bool _foreground = true;
   bool _minimized = false; // the walk closed the chat
 
+  // Do-it (runner_do.dart).
+  _Doing? _doing; // the do-it step about to be done: its beat, or "Press it"
+  _Doing? _acting; // a write on its way: its answer finishes the step
+  bool _userTurn = false; // a do-it step was handed to the user
+  bool _switching = false; // a "Do it for me" request is on its way
+  bool _touched = false; // the user touched the app while it was
+
   String _lastPath;
   bool _navScheduled = false;
   Set<Object> _seen = const {}; // the marks the last plan or getThere saw
@@ -208,6 +228,20 @@ class GuideWalkRunner extends ChangeNotifier {
 
   /// The running walk; null when there is none.
   SupportWalk? get walk => _w?.info;
+
+  /// The mode the walk runs in here: `do` only when the server says do,
+  /// the switch allows it and the user has not taken the walk back
+  /// ([local]); else `guide`.
+  String get mode => _w?.mode ?? 'guide';
+
+  /// `guide` when this app runs the walk as guide whatever the server's
+  /// mode (the user took it back, or it was adopted on start); else empty.
+  String get local => _w?.local ?? '';
+
+  /// The user pressed a key or touched the app outside the bubble
+  /// (`SupportGuide` calls this). During do-it it gives the walk back to
+  /// the user: guide mode from the current step on.
+  void userInput() => _guard(_onTouch);
 
   // ---- entry points ----
 
@@ -293,8 +327,11 @@ class GuideWalkRunner extends ChangeNotifier {
   void setForeground(bool fg) => _guard(() {
         if (fg == _foreground) return;
         _foreground = fg;
-        // Back in front: a do-it step re-checks its control before acting.
-        if (fg && _w?.mode == 'do' && _phase == _Phase.step && !_held) _runNext();
+        // In the background no write or press happens (a beat that ends
+        // there waits). Back in front, a do-it step that was about to act
+        // starts again: it re-checks its control, waits a beat, then acts.
+        final d = _doing;
+        if (fg && _w?.mode == 'do' && _phase == _Phase.step && !_held && d != null && !d.confirm) _runNext();
       });
 
   /// The topmost route changed and the path did not (a dialog, sheet or
@@ -395,6 +432,8 @@ class GuideWalkRunner extends ChangeNotifier {
       unawaited(s.cancel());
     }
     _subs.clear();
+    _doing = null; // a do-it beat still pending finds itself cancelled
+    _userTurn = false;
   }
 
   void _show(GuideView v) {
@@ -503,6 +542,9 @@ class GuideWalkRunner extends ChangeNotifier {
     _replanOnWake = false;
     _bare = false;
     _seen = const {};
+    _acting = null;
+    _switching = false;
+    _touched = false;
   }
 
   void _teardown() {
@@ -728,6 +770,10 @@ class GuideWalkRunner extends ChangeNotifier {
     _resume = _runNext;
     if (_held || _bare) return; // a markless popup: shown again when it closes
     if (s.index >= s.steps.length) return _plan();
+    // A do-it write of this very step is on its way: its answer finishes
+    // the step, so it is never done twice.
+    final a = _acting;
+    if (a != null && identical(a.steps, s.steps) && a.index == s.index) return;
     final st = s.steps[s.index];
     _checkControl(st, (m) => _perform(st, m));
   }
@@ -811,19 +857,12 @@ class GuideWalkRunner extends ChangeNotifier {
     _listen(m.userDone, () => done(_complete));
   }
 
-  /// The do-mode performer. Do-it writes and presses come with slice 4b's
-  /// Task 6; until then the user does every step.
-  void _doStep(GuideStep st, GuideMark m, _Finish finish) => _guideStep(st, m, finish);
-
-  /// "Do it for me": switches the walk to do mode (slice 4b, Task 6).
-  void _doItForMe() {}
-
   void _stepDone(GuideStep st, String by, _Outcome o) {
     _clearStep();
     final s = _w!;
     if (o.keep && !s.done.contains(st.control)) s.done.add(st.control);
     s.index++;
-    _report('step', st.control, st.verb, by, o.detail);
+    _report(o.kind, st.control, st.verb, by, o.detail);
     if (st.verb == 'press') {
       // A press may change the screen: until that is known, a path change
       // is the walk's.

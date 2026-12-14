@@ -455,6 +455,17 @@ class _GuideTargetState extends State<GuideTarget> implements GuideMark {
   }
 
   @override
+  String shownValue() {
+    if (!mounted || private) return '';
+    return switch (widget._type) {
+      _Kind.text => widget.controller!.text,
+      _Kind.choice => widget.value ?? '',
+      _Kind.checkbox => widget.checked ? '✓' : '✗',
+      _ => '',
+    };
+  }
+
+  @override
   bool press() {
     if (!mounted) return false;
     switch (widget._type) {

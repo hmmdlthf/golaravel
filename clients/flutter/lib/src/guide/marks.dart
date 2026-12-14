@@ -57,6 +57,12 @@ abstract class GuideMark {
   /// control cannot take).
   Future<String> write(GuideStep step);
 
+  /// What the control shows now, for do-it's "About to press" list only
+  /// (on screen, never sent or stored): a field's text, the chosen label,
+  /// `✓` or `✗` for a checkbox. Empty for private and custom controls,
+  /// buttons and links.
+  String shownValue();
+
   /// Runs a button's handler or opens a link's path, without counting as
   /// the user's press. False when there is nothing to press. It does not
   /// check [commit]: the caller must.

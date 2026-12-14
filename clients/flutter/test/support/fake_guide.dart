@@ -45,6 +45,11 @@ class FakeGuideClient extends GuideClient {
   GuideState state = const GuideState(sw: GuideSwitch.all, labels: {}, lang: 'en');
   Object? walkError;
   final plans = <Object>[];
+
+  /// Answers `mode` in order: a [SupportWalk] or a `Future<SupportWalk>` is
+  /// returned, anything else thrown; with none left it answers the walk in
+  /// the mode asked for.
+  final modes = <Object>[];
   final pages = <GuidePage>[];
   final batches = <List<GuideAction>>[];
   final calls = <String>[];
@@ -80,7 +85,11 @@ class FakeGuideClient extends GuideClient {
   @override
   Future<SupportWalk> mode(String walkId, String mode) async {
     calls.add('mode $walkId $mode');
-    return aWalk(id: walkId, mode: mode);
+    if (modes.isEmpty) return aWalk(id: walkId, mode: mode);
+    final a = modes.removeAt(0);
+    if (a is SupportWalk) return a;
+    if (a is Future<SupportWalk>) return a;
+    throw a;
   }
 
   @override

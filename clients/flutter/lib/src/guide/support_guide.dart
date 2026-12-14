@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../support/controller.dart';
@@ -40,6 +41,10 @@ import 'runner.dart';
 /// when the chat is showing (the overlay then hides and waits); without
 /// it, a chat shown as a popup route hides the overlay anyway. Paths in
 /// [ignorePaths] (e.g. a chat route) do not end a walk.
+///
+/// During do-it, any touch on the app outside the overlay's bubble, or a
+/// key press (not in the bubble), gives the walk back to the user: it goes
+/// on in guide mode from the current step.
 class SupportGuide extends StatefulWidget {
   const SupportGuide({
     super.key,
@@ -80,6 +85,7 @@ class SupportGuide extends StatefulWidget {
 
 class _SupportGuideState extends State<SupportGuide> with WidgetsBindingObserver {
   final _marks = GuideMarks();
+  final _bubble = GlobalKey();
   late GuideWalkRunner _runner;
 
   // The last walk the chat carried, so the same walk is handed over once.
@@ -95,6 +101,7 @@ class _SupportGuideState extends State<SupportGuide> with WidgetsBindingObserver
     widget.chatOpen?.addListener(_onChatOpen);
     if (widget.chatOpen != null) _runner.setChatOpen(widget.chatOpen!.value);
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_onKey);
     unawaited(_runner.start());
   }
 
@@ -152,6 +159,7 @@ class _SupportGuideState extends State<SupportGuide> with WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onKey);
     widget.chatOpen?.removeListener(_onChatOpen);
     _detach(widget.chat);
     _runner.dispose();
@@ -168,6 +176,36 @@ class _SupportGuideState extends State<SupportGuide> with WidgetsBindingObserver
   }
 
   void _onChatOpen() => _runner.setChatOpen(widget.chatOpen!.value);
+
+  // Take-over: a Listener around the app and the overlay sees every
+  // pointer down (the overlay's dim absorbs them, the Listener still hears
+  // them); one on the bubble is not a take-over. Keys come from
+  // HardwareKeyboard; one while focus is in the bubble is not either. The
+  // runner decides whether a do-it step is pending.
+  void _onPointerDown(PointerDownEvent e) {
+    final box = _bubble.currentContext?.findRenderObject();
+    if (box is RenderBox && box.attached && box.hasSize) {
+      if ((box.localToGlobal(Offset.zero) & box.size).contains(e.position)) return;
+    }
+    _runner.userInput();
+  }
+
+  bool _onKey(KeyEvent e) {
+    if (e is KeyDownEvent && !_inBubble(FocusManager.instance.primaryFocus?.context)) _runner.userInput();
+    return false; // the key goes on to the app
+  }
+
+  bool _inBubble(BuildContext? c) {
+    final bubble = _bubble.currentContext;
+    if (c == null || bubble == null) return false;
+    if (c == bubble) return true;
+    var found = false;
+    c.visitAncestorElements((e) {
+      found = e == bubble;
+      return !found;
+    });
+    return found;
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -197,16 +235,18 @@ class _SupportGuideState extends State<SupportGuide> with WidgetsBindingObserver
               stopLabel: _runner.labels['stop'] ?? 'Stop',
               onStop: _runner.stop,
               direction: isRtlLanguage(_runner.lang) ? TextDirection.rtl : TextDirection.ltr,
+              bubbleKey: _bubble,
             ),
           ),
         ),
       ],
     );
+    final listened = Listener(behavior: HitTestBehavior.translucent, onPointerDown: _onPointerDown, child: stack);
     return GuideMarksScope(
       marks: _marks,
       child: Directionality.maybeOf(context) == null
-          ? Directionality(textDirection: TextDirection.ltr, child: stack)
-          : stack,
+          ? Directionality(textDirection: TextDirection.ltr, child: listened)
+          : listened,
     );
   }
 }
