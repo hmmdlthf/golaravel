@@ -1,0 +1,401 @@
+// The support chat's state, without widgets: the ticket list, the open
+// thread, sends in flight and live updates. SupportChat is built on it.
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../errors.dart';
+import 'client.dart';
+import 'events.dart';
+import 'models.dart';
+
+/// Where a thread entry's send stands.
+enum EntryState { sending, sent, failed }
+
+/// Why a text or voice note cannot be sent.
+enum LimitProblem { empty, tooLong, recordingTooLarge, recordingTooLong }
+
+/// One line of the thread: a server message, or the user's text or voice
+/// note being sent or failed.
+class ChatEntry {
+  ChatEntry._(this._key, this._state, {SupportMessage? message, this.text, this.audio}) : _message = message;
+
+  String _key;
+  SupportMessage? _message;
+  EntryState _state;
+  Object? _error;
+
+  /// The message id once the server stored it, else a local id.
+  String get key => _key;
+
+  /// The stored message; null while sending or failed.
+  SupportMessage? get message => _message;
+
+  /// The text the user sent, kept so a failed send can be retried.
+  final String? text;
+
+  /// The voice note the user sent, kept so a failed send can be retried.
+  final RecordedAudio? audio;
+
+  EntryState get state => _state;
+
+  /// Why the send failed.
+  Object? get error => _error;
+
+  /// Seconds to wait before retrying, when the server rate-limited the send.
+  int? get retryAfter {
+    final e = _error;
+    return e is GoLaravelHttpError ? e.retryAfter : null;
+  }
+
+  void _sent(SupportMessage? m) {
+    if (m != null) {
+      _key = m.id;
+      _message = m;
+    }
+    _state = EntryState.sent;
+    _error = null;
+  }
+}
+
+/// The support chat's state for one user. Listeners run on every change.
+///
+/// [start] loads the limits and the ticket list; [open] shows a ticket and
+/// follows its live updates; [send] starts a ticket when none is open.
+/// Failures never throw: they land in [error], or on the failed
+/// [ChatEntry].
+class SupportChatController extends ChangeNotifier {
+  SupportChatController({required this.client, this.language = 'en'});
+
+  final SupportClient client;
+
+  /// The language new tickets and voice notes are in, e.g. `ar`.
+  final String language;
+
+  /// The server's limits; null until [start] loads them. The composer stays
+  /// disabled until then.
+  SupportConfig? get config => _config;
+  SupportConfig? _config;
+
+  /// The user's tickets, newest first.
+  List<SupportTicket> get tickets => _tickets;
+  List<SupportTicket> _tickets = const [];
+
+  /// The open ticket; null for a new conversation. Its `isLive` tells
+  /// whether a person answers.
+  SupportTicket? get current => _current;
+  SupportTicket? _current;
+
+  final List<ChatEntry> _thread = [];
+
+  /// The open thread, oldest first.
+  List<ChatEntry> get thread => List.unmodifiable(_thread);
+
+  /// [start] or [open] is loading.
+  bool get loading => _loading;
+  bool _loading = false;
+
+  /// The last failure of [start], [open], [talkToPerson] or the live updates.
+  Object? get error => _error;
+  Object? _error;
+
+  /// Live updates arrive. False before the first, and after a drop or an
+  /// error.
+  bool get connected => _connected;
+  bool _connected = false;
+
+  /// An answer started a walkthrough, which runs in the web app only. The
+  /// walk itself is not kept.
+  bool get walkNotice => _walkNotice;
+  bool _walkNotice = false;
+
+  StreamSubscription<TicketEvent>? _sub;
+
+  /// Bumped when the thread changes to another ticket (or none), so late
+  /// answers for the old one are dropped.
+  int _gen = 0;
+  int _local = 0;
+  bool _disposed = false;
+
+  /// The ticket being created by the first send, so a second send waits for
+  /// it instead of creating another.
+  Future<void>? _creating;
+
+  /// Loads [config], then [tickets].
+  Future<void> start() async {
+    _loading = true;
+    _error = null;
+    _notify();
+    try {
+      _config = await client.config();
+      _notify();
+      _tickets = await client.tickets();
+    } catch (e) {
+      _error = e;
+    }
+    _loading = false;
+    _notify();
+  }
+
+  /// Shows ticket [ticketId] and follows its live updates.
+  Future<void> open(String ticketId) async {
+    _reset();
+    _loading = true;
+    _notify();
+    final gen = _gen;
+    try {
+      final t = await client.ticket(ticketId);
+      if (gen != _gen || _disposed) return;
+      _setCurrent(t);
+      _replaceSent(t.messages);
+      _subscribe(t.id);
+    } catch (e) {
+      if (gen != _gen || _disposed) return;
+      _error = e;
+    }
+    _loading = false;
+    _notify();
+  }
+
+  /// Clears the thread; the next [send] starts a ticket.
+  void newConversation() {
+    _reset();
+    _notify();
+  }
+
+  /// Leaves the thread, e.g. back to the ticket list.
+  void closeThread() {
+    _reset();
+    _notify();
+  }
+
+  /// What stops [text] from being sent, if anything. Length is counted in
+  /// code points, as the server counts it.
+  LimitProblem? checkText(String text) {
+    if (text.trim().isEmpty) return LimitProblem.empty;
+    final max = config?.maxMessageLen;
+    if (max != null && text.runes.length > max) return LimitProblem.tooLong;
+    return null;
+  }
+
+  /// What stops [a] from being sent, if anything.
+  LimitProblem? checkAudio(RecordedAudio a) {
+    final cfg = config;
+    if (cfg == null) return null;
+    if (a.bytes.length > cfg.maxRecordingBytes) return LimitProblem.recordingTooLarge;
+    if (a.duration.inMilliseconds / 1000 > cfg.maxRecordingSeconds) return LimitProblem.recordingTooLong;
+    return null;
+  }
+
+  /// Sends [text], starting a ticket when none is open. Does nothing before
+  /// [config] is loaded or when [checkText] finds a problem.
+  Future<void> send(String text) async {
+    if (config == null || checkText(text) != null) return;
+    await _deliver(_add(ChatEntry._(_localKey(), EntryState.sending, text: text)));
+  }
+
+  /// Sends a voice note to the open ticket. Does nothing with no open
+  /// ticket, before [config] is loaded, when voice is off, or when
+  /// [checkAudio] finds a problem.
+  Future<void> sendVoice(RecordedAudio audio) async {
+    final cfg = config;
+    if (cfg == null || !cfg.voice || current == null || checkAudio(audio) != null) return;
+    await _deliver(_add(ChatEntry._(_localKey(), EntryState.sending, audio: audio)));
+  }
+
+  /// Sends a failed entry again.
+  Future<void> retry(ChatEntry e) async {
+    if (e.state != EntryState.failed || !_thread.contains(e)) return;
+    e._state = EntryState.sending;
+    e._error = null;
+    _notify();
+    await _deliver(e);
+  }
+
+  /// Hands the open ticket to a person.
+  Future<void> talkToPerson() async {
+    final t = current;
+    if (t == null) return;
+    final gen = _gen;
+    try {
+      final h = await client.requestHuman(t.id);
+      if (gen != _gen || _disposed) return;
+      _setCurrent(current!.copyWith(mode: h.mode, status: h.status));
+      h.messages.forEach(_addMessage);
+    } catch (e) {
+      if (gen != _gen || _disposed) return;
+      _error = e;
+    }
+    _notify();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _cancel();
+    super.dispose();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  String _localKey() => 'local-${++_local}';
+
+  /// Drops the thread and its live updates.
+  void _reset() {
+    _gen++;
+    _cancel();
+    _current = null;
+    _thread.clear();
+    _connected = false;
+    _walkNotice = false;
+    _error = null;
+    _loading = false;
+  }
+
+  void _cancel() {
+    final sub = _sub;
+    _sub = null;
+    if (sub != null) unawaited(sub.cancel());
+  }
+
+  ChatEntry _add(ChatEntry e) {
+    _thread.add(e);
+    _notify();
+    return e;
+  }
+
+  /// Adds a server message unless its id is already shown.
+  void _addMessage(SupportMessage m) {
+    if (_thread.any((e) => e.key == m.id)) return;
+    _thread.add(ChatEntry._(m.id, EntryState.sent, message: m));
+  }
+
+  /// Replaces every sent entry with [messages], oldest first; entries being
+  /// sent or failed stay, after them.
+  void _replaceSent(List<SupportMessage> messages) {
+    final pending = _thread.where((e) => e.state != EntryState.sent).toList();
+    final sorted = [...messages]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    _thread.clear();
+    sorted.forEach(_addMessage);
+    _thread.addAll(pending);
+  }
+
+  /// Makes [t] current, and updates it in [tickets].
+  void _setCurrent(SupportTicket t) {
+    _current = t;
+    final i = _tickets.indexWhere((x) => x.id == t.id);
+    if (i < 0) {
+      _tickets = [t, ..._tickets];
+    } else {
+      _tickets = [..._tickets]..[i] = t;
+    }
+  }
+
+  /// [e] was stored as [m]: it takes [m]'s id, and a copy that arrived
+  /// first by event is dropped.
+  void _markSent(ChatEntry e, SupportMessage? m) {
+    if (m != null) _thread.removeWhere((x) => !identical(x, e) && x.key == m.id);
+    e._sent(m);
+  }
+
+  Future<void> _deliver(ChatEntry e) async {
+    final gen = _gen;
+    try {
+      final creating = _creating;
+      if (current == null && creating != null) {
+        await creating; // never fails
+        if (gen != _gen || _disposed) return;
+      }
+      final t = current;
+      if (t == null) {
+        final done = Completer<void>();
+        _creating = done.future;
+        try {
+          await _create(e, gen);
+        } finally {
+          _creating = null;
+          done.complete();
+        }
+      } else {
+        final r = e.audio != null
+            ? await client.sendVoice(t.id, e.audio!, language: language)
+            : await client.sendMessage(t.id, e.text!);
+        if (gen != _gen || _disposed) return;
+        _markSent(e, r.message);
+        _applyAnswer(r);
+      }
+    } catch (err) {
+      if (gen != _gen || _disposed) return;
+      e._state = EntryState.failed;
+      e._error = err;
+    }
+    _notify();
+  }
+
+  /// Starts a ticket with [e]'s text, then follows it.
+  Future<void> _create(ChatEntry e, int gen) async {
+    final r = await client.createTicket(e.text!, language: language);
+    final t = r.ticket;
+    if (t == null) throw GoLaravelHttpError(200, 'bad_response', 'expected a ticket');
+    if (gen != _gen || _disposed) {
+      _tickets = [t, ...tickets.where((x) => x.id != t.id)];
+      return;
+    }
+    _setCurrent(t);
+    final mine = r.message ?? t.messages.where((m) => m.isUser).firstOrNull;
+    _markSent(e, mine);
+    t.messages.forEach(_addMessage);
+    _applyAnswer(r);
+    _subscribe(t.id);
+  }
+
+  /// Applies a send answer: the reply, the ticket's new state, a walk.
+  void _applyAnswer(SendResult r) {
+    final reply = r.reply;
+    if (reply != null) _addMessage(reply);
+    final t = current;
+    if (t != null && (r.mode.isNotEmpty || r.status.isNotEmpty)) {
+      _setCurrent(t.copyWith(
+        mode: r.mode.isEmpty ? null : r.mode,
+        status: r.status.isEmpty ? null : r.status,
+      ));
+    }
+    if (r.walk) _walkNotice = true;
+  }
+
+  void _subscribe(String ticketId) {
+    _cancel();
+    final gen = _gen;
+    _sub = client.events(ticketId).listen(
+      (e) {
+        if (gen != _gen || _disposed) return;
+        _onEvent(e);
+        _notify();
+      },
+      onError: (Object err) {
+        if (gen != _gen || _disposed) return;
+        _connected = false;
+        _error = err;
+        _notify();
+      },
+    );
+  }
+
+  void _onEvent(TicketEvent e) {
+    switch (e) {
+      case MessageEvent(:final message):
+        _addMessage(message);
+      case TicketStateEvent(:final mode, :final status):
+        final t = current;
+        if (t != null) _setCurrent(t.copyWith(mode: mode, status: status));
+      case ResyncEvent(:final ticket):
+        _setCurrent(ticket);
+        _replaceSent(ticket.messages);
+      case ConnectionEvent(:final live):
+        _connected = live;
+    }
+  }
+}
