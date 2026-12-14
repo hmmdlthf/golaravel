@@ -100,21 +100,25 @@ func validChannel(name string) bool {
 	return true
 }
 
-// authorizeChannel applies Options.Authorize, then the registered channel
-// rules. "private-" and "presence-" channels without a rule are refused;
-// other channels are public.
-func (o *Options) authorizeChannel(c *context.Context, channel string) bool {
+// authorizeChannel applies Options.AuthorizeErr or Options.Authorize, then
+// the registered channel rules. "private-" and "presence-" channels without a
+// rule are refused; other channels are public. An error means no decision
+// could be made.
+func (o *Options) authorizeChannel(c *context.Context, channel string) (bool, error) {
 	if !validChannel(channel) {
-		return false
+		return false, nil
+	}
+	if o.AuthorizeErr != nil {
+		return o.AuthorizeErr(c, channel)
 	}
 	if o.Authorize != nil {
-		return o.Authorize(c, channel)
+		return o.Authorize(c, channel), nil
 	}
 	name, private := stripPrefix(channel)
 	if fn, params, ok := matchRule(name); ok {
-		return fn != nil && fn(c, params)
+		return fn != nil && fn(c, params), nil
 	}
-	return !private
+	return !private, nil
 }
 
 // originAllowed: no Origin (native apps, server clients), same origin, or
@@ -140,6 +144,12 @@ type Options struct {
 	// Authorize, when set, decides every subscription itself instead of
 	// the registered Channel rules.
 	Authorize func(c *context.Context, channel string) bool
+	// AuthorizeErr, when set, is used instead of Authorize. An error means
+	// the decision could not be made (a database outage, say): SSE answers
+	// 503 {"error":"unavailable"} and WebSocket refuses the subscription
+	// with "unavailable", so clients retry instead of treating it as a
+	// refusal.
+	AuthorizeErr func(c *context.Context, channel string) (bool, error)
 	// AllowedOrigins lists browser origins (besides the page's own) that
 	// may open WebSockets, for example a Flutter web build served from
 	// another host. "*" allows any origin; avoid it when the connection

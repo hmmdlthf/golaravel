@@ -707,6 +707,34 @@ func TestHTTP_ServerErrorIsReported(t *testing.T) {
 	}
 }
 
+// getFailStore fails GetTicket like a dropped database connection while
+// fail is set.
+type getFailStore struct {
+	*MemorySupportStore
+	fail *bool
+}
+
+func (s getFailStore) GetTicket(ctx context.Context, id string) (*Ticket, error) {
+	if *s.fail {
+		return nil, errors.New("db: connection refused")
+	}
+	return s.MemorySupportStore.GetTicket(ctx, id)
+}
+
+// A store error is not "not found": app clients give up on 404/403, so a
+// passing outage must answer 500/503 and they retry.
+func TestHTTP_StoreErrorIsNotNotFound(t *testing.T) {
+	fail := false
+	a := newApp(t, appConfig{wrap: func(m *MemorySupportStore) Store { return getFailStore{m, &fail} }})
+	id := a.openTicket(user("u1", "t1"))
+	fail = true
+	expect(t, a.do("GET", "/support/tickets/"+id, user("u1", "t1"), nil), http.StatusInternalServerError, "server_error")
+	expect(t, a.do("GET", "/support/events?channel="+TicketChannel(id), user("u1", "t1"), nil), http.StatusServiceUnavailable, "unavailable")
+	fail = false
+	expect(t, a.do("GET", "/support/tickets/missing", user("u1", "t1"), nil), http.StatusNotFound, "not_found")
+	expect(t, a.do("GET", "/support/events?channel="+TicketChannel("missing"), user("u1", "t1"), nil), http.StatusForbidden, "")
+}
+
 func TestHTTP_ErrorEventNotBroadcast(t *testing.T) {
 	hub := broadcast.NewHub()
 	a := newApp(t, appConfig{opts: Options{Hub: hub}})

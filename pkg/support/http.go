@@ -118,7 +118,7 @@ func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	r.POST(prefix+"/tickets/{id}/messages", h.requireUser, msgLimit, h.postMessage)
 	r.POST(prefix+"/tickets/{id}/voice", h.requireUser, voiceLimit, h.postVoice)
 	r.POST(prefix+"/tickets/{id}/human", h.requireUser, msgLimit, h.requestHuman)
-	r.GET(prefix+"/events", h.requireAny, broadcast.SSEHandlerWith(broadcast.Options{Hub: opts.Hub, Authorize: h.authorizeChannel}))
+	r.GET(prefix+"/events", h.requireAny, broadcast.SSEHandlerWith(broadcast.Options{Hub: opts.Hub, AuthorizeErr: h.authorizeChannel}))
 	r.GET(prefix+"/recordings/{id}", h.requireAny, h.recording)
 
 	if opts.Staff != nil {
@@ -290,31 +290,52 @@ func (h *handlers) mayAccess(c *gcontext.Context, t *Ticket) bool {
 }
 
 // userTicket loads the ticket named in the path when the user may touch it.
-func (h *handlers) userTicket(c *gcontext.Context) (*Ticket, bool) {
-	t, err := h.svc.Store().GetTicket(c.Context(), c.Param("id"))
-	if err != nil || !userMay(currentUser(c), t) {
-		return nil, false
-	}
-	return t, true
+// When it returns nil it has written the response: 404 for a ticket that is
+// missing or not theirs, 500 when the store failed.
+func (h *handlers) userTicket(c *gcontext.Context) *Ticket {
+	return h.pathTicket(c, func(t *Ticket) bool { return userMay(currentUser(c), t) })
 }
 
-// staffTicket loads the ticket named in the path when the staff member may touch it.
-func (h *handlers) staffTicket(c *gcontext.Context) (*Ticket, bool) {
-	t, err := h.svc.Store().GetTicket(c.Context(), c.Param("id"))
-	if err != nil || !h.staffMay(currentStaff(c), t) {
-		return nil, false
-	}
-	return t, true
+// staffTicket is userTicket for the staff member on the request.
+func (h *handlers) staffTicket(c *gcontext.Context) *Ticket {
+	return h.pathTicket(c, func(t *Ticket) bool { return h.staffMay(currentStaff(c), t) })
 }
 
-// authorizeChannel lets the caller listen only on the channel of a ticket it may see.
-func (h *handlers) authorizeChannel(c *gcontext.Context, channel string) bool {
+func (h *handlers) pathTicket(c *gcontext.Context, may func(*Ticket) bool) *Ticket {
+	id := c.Param("id")
+	t, err := h.svc.Store().GetTicket(c.Context(), id)
+	switch {
+	case errors.Is(err, ErrTicketNotFound):
+		_ = respondNotFound(c)
+		return nil
+	case err != nil:
+		// Not "not found": a passing store error must not make clients
+		// give up on a ticket that exists.
+		_ = h.serverError(c, id, err)
+		return nil
+	case !may(t):
+		_ = respondNotFound(c)
+		return nil
+	}
+	return t
+}
+
+// authorizeChannel lets the caller listen only on the channel of a ticket it
+// may see. A store error other than not-found is an error, not a refusal.
+func (h *handlers) authorizeChannel(c *gcontext.Context, channel string) (bool, error) {
 	id, ok := strings.CutPrefix(channel, ticketChannelBase)
 	if !ok || id == "" {
-		return false
+		return false, nil
 	}
 	t, err := h.svc.Store().GetTicket(c.Context(), id)
-	return err == nil && h.mayAccess(c, t)
+	if errors.Is(err, ErrTicketNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		h.svc.reportError(id, "http", err)
+		return false, err
+	}
+	return h.mayAccess(c, t), nil
 }
 
 // --- responses ---
@@ -535,17 +556,17 @@ func (h *handlers) listTickets(c *gcontext.Context) error {
 }
 
 func (h *handlers) showTicket(c *gcontext.Context) error {
-	t, ok := h.userTicket(c)
-	if !ok {
-		return respondNotFound(c)
+	t := h.userTicket(c)
+	if t == nil {
+		return nil
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ticket": h.ticketJSON(t, true)})
 }
 
 func (h *handlers) postMessage(c *gcontext.Context) error {
-	t, ok := h.userTicket(c)
-	if !ok {
-		return respondNotFound(c)
+	t := h.userTicket(c)
+	if t == nil {
+		return nil
 	}
 	var body messageBody
 	if !bindJSON(c, &body, false) || !h.checkMessage(c, body.Message) {
@@ -580,9 +601,9 @@ func (h *handlers) addWalk(c *gcontext.Context, out map[string]any, t *Ticket) {
 }
 
 func (h *handlers) postVoice(c *gcontext.Context) error {
-	t, ok := h.userTicket(c)
-	if !ok {
-		return respondNotFound(c)
+	t := h.userTicket(c)
+	if t == nil {
+		return nil
 	}
 	limit := h.opts.MaxRecordingBytes
 	c.Request.Body = http.MaxBytesReader(&c.Response, c.Request.Body, limit+multipartAllowance)
@@ -655,9 +676,9 @@ func (h *handlers) postVoice(c *gcontext.Context) error {
 }
 
 func (h *handlers) requestHuman(c *gcontext.Context) error {
-	t, ok := h.userTicket(c)
-	if !ok {
-		return respondNotFound(c)
+	t := h.userTicket(c)
+	if t == nil {
+		return nil
 	}
 	if err := h.svc.EscalateToLive(c.Context(), t.ID, "requested by user"); err != nil {
 		return h.serverError(c, t.ID, err)
@@ -680,6 +701,9 @@ func (h *handlers) recording(c *gcontext.Context) error {
 		return respondNotFound(c)
 	}
 	t, err := h.svc.Store().GetTicket(c.Context(), ticketID)
+	if err != nil && !errors.Is(err, ErrTicketNotFound) {
+		return h.serverError(c, ticketID, err)
+	}
 	if err != nil || !h.mayAccess(c, t) {
 		return respondNotFound(c)
 	}
@@ -724,9 +748,9 @@ func (h *handlers) staffList(c *gcontext.Context) error {
 }
 
 func (h *handlers) staffShow(c *gcontext.Context) error {
-	t, ok := h.staffTicket(c)
-	if !ok {
-		return respondNotFound(c)
+	t := h.staffTicket(c)
+	if t == nil {
+		return nil
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ticket": h.ticketJSON(t, true)})
 }
@@ -737,9 +761,9 @@ func notLive(c *gcontext.Context) error {
 }
 
 func (h *handlers) staffMessage(c *gcontext.Context) error {
-	t, ok := h.staffTicket(c)
-	if !ok {
-		return respondNotFound(c)
+	t := h.staffTicket(c)
+	if t == nil {
+		return nil
 	}
 	if t.Mode != ModeLive {
 		return notLive(c)
@@ -757,9 +781,9 @@ func (h *handlers) staffMessage(c *gcontext.Context) error {
 }
 
 func (h *handlers) staffResolve(c *gcontext.Context) error {
-	t, ok := h.staffTicket(c)
-	if !ok {
-		return respondNotFound(c)
+	t := h.staffTicket(c)
+	if t == nil {
+		return nil
 	}
 	if t.Mode != ModeLive {
 		return notLive(c)
