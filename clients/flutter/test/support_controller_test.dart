@@ -99,6 +99,129 @@ void main() {
     expect(keys(c), ['m1', 'm2', 'm3', 'm4', 'm5']);
   });
 
+  test('own message broadcast during the AI turn joins its pending send', () async {
+    final srv = FakeSupportClient();
+    final c = await started(srv);
+    final own = msg('m1', 'user', content: 'hello');
+    final reply = msg('m2', 'ai', minute: 1);
+    final pending = Completer<SendResult>();
+    srv.answers.add(pending.future);
+    final f = c.send('hello');
+    await settle();
+    expect(keys(c), hasLength(1));
+
+    // The server broadcasts the stored message before the send answers.
+    final events = srv.streams.single;
+    events.add(MessageEvent(own));
+    await settle();
+    expect(keys(c), ['m1']);
+    expect(c.thread.single.state, EntryState.sending);
+    expect(c.thread.single.message?.id, 'm1');
+
+    // A resync (or web poll) during the turn keeps the one entry too.
+    events.add(ResyncEvent(aTicket(messages: [own])));
+    await settle();
+    expect(keys(c), ['m1']);
+    expect(c.thread.single.text, 'hello');
+
+    pending.complete(sent(own, reply: reply));
+    await f;
+    expect(keys(c), ['m1', 'm2']);
+    expect(c.thread.every((e) => e.state == EntryState.sent), isTrue);
+  });
+
+  test('own voice note broadcast before its send answers shows once', () async {
+    final srv = FakeSupportClient();
+    final c = await started(srv);
+    final pending = Completer<SendResult>();
+    srv.answers.add(pending.future);
+    final f = c.sendVoice(RecordedAudio(bytes: Uint8List(10), mimeType: 'audio/mp4', duration: const Duration(seconds: 1)));
+    await settle();
+    final note = SupportMessage(
+      id: 'v1',
+      ticketId: 'T1',
+      senderType: 'user',
+      senderName: 'Ann',
+      content: 'the transcript',
+      createdAt: t0,
+      recordingId: 'r1',
+    );
+    srv.streams.single.add(MessageEvent(note));
+    await settle();
+    expect(keys(c), ['v1']);
+    expect(c.thread.single.audio, isNotNull);
+
+    pending.complete(sent(note));
+    await f;
+    expect(keys(c), ['v1']);
+    expect(c.thread.single.state, EntryState.sent);
+  });
+
+  test('a send that failed but was stored turns sent when its copy arrives', () async {
+    final srv = FakeSupportClient();
+    final c = await started(srv);
+    srv.answers.add(GoLaravelNetworkError('timed out')); // the server stored it anyway
+    await c.send('hello');
+    expect(c.thread.single.state, EntryState.failed);
+
+    srv.streams.single.add(MessageEvent(msg('m1', 'user', content: 'hello')));
+    await settle();
+    expect(keys(c), ['m1']);
+    expect(c.thread.single.state, EntryState.sent);
+    expect(c.thread.single.error, isNull);
+
+    // The same by resync.
+    srv.answers.add(GoLaravelNetworkError('timed out'));
+    await c.send('again');
+    expect(c.thread.last.state, EntryState.failed);
+    srv.streams.single.add(ResyncEvent(aTicket(messages: [
+      msg('m1', 'user', content: 'hello'),
+      msg('m2', 'user', content: 'again', minute: 1),
+    ])));
+    await settle();
+    expect(keys(c), ['m1', 'm2']);
+    expect(c.thread.every((e) => e.state == EntryState.sent), isTrue);
+  });
+
+  test('a send whose copy arrived is not failed by a late error', () async {
+    final srv = FakeSupportClient();
+    final c = await started(srv);
+    final pending = Completer<SendResult>();
+    srv.answers.add(pending.future);
+    final f = c.send('hello');
+    await settle();
+    srv.streams.single.add(MessageEvent(msg('m1', 'user', content: 'hello')));
+    await settle();
+    pending.completeError(GoLaravelNetworkError('timed out'));
+    await f;
+    expect(keys(c), ['m1']);
+    expect(c.thread.single.state, EntryState.sent);
+  });
+
+  test('the same text sent twice and stored out of order keeps both', () async {
+    final srv = FakeSupportClient();
+    final c = await started(srv);
+    final first = Completer<SendResult>(), second = Completer<SendResult>();
+    srv.answers.addAll([first.future, second.future]);
+    final f1 = c.send('hi');
+    final f2 = c.send('hi');
+    await settle();
+    // The second send was stored first, so its copy joins the first entry.
+    final m1 = msg('m1', 'user', content: 'hi'), m2 = msg('m2', 'user', content: 'hi', minute: 1);
+    srv.streams.single
+      ..add(MessageEvent(m1))
+      ..add(MessageEvent(m2));
+    await settle();
+    expect(keys(c), ['m1', 'm2']);
+
+    first.complete(sent(m2));
+    await f1;
+    second.complete(sent(m1));
+    await f2;
+    expect(keys(c), ['m2', 'm1']);
+    expect(c.thread.every((e) => e.state == EntryState.sent), isTrue);
+  });
+
   test('resync keeps sending and failed entries after the server messages', () async {
     final srv = FakeSupportClient();
     final c = await started(srv);

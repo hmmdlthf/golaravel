@@ -29,7 +29,8 @@ class ChatEntry {
   /// The message id once the server stored it, else a local id.
   String get key => _key;
 
-  /// The stored message; null while sending or failed.
+  /// The stored message; null until the server stored it. A send still
+  /// waiting for its answer has it once its copy arrived by event or resync.
   SupportMessage? get message => _message;
 
   /// The text the user sent, kept so a failed send can be retried.
@@ -56,6 +57,22 @@ class ChatEntry {
     }
     _state = EntryState.sent;
     _error = null;
+  }
+
+  /// The server stored this entry as [m], seen by event or resync before
+  /// (or after a failed) send answer: it takes [m]'s id, and a failed entry
+  /// is sent.
+  void _stored(SupportMessage m) {
+    _key = m.id;
+    _message = m;
+    if (_state == EntryState.failed) _sent(m);
+  }
+
+  /// Gives up the server message it took for its own: takes [other]'s
+  /// instead, or none (back to [localKey]) when [other] has none.
+  void _swapStored(ChatEntry other, String localKey) {
+    _message = other._message;
+    _key = _message?.id ?? localKey;
   }
 }
 
@@ -282,19 +299,51 @@ class SupportChatController extends ChangeNotifier {
     return e;
   }
 
-  /// Adds a server message unless its id is already shown.
+  /// Adds a server message unless its id is already shown. The user's own
+  /// message, broadcast before its send answered (or after the send failed),
+  /// joins that entry instead of showing twice.
   void _addMessage(SupportMessage m) {
     if (_thread.any((e) => e.key == m.id)) return;
-    _thread.add(ChatEntry._(m.id, EntryState.sent, message: m));
+    final own = _ownEntry(m, _thread);
+    if (own != null) {
+      own._stored(m);
+    } else {
+      _thread.add(ChatEntry._(m.id, EntryState.sent, message: m));
+    }
   }
 
-  /// Replaces every sent entry with [messages], oldest first; entries being
-  /// sent or failed stay, after them.
+  /// The user's entry that [m] is the stored copy of, if any: one not yet
+  /// stored that is sending or failed with the same text, or for a voice
+  /// note the first sending voice note.
+  static ChatEntry? _ownEntry(SupportMessage m, Iterable<ChatEntry> among) {
+    if (!m.isUser) return null;
+    return among
+        .where((e) =>
+            e.message == null &&
+            (m.hasAudio
+                ? e.audio != null && e.state == EntryState.sending
+                : e.audio == null && e.state != EntryState.sent && e.text == m.content))
+        .firstOrNull;
+  }
+
+  /// Replaces every sent entry with [messages], oldest first. Entries being
+  /// sent or failed stay, after them, unless a message is their stored copy:
+  /// then they take its place.
   void _replaceSent(List<SupportMessage> messages) {
     final pending = _thread.where((e) => e.state != EntryState.sent).toList();
     final sorted = [...messages]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     _thread.clear();
-    sorted.forEach(_addMessage);
+    for (final m in sorted) {
+      if (_thread.any((e) => e.key == m.id)) continue;
+      final own = pending.where((e) => e.key == m.id).firstOrNull ?? _ownEntry(m, pending);
+      if (own == null) {
+        _thread.add(ChatEntry._(m.id, EntryState.sent, message: m));
+        continue;
+      }
+      pending.remove(own);
+      own._stored(m);
+      _thread.add(own);
+    }
     _thread.addAll(pending);
   }
 
@@ -309,10 +358,19 @@ class SupportChatController extends ChangeNotifier {
     }
   }
 
-  /// [e] was stored as [m]: it takes [m]'s id, and a copy that arrived
-  /// first by event is dropped.
+  /// [e] was stored as [m]: it takes [m]'s id. A server copy of [m] shown
+  /// apart is dropped; another of the user's entries that took [m] for its
+  /// own (the same text sent twice, stored out of order) gets [e]'s instead.
   void _markSent(ChatEntry e, SupportMessage? m) {
-    if (m != null) _thread.removeWhere((x) => !identical(x, e) && x.key == m.id);
+    if (m != null && e.key != m.id) {
+      for (final x in _thread.where((x) => !identical(x, e) && x.key == m.id).toList()) {
+        if (x.text == null && x.audio == null) {
+          _thread.remove(x);
+        } else {
+          x._swapStored(e, _localKey());
+        }
+      }
+    }
     e._sent(m);
   }
 
@@ -344,8 +402,12 @@ class SupportChatController extends ChangeNotifier {
       }
     } catch (err) {
       if (gen != _gen || _disposed) return;
-      e._state = EntryState.failed;
-      e._error = err;
+      if (e.message != null) {
+        e._sent(null); // its copy arrived: stored, so not failed
+      } else {
+        e._state = EntryState.failed;
+        e._error = err;
+      }
     }
     _notify();
   }
