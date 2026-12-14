@@ -1,6 +1,8 @@
 // The walk runner (guide mode) over real GuideTarget widgets, a fake
 // GuideClient and a fake navigator, on the widget tester's fake time.
 
+import 'dart:async';
+
 // Flutter 3.47 deprecates this library for package:material_ui; it stays
 // until the package's Flutter floor (3.22) can use the replacement.
 // ignore: deprecated_member_use
@@ -16,6 +18,7 @@ class Fields {
   final name = TextEditingController();
   bool paid = false;
   int saves = 0;
+  VoidCallback? onSave;
 }
 
 /// Everything one test drives.
@@ -59,7 +62,10 @@ Widget screen(Rig r, String path, bool link) {
           ),
           GuideTarget.button(
             key: 'save',
-            onPressed: () => f.saves++,
+            onPressed: () {
+              f.saves++;
+              f.onSave?.call();
+            },
             builder: (_, onPressed) => TextButton(onPressed: onPressed, child: const Text('Save')),
           ),
           if (link)
@@ -450,6 +456,78 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(r.client.planCount, 1); // the same marks as planned: no new plan
     expect(r.view.count, 'Step 1 of 2');
+  });
+
+  guideTest('a press that opens a popup without marks holds the walk until it closes', (tester, rigs) async {
+    final r = await rig(tester, walk: aWalk(), plans: [
+      steps([step('save', 'press'), step('name', 'fill', value: 'Ann')]),
+    ]);
+    rigs.add(r);
+    await start(tester, r);
+    late NavigatorState popup;
+    r.f.onSave = () {
+      final context = tester.element(find.text('Save'));
+      popup = Navigator.of(context);
+      showDialog<void>(context: context, builder: (_) => const Text('Pick a date'));
+    };
+
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    r.nav.bump();
+    await tester.pump();
+    expect(r.runner.view, isNull);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 5));
+    expect(r.actions, ['step save press user done']); // no mismatch
+    expect(r.client.planCount, 1); // no plan against the popup
+    expect(r.client.ends, isEmpty);
+
+    popup.pop();
+    await tester.pumpAndSettle();
+    r.nav.bump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(r.view.count, 'Step 2 of 2');
+    expect(r.view.target!.key, 'name');
+    expect(r.client.planCount, 1);
+  });
+
+  guideTest('a plan answer that arrives under a popup without marks shows when it closes', (tester, rigs) async {
+    final r = await rig(tester, walk: aWalk(), plans: [
+      steps([step('save', 'press')]),
+    ]);
+    rigs.add(r);
+    await start(tester, r);
+    final answer = Completer<GuidePlan>();
+    r.client.plans.add(answer.future);
+
+    // The press was the plan's last step: a fresh plan goes out after the
+    // press settle; the user opens a menu while it is on its way.
+    await tester.tap(find.text('Save'));
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(r.client.planCount, 2);
+    final context = tester.element(find.text('Save'));
+    final popup = Navigator.of(context);
+    showDialog<void>(context: context, builder: (_) => const Text('Menu'));
+    await tester.pump();
+    r.nav.bump();
+    await tester.pump();
+    expect(r.runner.view, isNull);
+    answer.complete(steps([step('name', 'fill', value: 'Ann')]));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 5));
+    expect(r.runner.view, isNull);
+    expect(r.actions, ['step save press user done']); // no mismatch against the menu
+    expect(r.client.planCount, 2);
+
+    popup.pop();
+    await tester.pumpAndSettle();
+    r.nav.bump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(r.view.count, 'Step 1 of 1');
+    expect(r.view.target!.key, 'name');
+    expect(r.client.planCount, 2);
   });
 
   guideTest('chat open hides the view; closing shows it again', (tester, rigs) async {

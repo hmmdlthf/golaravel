@@ -304,11 +304,11 @@ class GuideWalkRunner extends ChangeNotifier {
   void routeChanged() => _guard(() {
         final s = _w;
         if (s == null || _ignored || _held) return;
-        if (_phase == _Phase.none || _phase == _Phase.need) return;
+        if (_phase == _Phase.none || (_phase == _Phase.need && !_bare)) return;
         // A route that shows no marks over a marked screen hides the
         // overlay until it is known what it is.
-        _bare = _seen.isNotEmpty && marks.current().isEmpty;
-        _notify();
+        // One that was hidden stays so until the settle decides.
+        if (_seen.isNotEmpty && marks.current().isEmpty) _goBare();
         _routeTimer?.cancel();
         _routeTimer = Timer(stepSettle, () => _guard(_routeSettled));
       });
@@ -595,7 +595,7 @@ class GuideWalkRunner extends ChangeNotifier {
     s.there = true;
     _phase = _Phase.there;
     _resume = _getThere;
-    if (_held) return;
+    if (_held || _bare) return; // a markless popup: shown again when it closes
     s.page = _path;
     final now = marks.current();
     _seen = _identities(now);
@@ -644,7 +644,7 @@ class GuideWalkRunner extends ChangeNotifier {
     _clearStep();
     _phase = _Phase.need;
     _resume = () => _showNeed(need, open: false);
-    if (_held) return;
+    if (_held || _bare) return; // a markless popup: shown again when it closes
     _show(GuideView(count: _text('need'), list: need, after: _text('tell_me'), free: true));
     if (open) {
       _minimized = false;
@@ -659,7 +659,7 @@ class GuideWalkRunner extends ChangeNotifier {
     _planning = false;
     _phase = _Phase.planning;
     _resume = _plan;
-    if (_held) return;
+    if (_held || _bare) return; // a markless popup: shown again when it closes
     s.there = false;
     final path = _path;
     if (!_samePath(s.page, path)) {
@@ -726,7 +726,7 @@ class GuideWalkRunner extends ChangeNotifier {
     s.expecting = false;
     _phase = _Phase.step;
     _resume = _runNext;
-    if (_held) return;
+    if (_held || _bare) return; // a markless popup: shown again when it closes
     if (s.index >= s.steps.length) return _plan();
     final st = s.steps[s.index];
     _checkControl(st, (m) => _perform(st, m));
@@ -884,6 +884,19 @@ class GuideWalkRunner extends ChangeNotifier {
     _end('left');
   }
 
+  /// A popup with nothing marked (a menu, a picker) is over the screen:
+  /// the overlay hides and no timer runs (no mismatch, no plan against the
+  /// popup); the step's listener stays, so the user can finish it in the
+  /// popup.
+  void _goBare() {
+    _bare = true;
+    for (final t in _timers) {
+      t.cancel();
+    }
+    _timers.clear();
+    _notify();
+  }
+
   /// Plans once the new screen's marks are there: a route may take a frame
   /// or two to lay out (a push transition measures it offstage first). A
   /// screen with no marks is planned after [stepSettle].
@@ -892,7 +905,7 @@ class GuideWalkRunner extends ChangeNotifier {
     final s = _w!;
     _phase = _Phase.planning;
     _resume = _plan;
-    if (_held) return;
+    if (_held || _bare) return; // a markless popup: shown again when it closes
     _show(GuideView(count: s.title, text: _text('planning'), dimAll: true));
     var waited = Duration.zero;
     void check() {
@@ -908,15 +921,17 @@ class GuideWalkRunner extends ChangeNotifier {
     final s = _w;
     if (s == null || _held) return;
     final now = _identities(marks.current());
-    if (now.isEmpty && _seen.isNotEmpty) {
-      // A popup with nothing marked (a menu, a picker) over the screen: the
-      // step stays, the overlay waits until it closes.
-      _bare = true;
-      return _notify();
-    }
+    if (now.isEmpty && _seen.isNotEmpty) return _goBare();
+    final wasBare = _bare;
     _bare = false;
     _notify();
-    if (now.length == _seen.length && now.containsAll(_seen)) return; // the screen as planned
+    if (now.length == _seen.length && now.containsAll(_seen)) {
+      // The screen as planned. A step whose listener is still on goes on as
+      // it was; what was held while the popup was open runs now (a plan
+      // answer that came meanwhile is shown, never run against the popup).
+      if (wasBare && _subs.isEmpty && !_planning) _resume?.call();
+      return;
+    }
     if (s.there) return _getThere();
     _plan();
   }

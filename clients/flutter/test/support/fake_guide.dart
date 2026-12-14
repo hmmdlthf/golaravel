@@ -66,6 +66,7 @@ class FakeGuideClient extends GuideClient {
     if (plans.isEmpty) return Completer<GuidePlan>().future;
     final a = plans.removeAt(0);
     if (a is GuidePlan) return a;
+    if (a is Future<GuidePlan>) return a;
     throw a;
   }
 
