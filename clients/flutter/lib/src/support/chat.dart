@@ -8,9 +8,12 @@ import 'package:flutter/material.dart';
 
 import 'chat_list.dart';
 import 'chat_thread.dart';
+import 'chat_voice.dart';
 import 'client.dart';
 import 'controller.dart';
 import 'texts.dart';
+import 'voice.dart';
+import 'voice_plugins.dart';
 
 /// The support chat, for a screen or a sheet of the app.
 ///
@@ -21,12 +24,29 @@ import 'texts.dart';
 /// Without a [controller] it makes one, starts it and disposes it. A given
 /// [controller] is started when it has not loaded yet, and never disposed
 /// here.
+///
+/// Voice notes are recorded with [recorder] and played with [player]; by
+/// default [PluginVoiceRecorder] and [PluginVoicePlayer], made and disposed
+/// here (given ones are never disposed here). The mic shows when the server
+/// takes voice notes, the recorder is supported (which asks for microphone
+/// permission) and the conversation exists. A recording stops itself at the
+/// server's length limit. A `voice_unavailable` refusal hides the mic for
+/// the rest of this widget's life.
 class SupportChat extends StatefulWidget {
-  const SupportChat({super.key, required this.client, this.language, this.controller});
+  const SupportChat({
+    super.key,
+    required this.client,
+    this.language,
+    this.controller,
+    this.recorder,
+    this.player,
+  });
 
   final SupportClient client;
   final String? language;
   final SupportChatController? controller;
+  final VoiceRecorder? recorder;
+  final VoicePlayer? player;
 
   @override
   State<SupportChat> createState() => _SupportChatState();
@@ -42,7 +62,17 @@ class _SupportChatState extends State<SupportChat> {
   /// one has no current ticket until its first send.
   bool _inThread = false;
 
+  late SupportVoice _voice;
+  VoiceRecorder? _ownedRecorder;
+  VoicePlayer? _ownedPlayer;
+
   SupportChatController get _controller => widget.controller ?? _owned!;
+
+  @override
+  void initState() {
+    super.initState();
+    _makeVoice();
+  }
 
   @override
   void didChangeDependencies() {
@@ -64,12 +94,35 @@ class _SupportChatState extends State<SupportChat> {
       }
       _ensureController();
     }
+    if (old.client != widget.client || old.recorder != widget.recorder || old.player != widget.player) {
+      // Disposed after this frame, once the thread has the new one.
+      final voice = _voice, recorder = _ownedRecorder, player = _ownedPlayer;
+      _ownedRecorder = null;
+      _ownedPlayer = null;
+      _makeVoice();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        voice.dispose();
+        recorder?.dispose();
+        player?.dispose();
+      });
+    }
   }
 
   @override
   void dispose() {
     _owned?.dispose();
+    _voice.dispose();
+    _ownedRecorder?.dispose();
+    _ownedPlayer?.dispose();
     super.dispose();
+  }
+
+  void _makeVoice() {
+    _voice = SupportVoice(
+      client: widget.client,
+      recorder: widget.recorder ?? (_ownedRecorder = PluginVoiceRecorder()),
+      player: widget.player ?? (_ownedPlayer = PluginVoicePlayer()),
+    );
   }
 
   void _ensureController() {
@@ -119,7 +172,7 @@ class _SupportChatState extends State<SupportChat> {
         child: ListenableBuilder(
           listenable: c,
           builder: (context, _) => _inThread || c.current != null
-              ? SupportThreadView(controller: c, lang: lang, onBack: _back)
+              ? SupportThreadView(controller: c, voice: _voice, lang: lang, onBack: _back)
               : SupportTicketList(controller: c, lang: lang, onOpen: _open, onNew: _new),
         ),
       ),

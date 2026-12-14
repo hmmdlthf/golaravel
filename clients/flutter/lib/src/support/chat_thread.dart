@@ -6,15 +6,23 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../errors.dart';
+import 'chat_voice.dart';
 import 'controller.dart';
 import 'models.dart';
 import 'texts.dart';
 
-/// One thread and its composer.
+/// One thread and its composer, with voice notes through [voice].
 class SupportThreadView extends StatefulWidget {
-  const SupportThreadView({super.key, required this.controller, required this.lang, required this.onBack});
+  const SupportThreadView({
+    super.key,
+    required this.controller,
+    required this.voice,
+    required this.lang,
+    required this.onBack,
+  });
 
   final SupportChatController controller;
+  final SupportVoice voice;
   final String lang;
   final VoidCallback onBack;
 
@@ -32,6 +40,7 @@ class _SupportThreadViewState extends State<SupportThreadView> {
 
   @override
   void dispose() {
+    widget.voice.leaveThread();
     _text.dispose();
     super.dispose();
   }
@@ -44,6 +53,12 @@ class _SupportThreadViewState extends State<SupportThreadView> {
     _text.clear();
     setState(() {});
     unawaited(widget.controller.send(text));
+  }
+
+  /// Sends a failed entry again; a voice note's refusal may hide the mic.
+  Future<void> _retry(ChatEntry e) async {
+    await widget.controller.retry(e);
+    if (mounted) widget.voice.noteResult(e);
   }
 
   Future<void> _talkToPerson() async {
@@ -90,9 +105,10 @@ class _SupportThreadViewState extends State<SupportThreadView> {
                 _EntryView(
                   key: ValueKey(e.key),
                   entry: e,
+                  voice: widget.voice,
                   lang: widget.lang,
                   maxMessageLen: c.config?.maxMessageLen,
-                  onRetry: () => c.retry(e),
+                  onRetry: () => unawaited(_retry(e)),
                 ),
             ],
           ),
@@ -102,39 +118,57 @@ class _SupportThreadViewState extends State<SupportThreadView> {
         if (ticket != null && ticket.isClosed) _Notice(t('resolved')),
         if (ticket != null && c.connectionKnown && !c.connected && !c.streamEnded) _Notice(t('reconnecting')),
         if (c.error != null) SupportErrorLine(controller: c, lang: widget.lang),
-        _composer(theme),
+        ListenableBuilder(listenable: widget.voice, builder: (context, _) => _composer(theme)),
       ],
     );
   }
 
   Widget _composer(ThemeData theme) {
     final c = widget.controller;
+    final voice = widget.voice;
+    final recording = voice.recording;
     final max = c.config?.maxMessageLen;
     final length = _text.text.runes.length;
     final tooLong = c.checkText(_text.text) == LimitProblem.tooLong;
+    final error = TextStyle(color: theme.colorScheme.error);
+    final problem = voice.problem;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (tooLong)
-            Text(t('too_long').replaceAll('{max}', '$max'), style: TextStyle(color: theme.colorScheme.error)),
+          if (tooLong) Text(t('too_long').replaceAll('{max}', '$max'), style: error),
+          if (problem != null) Text(t(problem), style: error),
           Row(
             children: [
               Expanded(
-                child: TextField(
-                  controller: _text,
-                  enabled: c.config != null,
-                  minLines: 1,
-                  maxLines: 5,
-                  textInputAction: TextInputAction.send,
-                  decoration: InputDecoration(hintText: t('placeholder')),
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _send(),
-                ),
+                child: recording
+                    ? Text(_clock(voice.elapsed), style: theme.textTheme.bodyLarge)
+                    : TextField(
+                        controller: _text,
+                        enabled: c.config != null,
+                        minLines: 1,
+                        maxLines: 5,
+                        textInputAction: TextInputAction.send,
+                        decoration: InputDecoration(hintText: t('placeholder')),
+                        onChanged: (_) => setState(() {}),
+                        onSubmitted: (_) => _send(),
+                      ),
               ),
+              if (recording)
+                IconButton(
+                  icon: const Icon(Icons.stop),
+                  tooltip: t('stop'),
+                  onPressed: () => unawaited(voice.stopRecording()),
+                )
+              else if (voice.micFor(c))
+                IconButton(
+                  icon: const Icon(Icons.mic),
+                  tooltip: t('record'),
+                  onPressed: voice.starting ? null : () => unawaited(voice.startRecording(c)),
+                ),
               const SizedBox(width: 8),
-              FilledButton(onPressed: _canSend ? _send : null, child: Text(t('send'))),
+              FilledButton(onPressed: _canSend && !recording ? _send : null, child: Text(t('send'))),
             ],
           ),
           // The counter shows within 10 % of the limit.
@@ -150,18 +184,23 @@ class _SupportThreadViewState extends State<SupportThreadView> {
   }
 }
 
-/// One line of the thread: who sent it, what it says, and for a failed send
-/// why and a Retry.
+/// Seconds as `m:ss`, e.g. `1:05`.
+String _clock(int seconds) => '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+
+/// One line of the thread: who sent it, what it says, a voice note's play
+/// control, and for a failed send why and a Retry.
 class _EntryView extends StatelessWidget {
   const _EntryView({
     super.key,
     required this.entry,
+    required this.voice,
     required this.lang,
     required this.maxMessageLen,
     required this.onRetry,
   });
 
   final ChatEntry entry;
+  final SupportVoice voice;
   final String lang;
   final int? maxMessageLen;
   final VoidCallback onRetry;
@@ -181,6 +220,8 @@ class _EntryView extends StatelessWidget {
           return t('recording_too_large');
         case 'recording_too_long':
           return t('recording_too_long');
+        case 'voice_unavailable':
+          return err.message.isEmpty ? t('voice_unavailable') : err.message;
       }
     }
     return null;
@@ -221,6 +262,10 @@ class _EntryView extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(_sender(m), style: theme.textTheme.labelSmall),
+              if (m != null && m.hasAudio)
+                _PlayControl(voice: voice, recordingId: m.recordingId!, lang: lang)
+              else if (m == null && entry.audio != null)
+                const Icon(Icons.mic, size: 20),
               Text(m?.content ?? entry.text ?? ''),
               if (failed) ...[
                 Text(t('failed'), style: error),
@@ -233,6 +278,40 @@ class _EntryView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Play/pause for one voice note.
+class _PlayControl extends StatelessWidget {
+  const _PlayControl({required this.voice, required this.recordingId, required this.lang});
+
+  final SupportVoice voice;
+  final String recordingId;
+  final String lang;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: voice,
+        builder: (context, _) {
+          final on = voice.isPlaying(recordingId);
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                icon: Icon(on ? Icons.pause : Icons.play_arrow),
+                tooltip: supportText(lang, on ? 'pause' : 'play'),
+                onPressed: () => unawaited(voice.toggle(recordingId)),
+              ),
+              if (voice.playFailed(recordingId))
+                Flexible(
+                  child: Text(
+                    supportText(lang, 'error'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
 }
 
 /// The controller's last failure, with a Retry while the limits have not

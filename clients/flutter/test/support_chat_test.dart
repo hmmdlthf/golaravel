@@ -6,9 +6,19 @@ import 'package:golaravel/golaravel.dart';
 import 'package:golaravel/src/support/texts.dart';
 
 import 'support/fake_support_client.dart';
+import 'support/fake_voice.dart';
 
 Future<FakeSupportClient> pumpChat(WidgetTester tester, FakeSupportClient srv, {String? language}) async {
-  await tester.pumpWidget(MaterialApp(home: Scaffold(body: SupportChat(client: srv, language: language))));
+  await tester.pumpWidget(MaterialApp(
+    home: Scaffold(
+      body: SupportChat(
+        client: srv,
+        language: language,
+        recorder: FakeVoiceRecorder(isSupported: false),
+        player: FakeVoicePlayer(),
+      ),
+    ),
+  ));
   await tester.pumpAndSettle();
   return srv;
 }
@@ -139,7 +149,9 @@ void main() {
   testWidgets('composer is disabled until config loads', (tester) async {
     final gate = Completer<void>();
     final srv = _SlowConfigClient(gate.future);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SupportChat(client: srv))));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SupportChat(client: srv, recorder: FakeVoiceRecorder(), player: FakeVoicePlayer())),
+    ));
     await tester.pump();
     await tester.tap(find.text('New conversation'));
     await tester.pump();
@@ -297,7 +309,15 @@ void main() {
   testWidgets('uses a given controller and leaves it undisposed', (tester) async {
     final srv = FakeSupportClient()..list = [aTicket()];
     final c = SupportChatController(client: srv, language: 'de');
-    await tester.pumpWidget(MaterialApp(home: SupportChat(client: srv, controller: c, language: 'de')));
+    await tester.pumpWidget(MaterialApp(
+      home: SupportChat(
+        client: srv,
+        controller: c,
+        language: 'de',
+        recorder: FakeVoiceRecorder(),
+        player: FakeVoicePlayer(),
+      ),
+    ));
     await tester.pumpAndSettle();
     expect(srv.calls, ['config', 'tickets']); // started for us
     expect(find.text('Unterhaltungen'), findsOneWidget);

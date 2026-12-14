@@ -8,6 +8,7 @@ environment:
   flutter: '>=3.22.0'
 
 dependencies:
+  audioplayers: ^6.1.0
   drift: ^2.35.4
   drift_flutter: ^0.3.1
   flutter:
@@ -15,7 +16,9 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   http: ^1.2.0
   http_parser: ^4.0.0
+  path_provider: ^2.1.5
   pointycastle: ^4.0.0
+  record: ^6.0.0
   shared_preferences: ^2.3.0
   web: ^1.1.2
 dev_dependencies:

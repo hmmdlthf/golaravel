@@ -1,6 +1,7 @@
 // A SupportClient fake for the controller and widget tests: routes answer
 // from fields, every call is logged, event streams are fed by the test.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:golaravel/golaravel.dart';
 import 'package:http/http.dart' as http;
@@ -32,13 +33,20 @@ SupportTicket aTicket({String mode = 'ai', String status = 'open', List<SupportM
 /// in [calls]. [answers] are used in order by createTicket/sendMessage/
 /// sendVoice: a [SendResult] (or a future of one) is returned, anything
 /// else is thrown.
+///
+/// With [httpClient], sendVoice and recording really go over HTTP to it, so
+/// a test can check the request; without, sendVoice answers from [answers]
+/// and recording fails with a 500.
 class FakeSupportClient extends SupportClient {
-  FakeSupportClient()
-      : super(
+  FakeSupportClient({http.Client? httpClient})
+      : _overHttp = httpClient != null,
+        super(
           baseUrl: Uri.parse('https://api.test/app/support'),
-          client: MockClient((_) async => http.Response('unexpected', 500)),
+          client: httpClient ?? MockClient((_) async => http.Response('unexpected', 500)),
           polling: false,
         );
+
+  final bool _overHttp;
 
   final calls = <String>[];
   SupportConfig cfg = const SupportConfig(
@@ -103,7 +111,13 @@ class FakeSupportClient extends SupportClient {
   @override
   Future<SendResult> sendVoice(String ticketId, RecordedAudio audio, {String? language}) {
     calls.add('voice $ticketId ${audio.bytes.length}');
-    return _next();
+    return _overHttp ? super.sendVoice(ticketId, audio, language: language) : _next();
+  }
+
+  @override
+  Future<Uint8List> recording(String recordingId) {
+    calls.add('recording $recordingId');
+    return super.recording(recordingId);
   }
 
   @override
