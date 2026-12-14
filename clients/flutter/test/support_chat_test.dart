@@ -1,5 +1,8 @@
 import 'dart:async';
 
+// Flutter 3.47 deprecates this library for package:material_ui; it stays
+// until the package's Flutter floor (3.22) can use the replacement.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:golaravel/golaravel.dart';

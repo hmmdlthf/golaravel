@@ -1,6 +1,9 @@
 // The support chat's ticket list: the user's conversations, and a way to
 // start a new one.
 
+// Flutter 3.47 deprecates this library for package:material_ui; it stays
+// until the package's Flutter floor (3.22) can use the replacement.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'chat_thread.dart' show SupportErrorLine;

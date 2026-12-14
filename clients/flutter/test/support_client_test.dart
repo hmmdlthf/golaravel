@@ -211,7 +211,8 @@ void main() {
     late http.Response next;
     Object? thrown;
     final srv = FakeSupport((_) {
-      if (thrown != null) throw thrown!;
+      final t = thrown;
+      if (t != null) throw t;
       return next;
     });
     final c = open(srv);
