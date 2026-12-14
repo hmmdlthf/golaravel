@@ -57,11 +57,9 @@ class PluginVoiceRecorder implements VoiceRecorder {
 
   @override
   Future<bool> requestPermission() async {
-    try {
-      return await _plugin.hasPermission();
-    } catch (_) {
-      return false; // No plugin on this platform: nothing granted.
-    }
+    // A plugin failure is an error, not a denial: the caller shows it and
+    // keeps the mic. (No plugin at all is caught earlier, by [supported].)
+    return _plugin.hasPermission();
   }
 
   @override

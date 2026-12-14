@@ -309,6 +309,29 @@ void main() {
     expect(tester.widget<IconButton>(mic).onPressed, isNotNull);
   });
 
+  testWidgets('leaving while a recording is stopped shows nothing in the next thread', (tester) async {
+    final srv = FakeSupportClient()..list = [aTicket()];
+    final gate = Completer<void>();
+    final rec = FakeVoiceRecorder()
+      ..audio = null // would be an error line
+      ..stopGate = gate.future;
+    await pumpVoice(tester, srv, rec);
+    await openT1(tester);
+    await tester.tap(find.byTooltip(record));
+    await tester.pump();
+    await tester.tap(find.byTooltip(stopRecording));
+    await tester.pump(); // stop is pending
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await openT1(tester);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Something went wrong. Please try again.'), findsNothing);
+    final mic = find.widgetWithIcon(IconButton, Icons.mic);
+    expect(tester.widget<IconButton>(mic).onPressed, isNotNull);
+  });
+
   testWidgets('nothing recorded shows the error line', (tester) async {
     final srv = FakeSupportClient()..list = [aTicket()];
     final rec = FakeVoiceRecorder()..audio = null;

@@ -197,8 +197,9 @@ class SupportVoice extends ChangeNotifier {
     }
   }
 
-  /// The thread goes away: playback stops, a recording in progress is
-  /// thrown away and the [problem] cleared. Does not notify (the thread's
+  /// The thread goes away: playback stops, a recording in progress (or
+  /// being stopped) is thrown away and the [problem] cleared, so nothing
+  /// from this thread shows in the next. Does not notify (the thread's
   /// widgets are going).
   void leaveThread() {
     _problem = null;
@@ -206,9 +207,10 @@ class SupportVoice extends ChangeNotifier {
       _playingId = null;
       unawaited(_quietly(player.stop()));
     }
-    if (!_starting && !_recording) return;
+    if (!_starting && !_recording && !_stopping) return;
     _session++;
     _starting = false;
+    _stopping = false;
     _endRecording();
     _cancelRecorder();
   }
