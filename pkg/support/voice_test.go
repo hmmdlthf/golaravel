@@ -440,3 +440,26 @@ func TestVoiceIntakeCarriesRecordingID(t *testing.T) {
 		t.Fatalf("typed intake: %+v", got)
 	}
 }
+
+func TestService_VoiceAvailable(t *testing.T) {
+	svc := NewService(NewMemorySupportStore())
+	if svc.VoiceAvailable() {
+		t.Fatal("new service: voice available")
+	}
+	svc.SetSpeechProcessor(nil)
+	if svc.VoiceAvailable() {
+		t.Fatal("nil processor: voice available")
+	}
+	sp := NewDefaultSpeechProcessor()
+	sp.SetCustomHandler(func(context.Context, []byte, string, string) (string, string, string, error) {
+		return "", "", "", nil
+	})
+	svc.SetSpeechProcessor(sp)
+	if !svc.VoiceAvailable() {
+		t.Fatal("default processor with custom handler: voice unavailable")
+	}
+	svc.SetSpeechProcessor(stubSpeech{})
+	if !svc.VoiceAvailable() {
+		t.Fatal("other processor: voice unavailable")
+	}
+}

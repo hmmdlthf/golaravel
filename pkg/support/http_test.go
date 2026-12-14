@@ -707,6 +707,34 @@ func TestHTTP_ServerErrorIsReported(t *testing.T) {
 	}
 }
 
+// getFailStore fails GetTicket like a dropped database connection while
+// fail is set.
+type getFailStore struct {
+	*MemorySupportStore
+	fail *bool
+}
+
+func (s getFailStore) GetTicket(ctx context.Context, id string) (*Ticket, error) {
+	if *s.fail {
+		return nil, errors.New("db: connection refused")
+	}
+	return s.MemorySupportStore.GetTicket(ctx, id)
+}
+
+// A store error is not "not found": app clients give up on 404/403, so a
+// passing outage must answer 500/503 and they retry.
+func TestHTTP_StoreErrorIsNotNotFound(t *testing.T) {
+	fail := false
+	a := newApp(t, appConfig{wrap: func(m *MemorySupportStore) Store { return getFailStore{m, &fail} }})
+	id := a.openTicket(user("u1", "t1"))
+	fail = true
+	expect(t, a.do("GET", "/support/tickets/"+id, user("u1", "t1"), nil), http.StatusInternalServerError, "server_error")
+	expect(t, a.do("GET", "/support/events?channel="+TicketChannel(id), user("u1", "t1"), nil), http.StatusServiceUnavailable, "unavailable")
+	fail = false
+	expect(t, a.do("GET", "/support/tickets/missing", user("u1", "t1"), nil), http.StatusNotFound, "not_found")
+	expect(t, a.do("GET", "/support/events?channel="+TicketChannel("missing"), user("u1", "t1"), nil), http.StatusForbidden, "")
+}
+
 func TestHTTP_ErrorEventNotBroadcast(t *testing.T) {
 	hub := broadcast.NewHub()
 	a := newApp(t, appConfig{opts: Options{Hub: hub}})
@@ -900,5 +928,106 @@ func TestWalkInAnswersActiveWalkError(t *testing.T) {
 	defer mu.Unlock()
 	if !hasEvent[*ErrorEvent](events) {
 		t.Fatalf("no ErrorEvent: %v", events)
+	}
+}
+
+func TestHTTP_Config(t *testing.T) {
+	a := newApp(t)
+	expect(t, a.do("GET", "/support/config", nil, nil), http.StatusUnauthorized, "unauthenticated")
+
+	w := a.do("GET", "/support/config", user("u1", "t1"), nil)
+	expect(t, w, http.StatusOK, "")
+	if cc := w.Header().Get("Cache-Control"); cc != "private, no-store" {
+		t.Fatalf("Cache-Control %q", cc)
+	}
+	body := decode(t, w)
+	want := map[string]any{"max_message_len": float64(4000), "max_recording_bytes": float64(10485760), "max_recording_seconds": float64(120), "voice": false}
+	if len(body) != len(want) {
+		t.Fatalf("config keys: %v", body)
+	}
+	for k, v := range want {
+		if body[k] != v {
+			t.Fatalf("%s = %v, want %v (body %v)", k, body[k], v, body)
+		}
+	}
+
+	a = newApp(t, appConfig{opts: Options{MaxMessageLen: 50, MaxRecordingBytes: 1000, MaxRecordingSeconds: 30}})
+	body = decode(t, a.do("GET", "/support/config", user("u1", "t1"), nil))
+	if body["max_message_len"] != float64(50) || body["max_recording_bytes"] != float64(1000) || body["max_recording_seconds"] != float64(30) {
+		t.Fatalf("custom config: %v", body)
+	}
+
+	a = newApp(t, appConfig{setup: func(svc *Service) {
+		sp := NewDefaultSpeechProcessor()
+		sp.SetCustomHandler(func(context.Context, []byte, string, string) (string, string, string, error) {
+			return "hi", "hi", "en", nil
+		})
+		svc.SetSpeechProcessor(sp)
+	}})
+	if v := decode(t, a.do("GET", "/support/config", user("u1", "t1"), nil))["voice"]; v != true {
+		t.Fatalf("voice = %v, want true", v)
+	}
+}
+
+// twoMounts mounts one service at /support and /api/support on one hub; the
+// second mount has SkipBroadcast set to skip.
+func twoMounts(t *testing.T, skip bool) (*testApp, *broadcast.Hub) {
+	t.Helper()
+	_ = ratelimit.Clear()
+	t.Cleanup(func() { _ = ratelimit.Clear() })
+	store := NewMemorySupportStore()
+	svc := NewService(store, NewKnowledgeBase())
+	fake := ai.NewFake()
+	svc.SetProvider(fake)
+	hub := broadcast.NewHub()
+	userFn := func(c *gcontext.Context) (*Identity, error) {
+		if c.Header("X-User") == "" {
+			return nil, errors.New("no user")
+		}
+		return &Identity{UserKey: c.Header("X-User"), TenantID: c.Header("X-Tenant")}, nil
+	}
+	r := router.New()
+	Mount(r, "/support", svc, Options{User: userFn, Hub: hub})
+	Mount(r, "/api/support", svc, Options{User: userFn, Hub: hub, SkipBroadcast: skip})
+	return &testApp{t: t, r: r, svc: svc, store: store, fake: fake}, hub
+}
+
+// countMessageEvents counts the "message" events one sent message
+// broadcasts. It relies on Hub.Broadcast handing events to subscribers
+// before the request returns (buffered channels, no goroutine), so the
+// 50 ms quiet period only has to cover a duplicate, never a slow first event.
+func countMessageEvents(t *testing.T, a *testApp, hub *broadcast.Hub) int {
+	t.Helper()
+	a.fake.Push(&ai.Response{Text: "Hello!"})
+	w := a.do("POST", "/api/support/tickets", user("u1", "t1"), map[string]any{"message": "Hi there"})
+	expect(t, w, http.StatusCreated, "")
+	id := decode(t, w)["ticket"].(map[string]any)["id"].(string)
+
+	ch, stop := hub.Subscribe(TicketChannel(id))
+	defer stop()
+	a.fake.Push(&ai.Response{Text: "Sure."})
+	expect(t, a.do("POST", "/api/support/tickets/"+id+"/messages", user("u1", "t1"), map[string]any{"message": "One more"}), http.StatusOK, "")
+	n := 0
+	for {
+		select {
+		case m := <-ch:
+			if m.Event == "message" {
+				n++
+			}
+		case <-time.After(50 * time.Millisecond):
+			return n
+		}
+	}
+}
+
+func TestMount_SkipBroadcast(t *testing.T) {
+	a, hub := twoMounts(t, true)
+	if n := countMessageEvents(t, a, hub); n != 2 {
+		t.Fatalf("with SkipBroadcast: %d message events, want 2 (user + reply)", n)
+	}
+	// Without it every mount broadcasts every event: the old behaviour.
+	a, hub = twoMounts(t, false)
+	if n := countMessageEvents(t, a, hub); n != 4 {
+		t.Fatalf("without SkipBroadcast: %d message events, want 4", n)
 	}
 }

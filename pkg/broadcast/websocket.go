@@ -127,7 +127,10 @@ func WebSocketHandlerWith(opts Options) context.HandlerFunc {
 					default:
 					}
 				}
-				if !opts.authorizeChannel(c, cmd.Channel) {
+				if ok, err := opts.authorizeChannel(c, cmd.Channel); err != nil {
+					refuse("unavailable")
+					continue
+				} else if !ok {
 					refuse("forbidden")
 					continue
 				}

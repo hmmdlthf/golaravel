@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`pkg/support`**: `GET {prefix}/config` (signed-in users) answers the mount's limits and whether voice notes
+  are accepted: `{"max_message_len", "max_recording_bytes", "max_recording_seconds", "voice"}`, with
+  `Cache-Control: private, no-store`. For app clients that check before sending.
+- **`pkg/support`**: `Options.SkipBroadcast`. A `Mount` with it serves the routes but does not send the
+  service's events to `Hub`; set it on every mount after the first for one service, such as a second,
+  CSRF-free mount for bearer-token apps (see "App clients (Flutter)" in `docs/support-chat.md`).
+- **`pkg/support`**: `Service.VoiceAvailable()` reports whether a speech processor that can transcribe is set
+  (the default processor counts only with a custom handler).
+- **`clients/flutter`**: `SupportChat`, a drop-in support chat widget (ticket list, thread, composer, voice
+  notes; `en`, `si`, `ta`, `ar` right to left, `es`, `de`), and `SupportClient`, the UI-free client of
+  `support.Mount`'s user routes with the app's bearer headers, live updates over server-sent events with
+  reconnect (polling on the web) and `SupportChatController` for custom UIs. See "Support chat" in
+  `docs/flutter-multiplatform.md`. The new `si`, `ta`, `ar`, `es` and `de` strings not copied from the web
+  widget are not yet reviewed by native speakers.
+- **`pkg/support/internal/e2eserver`**: a test fixture serving the support chat for the Flutter client's
+  end-to-end test (`clients/flutter/test/support_e2e_test.dart`, run with `GOLARAVEL_E2E=1`).
+- **`pkg/broadcast`**: `Options.AuthorizeErr`, an `Authorize` that can also fail. An error answers SSE with
+  503 `{"error":"unavailable"}` and refuses a WebSocket subscription with `"unavailable"`, so clients retry
+  instead of treating an outage as a refusal.
+
+### Fixed
+
+- **`pkg/support`**: a store error while loading a ticket answered 404 (and 403 on `/events`), so app clients
+  stopped live updates on a passing database error. Only a missing ticket, or one the caller may not see, is
+  404/403 now; other errors are 500, or 503 on `/events`.
+
+### Changed
+
+- **`clients/flutter`**: requires `http` 1.5 or later (to abort the live-updates request).
+
 ---
 
 ## [v1.42.0] - 2026-12-14

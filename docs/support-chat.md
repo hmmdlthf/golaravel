@@ -148,7 +148,7 @@ templ Layout() {
 
 `Endpoint` is the prefix you gave `Mount`. `Guide` is the prefix you gave `guide.Mount`; set it to load the [guide overlay](./guide.md) (it is rendered as `data-guide-endpoint`), leave it empty for none. `Lang` picks the widget's texts (`en`, `si`, `ta`, `ar`, `es`, `de`; `ar` flips the widget to right-to-left) and `Title` overrides the header text. The widget loads `widget.css` and `widget.js` from the same prefix; both are embedded in the package and served by `Mount` without sign-in.
 
-Call `support.Mount` once per service (see [Known limits](#known-limits)).
+Call `support.Mount` once per service, or set `SkipBroadcast` on every further mount (see [App clients (Flutter)](#app-clients-flutter)).
 
 ### CSRF
 
@@ -228,6 +228,7 @@ All paths are under the prefix you give `Mount` (`/support` here). Bodies are JS
 
 | Method and path | Who | What |
 |---|---|---|
+| `GET /config` | user | The limits a client checks before sending: `{"max_message_len", "max_recording_bytes", "max_recording_seconds", "voice"}`, from `Options` after defaults; `voice` is `svc.VoiceAvailable()`. Sent with `Cache-Control: private, no-store`. |
 | `POST /tickets` | user | Start a conversation. Body `{"message", "language"?}`. Returns `201 {"ticket", "reply"}`. |
 | `GET /tickets` | user | The user's tickets (without messages). |
 | `GET /tickets/{id}` | user | One ticket with its messages. |
@@ -256,8 +257,8 @@ Errors:
 | 413 | `body_too_large` (JSON over 1 MiB), `recording_too_large` |
 | 422 | `empty_message`, `message_too_long`, `missing_audio`, `not_audio`, `recording_too_long`, `empty_transcript` |
 | 429 | rate limit (messages, hand-off and voice) |
-| 503 | `voice_unavailable` |
-| 500 | `server_error` (also reported as an `ErrorEvent` with `Op` `"http"`) |
+| 503 | `voice_unavailable`, `unavailable` (events: the ticket could not be checked; retry) |
+| 500 | `server_error` (also reported as an `ErrorEvent` with `Op` `"http"`), including a store error while loading a ticket: only a missing ticket is a 404 |
 
 An empty or oversized message, or a recording over the limits, is refused before anything is stored and before any provider call.
 
@@ -342,6 +343,7 @@ With `svc.SetGuide(g)` the assistant can walk a user through the page they are o
 | `Hub` | `broadcast.DefaultHub()` | |
 | `User` | required | `Mount` panics when it is nil. |
 | `Staff` | nil | No staff routes. |
+| `SkipBroadcast` | false | Serve the routes without sending the service's events to `Hub`. Set it on every `Mount` after the first for one service. |
 
 Other defaults: 40 messages of history and 4 provider calls per user message; 200,000 tokens per tenant per UTC day (when you set a budget with the default limit); 4096 output tokens and a 60 second timeout per Anthropic call; JSON bodies up to 1 MiB.
 
@@ -351,13 +353,49 @@ Other defaults: 40 messages of history and 4 provider calls per user message; 20
 
 - The widget's microphone button is enabled only after the first text message has created the conversation.
 - A recording's `duration` is the figure the browser reports. The size limit is the real bound.
-- Calling `Mount` twice on one service broadcasts every event twice, because each call adds an event listener.
+- Each `Mount` adds an event listener to the service, so two mounts of one service broadcast every event twice. Set `SkipBroadcast: true` on every mount after the first; then each event is broadcast once, by the first mount.
 - The default speech processor returns `ErrVoiceNotConfigured` (the service wraps it, so use `errors.Is`) until you set one with `svc.SetSpeechProcessor` (`NewHTTPSpeechProcessor` or your own). Until then a recording gets `503 voice_unavailable`.
 - SQLite with several connections needs a busy timeout, for example `?_busy_timeout=5000` in the DSN.
 - The widget was checked in headless Chrome only.
 - Event listeners run while the ticket's lock is held. A listener must not call back into the service for the same ticket synchronously (that waits for itself); start a goroutine for that.
 - The ticket's lock is held for the whole AI turn, so a staff reply or "Talk to a person" pressed during a slow turn waits for the turn to finish. The lock is per process: several app instances on one database do not serialise work on a ticket.
 - The widget shows one ongoing conversation per user; nothing in this version closes a ticket. Its limits are not read from `Options`: the 120-second recording limit is fixed in the script, and the script has no message-length check. If you lower `MaxRecordingSeconds`, or a user types more than `MaxMessageLen`, the server refuses what the widget sent and the widget shows its generic error.
+
+---
+
+## App clients (Flutter)
+
+The Flutter package (`clients/flutter`) talks to the same routes with the app's own bearer token. Those requests carry no CSRF token, so give the app a second `Mount` of the same service at its own prefix, inside the app's bearer-token API group and outside `middleware.CSRF()`:
+
+```go
+// The web mount, behind CSRF and the session, as above.
+web := app.Router.Group("", middleware.CSRF())
+support.Mount(web, "/support", svc, support.Options{User: sessionUser, Staff: sessionStaff})
+
+// The app mount: bearer tokens only, no CSRF, no second broadcast.
+api := app.Router.Group("/api")
+support.Mount(api, "/support", svc, support.Options{
+	User: func(c *gcontext.Context) (*support.Identity, error) {
+		user, _, err := auth.AuthenticateBearer(c, jwtManager)
+		if err != nil {
+			return nil, nil // no valid bearer token: 401
+		}
+		return &support.Identity{UserKey: user.GetAuthIdentifier(), PanelID: "app"}, nil
+	},
+	SkipBroadcast: true,
+})
+```
+
+**The app mount's `User` must return the same `UserKey` and `TenantID` that the web mount's `User` returns for the same person**, or the app and the web widget show that person different conversations.
+
+**The app mount's `User` must accept bearer tokens only, never the session cookie.** A browser sends its cookie with every request, so a cookie accepted on a route outside `middleware.CSRF()` lets any site post messages as the signed-in user: it reopens CSRF for browser users.
+
+- `SkipBroadcast: true` keeps each event to one broadcast. The first mount broadcasts for both, and the app mount's `GET /events` reads the same hub.
+- A broadcast `message` event's `audio_url` is built from the first mount's prefix (`/support/recordings/...` here). An app client fetches `<its prefix>/recordings/<recording_id>` instead, with its own headers.
+- Both mounts share rate-limit counters when their limits are the same: the `ratelimit` key is the limit, the window, the tenant and the user key, not the prefix, so a user's messages count once across web and app. With different `MessagesPerMinute` or `VoicePerMinute` the two mounts count separately, which doubles what a user may send. Use the same values on both.
+- `GET /config` tells the app the limits of its own mount, so give both mounts the same `MaxMessageLen`, `MaxRecordingBytes` and `MaxRecordingSeconds`.
+
+The Flutter side, `SupportClient` and the drop-in `SupportChat` widget, is described in [Flutter: Support chat](./flutter-multiplatform.md#5-support-chat).
 
 ---
 

@@ -27,7 +27,11 @@ func SSEHandlerWith(opts Options) context.HandlerFunc {
 	hub := opts.hub()
 	return func(c *context.Context) error {
 		channel := c.DefaultQuery("channel", "default")
-		if !opts.authorizeChannel(c, channel) {
+		ok, err := opts.authorizeChannel(c, channel)
+		if err != nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "channel": channel})
+		}
+		if !ok {
 			return c.JSON(http.StatusForbidden, map[string]string{"error": "channel_forbidden", "channel": channel})
 		}
 
