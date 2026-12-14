@@ -726,7 +726,9 @@ class GuideWalkRunner extends ChangeNotifier {
     final seq = ++_planSeq;
     _planning = false;
     _phase = _Phase.planning;
-    _resume = _plan;
+    // Held (the chat, a markless popup): it resumes as the same plan, so a
+    // post-press plan still owns the press's path change.
+    _resume = afterPress ? () => _plan(afterPress: true) : _plan;
     if (_held || _bare) return; // a markless popup: shown again when it closes
     s.there = false;
     final path = _path;
@@ -815,7 +817,9 @@ class GuideWalkRunner extends ChangeNotifier {
   void _afterPress() {
     final s = _w!;
     if (s.index < s.steps.length) return _later(stepSettle, _runNext);
-    _later(pressSettle, () => _plan(afterPress: true));
+    // Held before the settle is up: resumes as the post-press plan.
+    _resume = () => _plan(afterPress: true);
+    _later(pressSettle, _resume!);
   }
 
   /// Finds the step's control in the topmost route, of the kind planned,

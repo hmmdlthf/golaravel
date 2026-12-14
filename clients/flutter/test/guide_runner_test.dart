@@ -365,6 +365,35 @@ void main() {
     expect(r.actions, ['step save press user done']);
   });
 
+  guideTest('a post-press plan held by the chat stays the press\'s when it resumes', (tester, rigs) async {
+    final stale = Completer<GuidePlan>();
+    final r = await rig(tester, link: true, walk: aWalk(), plans: [
+      steps([step('save', 'press')]),
+      stale.future,
+      steps([step('go-new', 'press', say: 'Back to a new one')]),
+    ]);
+    rigs.add(r);
+    await start(tester, r);
+    // The app saves over a slow network, then leaves the screen.
+    r.f.onSave = () => Timer(const Duration(seconds: 3), () => r.nav.go('/home'));
+
+    await tester.tap(find.text('Save'));
+    await tester.pump(const Duration(milliseconds: 1000));
+    r.runner.setChatOpen(true); // the user opens the chat before the plan goes out
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(r.client.planCount, 1); // held
+    r.runner.setChatOpen(false);
+    await tester.pump();
+    expect(r.client.planCount, 2); // the post-press plan, on its way
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(r.nav.path, '/home');
+    expect(r.client.ends, isEmpty);
+    expect(r.client.calls.where((c) => c.startsWith('plan')),
+        ['plan w1 /invoices/new', 'plan w1 /invoices/new', 'plan w1 /home']);
+    expect(r.view.target!.key, 'go-new');
+  });
+
   guideTest('a navigation after the post-press plan answered still ends the walk as left', (tester, rigs) async {
     final r = await rig(tester, walk: aWalk(), plans: [
       steps([step('save', 'press')]),
