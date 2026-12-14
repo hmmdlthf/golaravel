@@ -97,6 +97,7 @@ void main() {
       ticket: aTicket(messages: [msg('m1', 'user', content: 'My printer jams')]),
     ));
     await tester.enterText(find.byType(TextField), 'My printer jams');
+    await tester.pump(); // Send turns on once the text is in
     await tester.tap(find.widgetWithText(FilledButton, 'Send'));
     await tester.pumpAndSettle();
     expect(find.byTooltip(record), findsOneWidget); // the conversation exists now

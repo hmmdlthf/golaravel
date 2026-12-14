@@ -168,9 +168,13 @@ class _TicketEvents {
     }
   }
 
-  Future<void> _stop() async {
+  Future<void> _stop() {
     _closed = true;
-    await _drop();
+    _drop();
+    // Cancelling does not wait for the connection's own cancel: that future
+    // may belong to the root zone (Future._nullFuture), so a caller awaiting
+    // this one in another zone would never see it complete.
+    return Future<void>.value();
   }
 
   void _emit(TicketEvent e) {
@@ -184,7 +188,7 @@ class _TicketEvents {
   }
 
   void _fail(Object err) {
-    unawaited(_drop());
+    _drop();
     _closed = true;
     _out.addError(err);
     unawaited(_out.close());
@@ -198,13 +202,13 @@ class _TicketEvents {
   }
 
   /// Drops the connection or the pending timer.
-  Future<void> _drop() async {
+  void _drop() {
     _gen++;
     _timer?.cancel();
     _timer = null;
     final sub = _sub;
     _sub = null;
-    await sub?.cancel();
+    unawaited(sub?.cancel());
   }
 
   void _connect() {
@@ -214,7 +218,7 @@ class _TicketEvents {
     // Covers both the response headers and the first `connected` event.
     _timer = Timer(_connectTimeout, () {
       if (gen != _gen) return;
-      unawaited(_drop());
+      _drop();
       _setLive(false);
       _pollNow();
     });
@@ -287,7 +291,7 @@ class _TicketEvents {
       _fail(err);
       return;
     }
-    unawaited(_drop());
+    _drop();
     _setLive(false);
     if (!_connected && ++_failures >= 3) {
       _pollNow();
