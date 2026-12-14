@@ -122,7 +122,8 @@ void main() {
       ]);
       final (during, logged) = await stored(walk.id);
       expect(during, 'active');
-      expect(logged, ['step price fill ai done', 'press save press ai done']);
+      // One batch shares one At, and the server orders ties by random ID.
+      expect(logged, unorderedEquals(['step price fill ai done', 'press save press ai done']));
 
       // The next plan says the goal is reached: the walk ends on the server.
       await script('/test/plan-script', {'result': 'done'});
@@ -135,7 +136,10 @@ void main() {
       expect(after.walk, isNull);
       final (end, log) = await stored(walk.id);
       expect(end, 'done');
-      expect(log, ['step price fill ai done', 'press save press ai done', 'end   ai done']);
+      // The end is written later, so it sorts after the batch.
+      expect(log, hasLength(3));
+      expect(log.take(2), unorderedEquals(['step price fill ai done', 'press save press ai done']));
+      expect(log.last, 'end   ai done');
 
       // The walk is not another user's to plan.
       await expectLater(
