@@ -18,6 +18,9 @@
 //     "I started it for you.";
 //   - POST /test/plan-script queues its body, one raw plan object such as
 //     {"result":"steps","steps":[...]}, as the next plan.
+//   - GET /test/walks/{id} answers the walk's state and its action log,
+//     {"state", "actions": [{"kind", "control", "do", "by", "detail"}]},
+//     read from the guide's store.
 //
 // Without a script the chat answers a fixed text and the planner says the
 // goal is reached ({"result":"done"}). It prints "LISTENING http://host:port"
@@ -109,8 +112,9 @@ func main() {
 	support.Mount(app.Router, "/support", svc, support.Options{User: user})
 	support.Mount(app.Router, "/api/support", svc, support.Options{User: user, SkipBroadcast: true})
 
+	walks := guide.NewMemoryStore()
 	g, err := guide.New(guide.Config{
-		Store:   guide.NewMemoryStore(),
+		Store:   walks,
 		Support: svc,
 		Screens: []guide.Screen{
 			{Key: "invoice.new", Title: "New invoice", Path: "/invoices/new", About: "Create an invoice for a customer."},
@@ -145,6 +149,28 @@ func main() {
 		}
 		planner.push(call("plan-scripted", "plan", plan))
 		return c.NoContent(http.StatusNoContent)
+	})
+
+	app.Router.GET("/test/walks/{id}", func(c *gcontext.Context) error {
+		id := c.Param("id")
+		w, err := walks.Walk(c.Context(), id)
+		if errors.Is(err, guide.ErrNotFound) {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "not_found"})
+		}
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		list, err := walks.Actions(c.Context(), id)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		actions := make([]map[string]string, 0, len(list))
+		for _, a := range list {
+			actions = append(actions, map[string]string{
+				"kind": a.Kind, "control": a.Control, "do": a.Do, "by": a.By, "detail": a.Detail,
+			})
+		}
+		return c.JSON(http.StatusOK, map[string]any{"state": w.State, "actions": actions})
 	})
 
 	app.Router.POST("/test/tickets/{id}/staff-reply", func(c *gcontext.Context) error {

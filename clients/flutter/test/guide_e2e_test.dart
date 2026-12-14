@@ -56,6 +56,22 @@ void main() {
     expect(r.statusCode, 204, reason: '$route: ${r.body}');
   }
 
+  // The walk's state and action log as the server stored them.
+  Future<(String, List<String>)> stored(String walkId) async {
+    final r = await http.get(server.base.resolve('/test/walks/$walkId'));
+    expect(r.statusCode, 200, reason: r.body);
+    final json = jsonDecode(r.body) as Map<String, dynamic>;
+    return (
+      json['state'] as String,
+      [
+        for (final a in json['actions'] as List)
+          [
+            for (final k in ['kind', 'control', 'do', 'by', 'detail']) (a as Map)[k]
+          ].join(' '),
+      ],
+    );
+  }
+
   // The new-invoice screen as the app reports it.
   final page = GuidePage(path: '/invoices/new', controls: const [
     GuideControl(key: 'price', label: 'Price', kind: 'number'),
@@ -104,6 +120,9 @@ void main() {
         GuideAction(kind: 'step', control: 'price', verb: 'fill', by: 'ai', detail: 'done'),
         GuideAction(kind: 'press', control: 'save', verb: 'press', by: 'ai', detail: 'done'),
       ]);
+      final (during, logged) = await stored(walk.id);
+      expect(during, 'active');
+      expect(logged, ['step price fill ai done', 'press save press ai done']);
 
       // The next plan says the goal is reached: the walk ends on the server.
       await script('/test/plan-script', {'result': 'done'});
@@ -114,6 +133,9 @@ void main() {
           'done');
       final after = await g.walk(lang: 'en');
       expect(after.walk, isNull);
+      final (end, log) = await stored(walk.id);
+      expect(end, 'done');
+      expect(log, ['step price fill ai done', 'press save press ai done', 'end   ai done']);
 
       // The walk is not another user's to plan.
       await expectLater(
