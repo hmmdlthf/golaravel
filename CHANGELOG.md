@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.43.0] - 2026-12-14
+
 ### Added
 
 - **`pkg/support`**: `GET {prefix}/config` (signed-in users) answers the mount's limits and whether voice notes
