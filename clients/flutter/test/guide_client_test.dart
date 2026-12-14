@@ -134,7 +134,7 @@ void main() {
     final c = open(srv);
     await c.actions('w1', const [
       GuideAction(kind: 'step', control: 'price', verb: 'fill', by: 'ai', detail: 'done'),
-      GuideAction(kind: 'end'),
+      GuideAction(kind: 'end', by: 'user', detail: 'stopped'),
     ]);
     final w = await c.mode('w1', 'do');
     await c.end('w1', 'done');
@@ -147,7 +147,7 @@ void main() {
     expect(jsonDecode(srv.requests[0].body), {
       'actions': [
         {'kind': 'step', 'control': 'price', 'do': 'fill', 'by': 'ai', 'detail': 'done'},
-        {'kind': 'end', 'control': '', 'do': '', 'by': '', 'detail': ''},
+        {'kind': 'end', 'control': '', 'do': '', 'by': 'user', 'detail': 'stopped'},
       ],
     });
     expect(jsonDecode(srv.requests[1].body), {'mode': 'do'});
@@ -171,7 +171,7 @@ void main() {
     final notFound = isA<GoLaravelHttpError>().having((e) => e.status, 'status', 404).having((e) => e.code, 'code', 'not_found');
     await expectLater(c.plan('w1', GuidePage(path: '/', controls: const [])), throwsA(notFound));
     await expectLater(c.end('w1', 'stopped'), throwsA(notFound));
-    await expectLater(c.actions('w1', const [GuideAction(kind: 'end')]), throwsA(notFound));
+    await expectLater(c.actions('w1', const [GuideAction(kind: 'end', by: 'user', detail: 'stopped')]), throwsA(notFound));
   });
 
   test('errors, malformed bodies and timeouts map as in SupportClient', () async {

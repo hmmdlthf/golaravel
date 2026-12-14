@@ -144,9 +144,10 @@ class GuidePlan {
 }
 
 /// One thing that happened in a walk, reported to `/actions`. Only fixed
-/// words and a control key: never a label, a value or page text.
+/// words and a control key: never a label, a value or page text. The
+/// server drops, without an error, an action whose words it does not allow.
 class GuideAction {
-  const GuideAction({required this.kind, this.control = '', this.verb = '', this.by = '', this.detail = ''});
+  const GuideAction({required this.kind, required this.by, this.control = '', this.verb = '', this.detail = ''});
 
   /// `step`, `press`, `mode`, `mismatch` or `end`.
   final String kind;
@@ -157,10 +158,13 @@ class GuideAction {
   /// JSON `do`: empty, `fill`, `choose`, `check`, `uncheck` or `press`.
   final String verb;
 
-  /// `ai`, `user`, or empty.
+  /// Who acted: `ai` or `user`.
   final String by;
 
-  /// Empty, `done`, `skipped`, `missing`, `changed` or `refused`.
+  /// For `step`, `press` and `mismatch`: empty, `done`, `skipped`, `missing`,
+  /// `changed` or `refused`. For `mode`: the new mode (`guide` or `do`). For
+  /// `end`: the end state (`done`, `stuck`, `stopped`, `left`, `mismatch` or
+  /// `failed`), never empty.
   final String detail;
 
   Map<String, Object?> toJson() => {'kind': kind, 'control': control, 'do': verb, 'by': by, 'detail': detail};
