@@ -27,6 +27,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   widget are not yet reviewed by native speakers.
 - **`pkg/support/internal/e2eserver`**: a test fixture serving the support chat for the Flutter client's
   end-to-end test (`clients/flutter/test/support_e2e_test.dart`, run with `GOLARAVEL_E2E=1`).
+- **`clients/flutter`**: guide and do-it mode for Flutter apps, on Android, iOS, desktop and the web.
+  `SupportGuide` (in `MaterialApp.builder`) takes up the user's walk and the walks the chat's answers start,
+  and draws the overlay over every route; `GuideTarget.text`, `.choice`, `.checkbox`, `.button`, `.link` and
+  `.custom` mark controls, and `GuideStatus` the result message; a `GuideNavigator` gives the app's route
+  path (`GuideRouteObserver` for named routes; a go_router recipe in the docs). A button is a commit unless
+  `safe: true`, a link only with `commit: true`, and do-it presses a commit only after the user's tap on
+  "Press it"; private, obscured and custom controls are never read or written. `GuideClient` is the UI-free
+  client of `guide.Mount`'s routes. A `guide.Screen.Path` is the app's route path; the guide needs a
+  bearer-only second mount. See "Walkthroughs" in `docs/flutter-multiplatform.md` and "App clients
+  (Flutter)" in `docs/guide.md`.
+- **`pkg/support/internal/e2eserver`**: the fixture also serves the guide (`/api/support/guide`, two screens)
+  with a scripted chat and planner (`POST /test/chat-script`, `POST /test/plan-script`), for
+  `clients/flutter/test/guide_e2e_test.dart`.
 - **`pkg/broadcast`**: `Options.AuthorizeErr`, an `Authorize` that can also fail. An error answers SSE with
   503 `{"error":"unavailable"}` and refuses a WebSocket subscription with `"unavailable"`, so clients retry
   instead of treating an outage as a refusal.
@@ -40,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **`clients/flutter`**: requires `http` 1.5 or later (to abort the live-updates request).
+- **`clients/flutter`**: `SendResult.walk` is a `SupportWalk?` (the walk the answer started or continued:
+  `id`, `rev`, `screen`, `title`, `path`, `mode`, `state`) instead of a `bool`. With a `SupportGuide`
+  attached, the chat no longer shows its "works in the web app" line.
 
 ---
 

@@ -198,6 +198,32 @@ The guide's POST routes need the app's CSRF token like the chat's. Mount them in
 
 ---
 
+## App clients (Flutter)
+
+The Flutter package (`clients/flutter`) runs walks in Flutter apps, with the same routes, plans, checks and action log as the web overlay. On Flutter web the app draws on a canvas, so `guide.js` cannot see its controls: the Flutter overlay is the one these users get, on every platform. The app side (`SupportGuide`, `GuideTarget`, `GuideClient`) is described in [Flutter: Walkthroughs](./flutter-multiplatform.md#6-walkthroughs).
+
+The app calls the guide's routes with its own bearer token, and those requests carry no CSRF token. Give the guide a second `Mount` in the app's bearer-token API group, outside `middleware.CSRF()`, next to the chat's app mount (see [App clients (Flutter)](./support-chat.md#app-clients-flutter) in the chat docs), with the same identity function:
+
+```go
+// The web mounts, behind CSRF and the session, as above.
+web := app.Router.Group("", middleware.CSRF())
+support.Mount(web, "/support", svc, support.Options{User: sessionUser})
+guide.Mount(web, "/support/guide", g, guide.Options{User: sessionUser})
+
+// The app mounts: bearer tokens only, no CSRF.
+api := app.Router.Group("/api")
+support.Mount(api, "/support", svc, support.Options{User: bearerUser, SkipBroadcast: true})
+guide.Mount(api, "/support/guide", g, guide.Options{User: bearerUser})
+```
+
+**The app mount's `User` must accept bearer tokens only, never the session cookie.** A browser sends its cookie with every request, so a cookie accepted on a route outside `middleware.CSRF()` lets any site plan, report and end walks as the signed-in user: it reopens CSRF for browser users. **It must also return the same `UserKey` and `TenantID` as the web mount's `User`** for the same person: a walk belongs to that user's ticket.
+
+- One guide, two mounts. Rate limits are kept per tenant and user key, not per prefix, so the two mounts share `PlansPerMinute` and `ActionsPerMinute` when you give both the same values. The second mount also serves `guide.js` and `guide.css`; that is harmless.
+- **A Flutter app's screens are its route paths.** A `guide.Screen.Path` is the path of the app's route (`/invoices/new`), and the app reports its current route path, without query or fragment, in each plan request. One screen list serves the web pages and the app when they use the same paths. A route the list does not hold is "a page that is not a registered screen", as on the web.
+- The app marks its controls with `GuideTarget` widgets instead of `data-guide` attributes. The commit rule, private controls and [the three warnings](#what-reaches-the-ai-provider) about what reaches the AI provider apply in the same way.
+
+---
+
 ## Screens and `CanOpen`
 
 A `guide.Screen` is a page a walk may lead to:
@@ -444,4 +470,5 @@ It needs Node 22 or newer and an installed Chrome (set `CHROME` to use another b
 - The translations of the overlay's labels and the chat notices (`si`, `ta`, `ar`, `es`, `de`) were not reviewed by native speakers.
 - MySQL and PostgreSQL run only in CI; locally only SQLite ran.
 - A walk idle for 30 minutes is ended when someone next touches it, not by a timer.
-- The action log is reported by the browser (see [above](#events-the-record-and-done-by-ai)).
+- The action log is reported by the browser (see [above](#events-the-record-and-done-by-ai)), or by the app.
+- The Flutter overlay has its own known limits: see [Flutter: Walkthroughs](./flutter-multiplatform.md#known-limits).

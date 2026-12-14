@@ -113,6 +113,10 @@ SupportChat(client: support); // ticket list, thread, composer, voice notes
 
 It streams live updates (polling on the web), records voice notes where the platform can (microphone permission is asked for only when the mic is tapped) and speaks `en`, `si`, `ta`, `ar` (right to left), `es` and `de`. The server needs a bearer-token mount of the support service: see "App clients (Flutter)" in `docs/support-chat.md`. The app setup, including the microphone entries for Android, iOS and macOS, is in `docs/flutter-multiplatform.md` ("Support chat").
 
+## Walkthroughs
+
+When the chat's assistant starts a walk (`pkg/guide`), `SupportGuide`, placed in `MaterialApp.builder` with the chat's `SupportChatController`, a `GuideClient` and a `GuideNavigator` (`GuideRouteObserver` for named routes), dims the app, highlights one marked control at a time and says what to do; in do-it mode it fills the fields itself and stops at "Press it" before anything that saves, sends, pays or deletes. Controls are marked with `GuideTarget.text`, `.choice`, `.checkbox`, `.button`, `.link` and `.custom`; private and obscured fields are never read or written. The server needs a bearer-token mount of the guide, and its screens' paths are the app's route paths: see "App clients (Flutter)" in `docs/guide.md`. The wiring, a go_router navigator, the commit and privacy rules and a screen to copy are in `docs/flutter-multiplatform.md` ("Walkthroughs").
+
 ## Using it from an app
 
 Until the package is published, depend on it from git:
@@ -133,6 +137,7 @@ flutter analyze
 flutter test
 GOLARAVEL_E2E=1 flutter test test/e2e_test.dart   # against the real Go server, plaintext and encrypted; needs Go
 GOLARAVEL_E2E=1 flutter test test/support_e2e_test.dart   # SupportClient against the real support chat; needs Go
+GOLARAVEL_E2E=1 flutter test test/guide_e2e_test.dart   # GuideClient: an app walk against the real guide; needs Go
 ./tool/web_test_assets.sh   # copies drift's sqlite3.wasm into test/ for the web tests
 flutter test --platform chrome test/web_storage_test.dart test/web_key_vault_test.dart test/web_logic_test.dart test/features_test.dart test/native_key_vault_test.dart
 ```
