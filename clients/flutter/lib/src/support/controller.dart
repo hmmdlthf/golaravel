@@ -2,6 +2,7 @@
 // thread, sends in flight and live updates. SupportChat is built on it.
 
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
@@ -105,13 +106,20 @@ class SupportChatController extends ChangeNotifier {
   SupportTicket? _current;
 
   final List<ChatEntry> _thread = [];
+  late final List<ChatEntry> _threadView = UnmodifiableListView(_thread);
 
-  /// The open thread, oldest first.
-  List<ChatEntry> get thread => List.unmodifiable(_thread);
+  /// The open thread, oldest first: a read-only view that follows changes.
+  List<ChatEntry> get thread => _threadView;
 
   /// [start] or [open] is loading.
-  bool get loading => _loading;
-  bool _loading = false;
+  bool get loading => _starting || _opening;
+  bool _starting = false;
+  bool _opening = false;
+
+  /// The last [start] failed, on the limits or on the ticket list; starting
+  /// again retries both.
+  bool get startFailed => _startFailed;
+  bool _startFailed = false;
 
   /// The last failure of [start], [open], [talkToPerson] or the live updates.
   Object? get error => _error;
@@ -153,7 +161,8 @@ class SupportChatController extends ChangeNotifier {
 
   /// Loads [config], then [tickets].
   Future<void> start() async {
-    _loading = true;
+    _starting = true;
+    _startFailed = false;
     _error = null;
     _notify();
     try {
@@ -162,15 +171,16 @@ class SupportChatController extends ChangeNotifier {
       _tickets = await client.tickets();
     } catch (e) {
       _error = e;
+      _startFailed = true;
     }
-    _loading = false;
+    _starting = false;
     _notify();
   }
 
   /// Shows ticket [ticketId] and follows its live updates.
   Future<void> open(String ticketId) async {
     _reset();
-    _loading = true;
+    _opening = true;
     _notify();
     final gen = _gen;
     try {
@@ -183,7 +193,7 @@ class SupportChatController extends ChangeNotifier {
       if (gen != _gen || _disposed) return;
       _error = e;
     }
-    _loading = false;
+    _opening = false;
     _notify();
   }
 
@@ -282,9 +292,9 @@ class SupportChatController extends ChangeNotifier {
     _connectionKnown = false;
     _streamEnded = false;
     _walkNotice = false;
-    // A failed start stays visible: without config nothing can be sent.
-    if (_config != null) _error = null;
-    _loading = false;
+    // A failed start stays visible, with its Retry.
+    if (!_startFailed) _error = null;
+    _opening = false;
   }
 
   void _cancel() {

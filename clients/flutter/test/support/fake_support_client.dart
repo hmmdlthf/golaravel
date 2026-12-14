@@ -63,6 +63,12 @@ class FakeSupportClient extends SupportClient {
   /// Thrown, in order, by config() before it answers.
   final configErrors = <Object>[];
 
+  /// Thrown, in order, by tickets() before it answers.
+  final ticketsErrors = <Object>[];
+
+  /// When set, ticket() waits for it before answering.
+  Future<void>? ticketGate;
+
   /// When set, requestHuman waits for it before answering.
   Future<void>? humanGate;
 
@@ -87,12 +93,15 @@ class FakeSupportClient extends SupportClient {
   @override
   Future<List<SupportTicket>> tickets() async {
     calls.add('tickets');
+    if (ticketsErrors.isNotEmpty) throw ticketsErrors.removeAt(0);
     return list;
   }
 
   @override
   Future<SupportTicket> ticket(String id) async {
     calls.add('ticket $id');
+    final gate = ticketGate;
+    if (gate != null) await gate;
     return stored;
   }
 

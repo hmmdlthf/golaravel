@@ -336,7 +336,7 @@ class SupportErrorLine extends StatelessWidget {
           Flexible(
             child: Text(supportText(lang, 'error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
-          if (c.config == null && !c.loading)
+          if (c.startFailed && !c.loading)
             TextButton(onPressed: () => unawaited(c.start()), child: Text(supportText(lang, 'retry'))),
         ],
       ),

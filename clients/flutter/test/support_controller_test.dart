@@ -400,6 +400,71 @@ void main() {
     expect(c.error, isNull);
   });
 
+  test('a ticket list that fails to load is a failed start, with Retry', () async {
+    final srv = FakeSupportClient()
+      ..list = [aTicket()]
+      ..ticketsErrors.add(GoLaravelNetworkError('down'));
+    final c = SupportChatController(client: srv);
+    await c.start();
+    expect(c.config, isNotNull); // sending works meanwhile
+    expect(c.startFailed, isTrue);
+    expect(c.error, isA<GoLaravelNetworkError>());
+    c.closeThread();
+    expect(c.error, isA<GoLaravelNetworkError>(), reason: 'kept for its Retry');
+
+    await c.start();
+    expect(c.startFailed, isFalse);
+    expect(c.error, isNull);
+    expect(c.tickets.single.id, 'T1');
+  });
+
+  test('loading stays on while open is loading, whatever start does', () async {
+    final srv = FakeSupportClient();
+    final c = SupportChatController(client: srv);
+    final gate = Completer<void>();
+    srv.ticketGate = gate.future;
+    final opening = c.open('T1');
+    await c.start();
+    expect(c.loading, isTrue, reason: 'open is still waiting');
+    gate.complete();
+    await opening;
+    expect(c.loading, isFalse);
+  });
+
+  test('a second send while the first creates the ticket goes to that ticket', () async {
+    final srv = FakeSupportClient();
+    final c = await started(srv, openT1: false);
+    final created = Completer<SendResult>();
+    srv.answers
+      ..add(created.future)
+      ..add(sent(msg('m3', 'user', minute: 2)));
+    final first = c.send('My printer jams');
+    final second = c.send('It is a laser printer');
+    await settle();
+    expect(srv.calls.where((x) => x.startsWith('create')), hasLength(1));
+
+    created.complete(SendResult(mode: 'ai', status: 'open', ticket: aTicket(messages: [msg('m1', 'user')])));
+    await first;
+    await second;
+    expect(srv.calls.where((x) => x.startsWith('create')), hasLength(1));
+    expect(srv.calls.last, 'send T1 It is a laser printer');
+    expect(keys(c), ['m1', 'm3']);
+  });
+
+  test('an answer that arrives after leaving the thread is dropped', () async {
+    final srv = FakeSupportClient();
+    final c = await started(srv);
+    final late = Completer<SendResult>();
+    srv.answers.add(late.future);
+    final f = c.send('still there?');
+    await settle();
+    c.closeThread();
+    late.complete(sent(msg('m9', 'user'), reply: msg('m10', 'ai', minute: 1)));
+    await f;
+    expect(c.current, isNull);
+    expect(c.thread, isEmpty);
+  });
+
   test('switching ticket, closing and disposing cancel the event stream', () async {
     final srv = FakeSupportClient();
     final c = await started(srv);
