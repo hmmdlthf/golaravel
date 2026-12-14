@@ -45,6 +45,9 @@ abstract class GuideMark {
   /// The user does it; the overlay never writes it.
   bool get custom => kind == 'custom';
 
+  /// A `link`'s path; empty for other kinds.
+  String get path;
+
   /// Where it is on screen, in global coordinates; null when not laid out.
   Rect? rect();
 

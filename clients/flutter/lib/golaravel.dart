@@ -9,8 +9,10 @@ export 'src/guide/client.dart' show GuideClient;
 export 'src/guide/marks.dart' show GuideMarks, GuideMarksScope, GuideMark;
 export 'src/guide/models.dart'
     show GuideSwitch, GuideState, GuideControl, GuidePage, GuideStep, GuidePlan, GuideAction;
-export 'src/guide/navigator.dart' show GuideNavigator;
+export 'src/guide/navigator.dart' show GuideNavigator, GuideRouteObserver;
 export 'src/guide/overlay.dart' show GuideOverlay;
+export 'src/guide/runner.dart' show GuideWalkRunner;
+export 'src/guide/support_guide.dart' show SupportGuide;
 export 'src/guide/target.dart' show GuideTarget, GuideStatus;
 export 'src/guide/view.dart' show GuideView, GuideButton;
 export 'src/storage.dart';

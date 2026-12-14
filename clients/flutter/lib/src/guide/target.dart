@@ -346,6 +346,9 @@ class _GuideTargetState extends State<GuideTarget> implements GuideMark {
   bool get custom => widget._type == _Kind.custom;
 
   @override
+  String get path => widget._type == _Kind.link ? widget.path : '';
+
+  @override
   String get label => cleanText(widget.label ?? firstText(context as Element, semantics: true, text: _ownText), maxLabel);
 
   // Only a button's, a link's or a field's own text names it (a field's
