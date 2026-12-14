@@ -20,8 +20,11 @@ enum _Kind { text, choice, checkbox, button, link, custom }
 ///
 /// `key` is the control's key for the server: 1 to 64 of
 /// `A-Z a-z 0-9 _ . : -`, unique on the screen (a bad or repeated key is
-/// skipped). `label` is what the overlay calls it; without one, the first
-/// `Semantics` label or `Text` under the child is used, cut to 80.
+/// skipped). `label` is what the overlay calls it, cut to 80. Without one,
+/// a button, link or text field uses the first `Semantics` label or `Text`
+/// under the child (never what is typed in the field). A choice, checkbox
+/// or custom control uses only a `Semantics` label, never its `Text`,
+/// which can be its value: pass `label` for those.
 ///
 /// A `private` control (or one with an obscured `EditableText` inside, such
 /// as a password field) is never read or written: the user fills it.
@@ -343,7 +346,15 @@ class _GuideTargetState extends State<GuideTarget> implements GuideMark {
   bool get custom => widget._type == _Kind.custom;
 
   @override
-  String get label => cleanText(widget.label ?? firstText(context as Element, semantics: true), maxLabel);
+  String get label => cleanText(widget.label ?? firstText(context as Element, semantics: true, text: _ownText), maxLabel);
+
+  // Only a button's, a link's or a field's own text names it (a field's
+  // typing is skipped); a choice's, checkbox's or custom child's text can
+  // be its value (guide.js labelOf).
+  bool get _ownText => switch (widget._type) {
+        _Kind.button || _Kind.link || _Kind.text => true,
+        _ => false,
+      };
 
   @override
   bool get commit => switch (widget._type) {

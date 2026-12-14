@@ -80,6 +80,7 @@ class GuideMarks extends ChangeNotifier {
   final _marks = <GuideMark>{};
   final _warned = <String>{};
   bool _notifyScheduled = false;
+  bool _disposed = false;
 
   /// Opens `GuideTarget.link` paths; set by `SupportGuide`.
   GuideNavigator? navigator;
@@ -97,13 +98,19 @@ class GuideMarks extends ChangeNotifier {
 
   /// Says a mark changed; listeners hear of it after the current frame.
   void changed() {
-    if (_notifyScheduled) return;
+    if (_notifyScheduled || _disposed) return;
     _notifyScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _notifyScheduled = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     });
     SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   /// The marks the user can see and use in the topmost route, in tree
@@ -239,8 +246,9 @@ String cleanText(String s, int max) {
 
 /// The data of the first `Text` under [e] (not [e] itself), never looking
 /// inside an `EditableText`, where the user's typing is; or, when
-/// [semantics], also the label of a `Semantics` met first.
-String firstText(Element e, {bool semantics = false}) {
+/// [semantics], also the label of a `Semantics` met first. With [text]
+/// false, only a `Semantics` label is taken, never a `Text`.
+String firstText(Element e, {bool semantics = false, bool text = true}) {
   String? found;
   void visit(Element c) {
     if (found != null) return;
@@ -250,7 +258,7 @@ String firstText(Element e, {bool semantics = false}) {
       found = w.properties.label;
       return;
     }
-    if (w is Text) {
+    if (text && w is Text) {
       final t = w.data ?? w.textSpan?.toPlainText() ?? '';
       if (t.trim().isNotEmpty) {
         found = t;

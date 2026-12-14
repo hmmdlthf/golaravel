@@ -436,6 +436,75 @@ void main() {
     expect(events, ['name', 'plan']);
   });
 
+  testWidgets('a choice never takes its shown value as its label', (tester) async {
+    final marks = GuideMarks();
+    Widget dropdown(String shown) => DropdownButton<String>(
+          value: shown,
+          onChanged: (_) {},
+          items: [DropdownMenuItem(value: shown, child: Text(shown))],
+        );
+    await tester.pumpWidget(app(
+      marks,
+      Column(children: [
+        GuideTarget.choice(
+          key: 'card',
+          private: true,
+          choices: const ['Visa 4242'],
+          value: 'Visa 4242',
+          onChoose: (_) {},
+          child: dropdown('Visa 4242'),
+        ),
+        GuideTarget.choice(
+          key: 'country',
+          choices: const ['Norway'],
+          value: 'Norway',
+          onChoose: (_) {},
+          child: dropdown('Norway'),
+        ),
+        GuideTarget.choice(
+          key: 'plan',
+          choices: const ['Pro'],
+          value: 'Pro',
+          onChoose: (_) {},
+          child: Semantics(label: 'Plan', child: const Text('Pro')),
+        ),
+        GuideTarget.checkbox(
+          key: 'paid',
+          value: true,
+          onChanged: (_) {},
+          child: const Text('Paid by Visa 4242'),
+        ),
+        GuideTarget.custom(key: 'sig', child: const Text('J. Smith')),
+      ]),
+    ));
+    expect({for (final c in controls(marks)) c['key']: c['label']}, {
+      'card': '',
+      'country': '',
+      'plan': 'Plan',
+      'paid': '',
+      'sig': '',
+    });
+  });
+
+  testWidgets('marks disposed with their scope do not notify', (tester) async {
+    late GuideMarks marks;
+    var notified = 0;
+    await tester.pumpWidget(_Owner(
+      onMarks: (m) => marks = m..addListener(() => notified++),
+      child: MaterialApp(
+        home: GuideTarget.custom(key: 'a', label: 'A', child: const SizedBox(height: 20, width: 20)),
+      ),
+    ));
+    expect(marks.current(), hasLength(1));
+    final before = notified;
+    // One frame: the target detaches (scheduling a notice), then the owner
+    // disposes the marks; the notice must not reach a disposed notifier.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(notified, before);
+  });
+
   testWidgets('marks register and unregister, and notify', (tester) async {
     final marks = GuideMarks();
     var notified = 0;
@@ -464,3 +533,33 @@ class _Nav implements GuideNavigator {
   Future<void> open(String path) async => opened.add(path);
 }
 
+/// Owns a [GuideMarks] the way SupportGuide will: made in initState,
+/// disposed in dispose.
+class _Owner extends StatefulWidget {
+  const _Owner({required this.onMarks, required this.child});
+
+  final void Function(GuideMarks) onMarks;
+  final Widget child;
+
+  @override
+  State<_Owner> createState() => _OwnerState();
+}
+
+class _OwnerState extends State<_Owner> {
+  final marks = GuideMarks();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onMarks(marks);
+  }
+
+  @override
+  void dispose() {
+    marks.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GuideMarksScope(marks: marks, child: widget.child);
+}
