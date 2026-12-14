@@ -246,41 +246,43 @@ class InvoicesScreen extends StatelessWidget {
 
 #### go_router
 
-A `GuideNavigator` is three members:
+A `GuideNavigator` is three members. The router's delegate reports pages, but not popups: a dialog, a sheet, a dropdown's menu or a date picker opened with `showDialog`, `showModalBottomSheet`, `DropdownButton`, `showMenu` or `showDatePicker` is not a go_router page. So the navigator also listens to a `GuideRouteObserver` given to the router, and its `changes` merges the two. Without the observer the walk never sees a menu open: in guide mode the overlay keeps dimming the screen, and a dropdown's items outside the highlighted control cannot be tapped (see [Dialogs, sheets and menus](#dialogs-sheets-and-menus)).
 
 ```dart
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:golaravel/golaravel.dart';
 
 class GoRouterGuideNavigator implements GuideNavigator {
-  GoRouterGuideNavigator(this.router);
+  GoRouterGuideNavigator(this.router, this.popups);
 
   final GoRouter router;
+  final GuideRouteObserver popups;
 
   @override
   String get path => router.routerDelegate.currentConfiguration.uri.path;
 
   @override
-  Listenable get changes => router.routerDelegate;
+  late final Listenable changes = Listenable.merge([router.routerDelegate, popups.changes]);
 
   @override
   Future<void> open(String path) async => router.go(path);
 }
-```
 
-Give `SupportGuide(navigator: GoRouterGuideNavigator(router), ...)` in `MaterialApp.router(routerConfig: router, builder: ...)`.
-
-A dialog or sheet opened with `showDialog` or `showModalBottomSheet` is not a go_router page, so the router delegate does not report it. For the walk to see popups (see [Dialogs, sheets and menus](#dialogs-sheets-and-menus)), also give the router a `GuideRouteObserver` and listen to both:
-
-```dart
+// Once, at the top level (or in a State's fields), never in `builder`.
 final popups = GuideRouteObserver();
 final router = GoRouter(observers: [popups], routes: [/* ... */]);
+final guideNavigator = GoRouterGuideNavigator(router, popups);
 
-// In GoRouterGuideNavigator, in place of the changes getter above:
-@override
-late final Listenable changes = Listenable.merge([router.routerDelegate, popups.changes]);
+// MaterialApp.router(
+//   routerConfig: router,
+//   builder: (context, child) => SupportGuide(navigator: guideNavigator, client: guide, chat: chat, child: child!),
+// )
 ```
+
+**Create the navigator once**, as above, not inside `MaterialApp.router(builder: ...)`: `builder` runs again on every rebuild (a theme or locale change, a hot reload). `SupportGuide` moves a walk over to a new navigator instance, but a new `client` or `chat` instance starts its walk runner again, which takes the walk up afresh from `GET /walk` and loses the current step. Keep `client`, `chat` and the navigator the same instances across rebuilds.
+
+go_router is not a dependency of the `golaravel` package, so this recipe is not compiled by the package's tests; a widget test there runs the same shape (a page signal merged with a `GuideRouteObserver`'s) against a dropdown.
 
 #### Named routes
 
@@ -315,7 +317,7 @@ The user takes the walk back from do-it by touching the app anywhere outside the
 
 ### Private and custom controls
 
-A control is private when its mark has `private: true`, or when an `EditableText` inside it is obscured (`obscureText`, as in a password field), whatever the mark says. A private or custom control is never read or written by the overlay, is sent with no choices, and is never listed in "About to press". A plan value for one is dropped: the overlay highlights it, the user fills it in, and do-it carries on afterwards. Mark card numbers, one-time codes and other secrets `private: true` when they are not obscured.
+A control is private when its mark has `private: true`, or when an `EditableText` inside it is obscured (`obscureText`, as in a password field), whatever the mark says. A private or custom control is never read or written by the overlay, is sent with no choices, and is never listed in "About to press". A plan value for one is dropped: the overlay highlights it, the user fills it in, and do-it carries on afterwards. Mark card numbers, one-time codes and other secrets `private: true` when they are not obscured. **A password field with a show/hide toggle** stops being obscured while it is revealed, and so stops being private: mark it `private: true` too.
 
 **A date that only opens a picker** has no text to write: give it an `onFill` that parses the plan's `yyyy-mm-dd` and stores the date, or mark it `GuideTarget.custom`.
 
@@ -333,7 +335,7 @@ The plan request carries each marked control's key, kind and label, the commit a
 
 ### Dialogs, sheets and menus
 
-A dialog or bottom sheet with marked controls, opened on top of the walk's screen, is planned like a new screen: the walk keeps its path and plans with the popup's marks, and a commit inside it (a confirm dialog's "Delete") still stops at "Press it". When the popup closes, the walk plans again on the screen beneath. A popup with no marks (a dropdown's menu, a date picker) pauses the walk: the overlay hides and waits until it closes, and the user can finish the step in it. With `GuideRouteObserver` this works as it is; with go_router, see [go_router](#go_router).
+A dialog or bottom sheet with marked controls, opened on top of the walk's screen, is planned like a new screen: the walk keeps its path and plans with the popup's marks, and a commit inside it (a confirm dialog's "Delete") still stops at "Press it". When the popup closes, the walk plans again on the screen beneath. A popup with no marks (a dropdown's menu, a date picker) pauses the walk: the overlay hides and waits until it closes, and the user can finish the step in it. With `GuideRouteObserver` this works as it is; with go_router, the observer merge in [go_router](#go_router) is what makes it work.
 
 ### A screen to copy
 

@@ -56,6 +56,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Multiplatform Support (Web, Windows, macOS, Linux, iOS, Android)
    - Serving Flutter Web from GoLaravel (`flutter.ServeWeb`)
    - **The Hybrid Micro-SSR Pattern**: Instant zero-JS public invoice/receipt pages vs Flutter SPA
+   - Walkthroughs in Flutter apps: `SupportGuide`, `GuideTarget`, `GuideNavigator` (named routes, go_router), guide and do-it mode
 
 9. **[Inertia.js Protocol Adapter](./inertia.md)**
    - Modern Monoliths without REST/GraphQL boilerplate
@@ -240,3 +241,4 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - The support chat walks a user through the page they are on: dim, highlight, instruct; or fill the page for them and stop before anything that saves, sends or deletes
    - Screens, page markers, plan checks, what reaches the AI provider, the switch per panel
    - Walk store (memory and SQL), events and an action log, `guide.Mount` routes and the overlay
+   - App clients (Flutter): a bearer-token mount for the app's walkthrough overlay
