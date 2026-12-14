@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 
+import 'chat_thread.dart' show SupportErrorLine;
 import 'controller.dart';
 import 'texts.dart';
 
@@ -39,11 +40,7 @@ class SupportTicketList extends StatelessWidget {
           ),
         ),
         if (c.loading) const LinearProgressIndicator(),
-        if (c.error != null)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(t('error'), style: TextStyle(color: theme.colorScheme.error)),
-          ),
+        if (c.error != null) SupportErrorLine(controller: c, lang: lang),
         Expanded(
           child: c.tickets.isEmpty
               ? Center(child: c.loading ? null : Text(t('no_conversations')))
@@ -52,7 +49,7 @@ class SupportTicketList extends StatelessWidget {
                     for (final ticket in c.tickets)
                       ListTile(
                         title: Text(ticket.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(ticket.status),
+                        subtitle: Text(supportStatus(lang, ticket.status)),
                         onTap: () => onOpen(ticket.id),
                       ),
                   ],

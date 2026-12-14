@@ -55,6 +55,13 @@ class _SupportChatState extends State<SupportChat> {
     super.didUpdateWidget(old);
     if (old.controller != widget.controller) {
       _inThread = false;
+      final owned = _owned;
+      if (widget.controller != null && owned != null) {
+        // A given controller replaces ours. Disposed after this frame, once
+        // the ListenableBuilder has moved its listener to the new one.
+        _owned = null;
+        WidgetsBinding.instance.addPostFrameCallback((_) => owned.dispose());
+      }
       _ensureController();
     }
   }

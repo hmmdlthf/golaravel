@@ -242,6 +242,41 @@ void main() {
     expect(c.connectionKnown, isFalse);
   });
 
+  test('streamEnded is set when the event stream errors or closes', () async {
+    final srv = FakeSupportClient();
+    final c = await started(srv);
+    expect(c.streamEnded, isFalse);
+    srv.streams.single.addError(GoLaravelHttpError(401, 'unauthorized'));
+    await srv.streams.single.close();
+    await settle();
+    expect(c.streamEnded, isTrue);
+    expect(c.connected, isFalse);
+
+    await c.open('T1');
+    expect(c.streamEnded, isFalse);
+    await srv.streams.last.close(); // closed without an error
+    await settle();
+    expect(c.streamEnded, isTrue);
+    expect(c.error, isNull);
+  });
+
+  test('a failed start keeps its error until a start succeeds', () async {
+    final srv = FakeSupportClient()..configErrors.add(GoLaravelNetworkError('down'));
+    final c = SupportChatController(client: srv);
+    await c.start();
+    expect(c.config, isNull);
+    expect(c.error, isA<GoLaravelNetworkError>());
+    c.newConversation();
+    expect(c.error, isA<GoLaravelNetworkError>());
+
+    await c.start();
+    expect(srv.calls, ['config', 'config', 'tickets']);
+    expect(c.config, isNotNull);
+    expect(c.error, isNull);
+    c.newConversation();
+    expect(c.error, isNull);
+  });
+
   test('switching ticket, closing and disposing cancel the event stream', () async {
     final srv = FakeSupportClient();
     final c = await started(srv);

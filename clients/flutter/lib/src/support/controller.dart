@@ -111,6 +111,12 @@ class SupportChatController extends ChangeNotifier {
   bool get connectionKnown => _connectionKnown;
   bool _connectionKnown = false;
 
+  /// The open thread's live updates have stopped for good: the stream
+  /// ended, e.g. on 401, 403 or 404. Nothing reconnects until the thread is
+  /// opened again.
+  bool get streamEnded => _streamEnded;
+  bool _streamEnded = false;
+
   /// An answer started a walkthrough, which runs in the web app only. The
   /// walk itself is not kept.
   bool get walkNotice => _walkNotice;
@@ -257,8 +263,10 @@ class SupportChatController extends ChangeNotifier {
     _thread.clear();
     _connected = false;
     _connectionKnown = false;
+    _streamEnded = false;
     _walkNotice = false;
-    _error = null;
+    // A failed start stays visible: without config nothing can be sent.
+    if (_config != null) _error = null;
     _loading = false;
   }
 
@@ -375,6 +383,7 @@ class SupportChatController extends ChangeNotifier {
 
   void _subscribe(String ticketId) {
     _cancel();
+    _streamEnded = false;
     final gen = _gen;
     _sub = client.events(ticketId).listen(
       (e) {
@@ -386,7 +395,14 @@ class SupportChatController extends ChangeNotifier {
         if (gen != _gen || _disposed) return;
         _connected = false;
         _connectionKnown = true;
+        _streamEnded = true;
         _error = err;
+        _notify();
+      },
+      onDone: () {
+        if (gen != _gen || _disposed) return;
+        _connected = false;
+        _streamEnded = true;
         _notify();
       },
     );

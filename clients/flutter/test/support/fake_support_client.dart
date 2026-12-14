@@ -52,6 +52,9 @@ class FakeSupportClient extends SupportClient {
   SupportTicket human = aTicket(mode: 'live', status: 'escalated');
   final answers = <Object>[];
 
+  /// Thrown, in order, by config() before it answers.
+  final configErrors = <Object>[];
+
   /// When set, requestHuman waits for it before answering.
   Future<void>? humanGate;
 
@@ -69,6 +72,7 @@ class FakeSupportClient extends SupportClient {
   @override
   Future<SupportConfig> config() async {
     calls.add('config');
+    if (configErrors.isNotEmpty) throw configErrors.removeAt(0);
     return cfg;
   }
 

@@ -45,7 +45,7 @@ void main() {
     expect(find.text('Conversations'), findsOneWidget);
     expect(find.text('New conversation'), findsOneWidget);
     expect(find.text('Printer jams'), findsOneWidget);
-    expect(find.text('open'), findsOneWidget);
+    expect(find.text('Open'), findsOneWidget); // the status, localized
 
     await openT1(tester);
     expect(srv.calls, contains('ticket T1'));
@@ -222,6 +222,60 @@ void main() {
     expect(find.text('Reconnecting...'), findsNothing);
   });
 
+  testWidgets('no reconnecting hint after the stream ends', (tester) async {
+    final srv = await pumpChat(tester, FakeSupportClient()..list = [aTicket()]);
+    await openT1(tester);
+    srv.streams.single.add(const ConnectionEvent(true));
+    await tester.pumpAndSettle();
+    srv.streams.single.addError(GoLaravelHttpError(401, 'unauthorized'));
+    unawaited(srv.streams.single.close());
+    await tester.pumpAndSettle();
+    expect(find.text('Reconnecting...'), findsNothing);
+    expect(find.text('Something went wrong. Please try again.'), findsOneWidget);
+  });
+
+  testWidgets('failed start offers retry', (tester) async {
+    final srv = FakeSupportClient()..configErrors.add(GoLaravelNetworkError('down'));
+    await pumpChat(tester, srv);
+    expect(find.text('Something went wrong. Please try again.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+
+    await tester.tap(find.text('New conversation'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+    expect(find.text('Something went wrong. Please try again.'), findsOneWidget); // not cleared
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(srv.calls, ['config', 'config', 'tickets']);
+    expect(tester.widget<TextField>(find.byType(TextField)).enabled, isTrue);
+    expect(find.text('Something went wrong. Please try again.'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('thread opens at the newest message', (tester) async {
+    final srv = FakeSupportClient()
+      ..list = [aTicket()]
+      ..stored = aTicket(messages: [for (var i = 0; i < 40; i++) msg('m$i', i.isEven ? 'user' : 'ai', minute: i)]);
+    await pumpChat(tester, srv);
+    await openT1(tester);
+    expect(find.text('text m39'), findsOneWidget);
+    expect(find.text('text m0'), findsNothing); // far above, not built
+
+    srv.streams.single.add(MessageEvent(msg('m40', 'ai', minute: 40)));
+    await tester.pumpAndSettle();
+    expect(find.text('text m40'), findsOneWidget);
+  });
+
+  testWidgets('a server refusal for length shows the limit', (tester) async {
+    final srv = await pumpChat(tester, FakeSupportClient()..list = [aTicket()]);
+    await openT1(tester);
+    srv.answers.add(GoLaravelHttpError(422, 'message_too_long'));
+    await type(tester, 'hello');
+    await tapSend(tester);
+    expect(find.text('Not sent'), findsOneWidget);
+    expect(find.text('This message is too long. The limit is 4000 characters.'), findsOneWidget);
+  });
+
   testWidgets('staff messages carry the sender name', (tester) async {
     final staff = SupportMessage(
       id: 'm1',
@@ -268,11 +322,14 @@ void main() {
     expect(supportTexts.keys.toSet(), supportLanguages.toSet());
   });
 
-  test('supportText falls back to English; only Arabic is rtl', () {
+  test('supportText falls back to English; statuses; only Arabic is rtl', () {
     expect(supportText('de', 'send'), 'Senden');
     expect(supportText('fr', 'send'), 'Send');
     expect(supportText('en', 'walk_web'), 'The step-by-step guide for this works in the web app.');
     expect(isRtlLanguage('ar'), isTrue);
+    expect(supportStatus('de', 'resolved'), 'Gelöst');
+    expect(supportStatus('en', 'escalated'), 'Escalated');
+    expect(supportStatus('ar', 'archived'), 'archived'); // unknown: as sent
     expect(supportLanguages.where(isRtlLanguage), ['ar']);
   });
 }

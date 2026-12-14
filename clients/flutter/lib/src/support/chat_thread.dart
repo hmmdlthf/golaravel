@@ -80,19 +80,28 @@ class _SupportThreadViewState extends State<SupportThreadView> {
         ),
         if (c.loading) const LinearProgressIndicator(),
         Expanded(
+          // Reversed, so it opens at the newest entry and stays there as
+          // entries arrive.
           child: ListView(
+            reverse: true,
             padding: const EdgeInsets.all(12),
             children: [
-              for (final e in c.thread)
-                _EntryView(key: ValueKey(e.key), entry: e, lang: widget.lang, onRetry: () => c.retry(e)),
+              for (final e in c.thread.reversed)
+                _EntryView(
+                  key: ValueKey(e.key),
+                  entry: e,
+                  lang: widget.lang,
+                  maxMessageLen: c.config?.maxMessageLen,
+                  onRetry: () => c.retry(e),
+                ),
             ],
           ),
         ),
         if (c.walkNotice) _Notice(t('walk_web')),
         if (ticket != null && ticket.isLive) _Notice(t('handed_off')),
         if (ticket != null && ticket.isClosed) _Notice(t('resolved')),
-        if (ticket != null && c.connectionKnown && !c.connected) _Notice(t('reconnecting')),
-        if (c.error != null) _Notice(t('error'), color: theme.colorScheme.error),
+        if (ticket != null && c.connectionKnown && !c.connected && !c.streamEnded) _Notice(t('reconnecting')),
+        if (c.error != null) SupportErrorLine(controller: c, lang: widget.lang),
         _composer(theme),
       ],
     );
@@ -144,11 +153,38 @@ class _SupportThreadViewState extends State<SupportThreadView> {
 /// One line of the thread: who sent it, what it says, and for a failed send
 /// why and a Retry.
 class _EntryView extends StatelessWidget {
-  const _EntryView({super.key, required this.entry, required this.lang, required this.onRetry});
+  const _EntryView({
+    super.key,
+    required this.entry,
+    required this.lang,
+    required this.maxMessageLen,
+    required this.onRetry,
+  });
 
   final ChatEntry entry;
   final String lang;
+  final int? maxMessageLen;
   final VoidCallback onRetry;
+
+  /// Why the send failed, when the user can tell what to do about it.
+  String? _reason() {
+    String t(String key) => supportText(lang, key);
+    final err = entry.error;
+    final retryAfter = entry.retryAfter;
+    if (retryAfter != null) return t('rate_limited').replaceAll('{seconds}', '$retryAfter');
+    if (err is GoLaravelNetworkError) return t('offline');
+    if (err is GoLaravelHttpError) {
+      switch (err.code) {
+        case 'message_too_long':
+          return maxMessageLen == null ? null : t('too_long').replaceAll('{max}', '$maxMessageLen');
+        case 'recording_too_large':
+          return t('recording_too_large');
+        case 'recording_too_long':
+          return t('recording_too_long');
+      }
+    }
+    return null;
+  }
 
   String _sender(SupportMessage? m) {
     String t(String key) => supportText(lang, key);
@@ -166,7 +202,7 @@ class _EntryView extends StatelessWidget {
     final m = entry.message;
     final mine = m == null || m.isUser;
     final failed = entry.state == EntryState.failed;
-    final retryAfter = entry.retryAfter;
+    final reason = failed ? _reason() : null;
     final error = TextStyle(color: theme.colorScheme.error);
     return Align(
       alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
@@ -188,10 +224,7 @@ class _EntryView extends StatelessWidget {
               Text(m?.content ?? entry.text ?? ''),
               if (failed) ...[
                 Text(t('failed'), style: error),
-                if (retryAfter != null)
-                  Text(t('rate_limited').replaceAll('{seconds}', '$retryAfter'), style: error)
-                else if (entry.error is GoLaravelNetworkError)
-                  Text(t('offline'), style: error),
+                if (reason != null) Text(reason, style: error),
                 TextButton(onPressed: onRetry, child: Text(t('retry'))),
               ],
             ],
@@ -202,12 +235,38 @@ class _EntryView extends StatelessWidget {
   }
 }
 
+/// The controller's last failure, with a Retry while the limits have not
+/// loaded (nothing can be sent until they do).
+class SupportErrorLine extends StatelessWidget {
+  const SupportErrorLine({super.key, required this.controller, required this.lang});
+
+  final SupportChatController controller;
+  final String lang;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(supportText(lang, 'error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ),
+          if (c.config == null && !c.loading)
+            TextButton(onPressed: () => unawaited(c.start()), child: Text(supportText(lang, 'retry'))),
+        ],
+      ),
+    );
+  }
+}
+
 /// A one-line state of the thread, e.g. "handed to a person".
 class _Notice extends StatelessWidget {
-  const _Notice(this.text, {this.color});
+  const _Notice(this.text);
 
   final String text;
-  final Color? color;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -215,7 +274,7 @@ class _Notice extends StatelessWidget {
         child: Text(
           text,
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
+          style: Theme.of(context).textTheme.bodySmall,
         ),
       );
 }

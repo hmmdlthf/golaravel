@@ -13,6 +13,11 @@ bool isRtlLanguage(String lang) => lang == 'ar';
 /// `too_long` holds `{max}` and `rate_limited` holds `{seconds}`.
 String supportText(String lang, String key) => supportTexts[lang]?[key] ?? supportTexts['en']![key] ?? key;
 
+/// A ticket status (`open`, `pending`, `escalated`, `resolved`, `closed`)
+/// in [lang]; an unknown status as the server sent it.
+String supportStatus(String lang, String status) =>
+    supportTexts['en']!.containsKey('status_$status') ? supportText(lang, 'status_$status') : status;
+
 /// Every text, by language then key.
 const supportTexts = <String, Map<String, String>>{
   'en': {
@@ -46,6 +51,11 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'Play',
     'pause': 'Pause',
     'voice_unavailable': 'Voice messages are not available.',
+    'status_open': 'Open',
+    'status_pending': 'Pending',
+    'status_escalated': 'Escalated',
+    'status_resolved': 'Resolved',
+    'status_closed': 'Closed',
   },
   'si': {
     'title': 'සහාය',
@@ -78,6 +88,11 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'වාදනය කරන්න', // unreviewed
     'pause': 'විරාම කරන්න', // unreviewed
     'voice_unavailable': 'හඬ පණිවිඩ ලබා ගත නොහැක.', // unreviewed
+    'status_open': 'විවෘතයි', // unreviewed
+    'status_pending': 'පොරොත්තුවෙන්', // unreviewed
+    'status_escalated': 'ඉහළට යොමු කර ඇත', // unreviewed
+    'status_resolved': 'විසඳා ඇත', // unreviewed
+    'status_closed': 'වසා ඇත', // unreviewed
   },
   'ta': {
     'title': 'ஆதரவு',
@@ -110,6 +125,11 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'இயக்கு', // unreviewed
     'pause': 'இடைநிறுத்து', // unreviewed
     'voice_unavailable': 'குரல் செய்திகள் கிடைக்கவில்லை.', // unreviewed
+    'status_open': 'திறந்துள்ளது', // unreviewed
+    'status_pending': 'நிலுவையில்', // unreviewed
+    'status_escalated': 'மேல்நிலைக்கு அனுப்பப்பட்டது', // unreviewed
+    'status_resolved': 'தீர்க்கப்பட்டது', // unreviewed
+    'status_closed': 'மூடப்பட்டது', // unreviewed
   },
   'ar': {
     'title': 'الدعم',
@@ -142,6 +162,11 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'تشغيل', // unreviewed
     'pause': 'إيقاف مؤقت', // unreviewed
     'voice_unavailable': 'الرسائل الصوتية غير متاحة.', // unreviewed
+    'status_open': 'مفتوحة', // unreviewed
+    'status_pending': 'قيد الانتظار', // unreviewed
+    'status_escalated': 'تم التصعيد', // unreviewed
+    'status_resolved': 'تم الحل', // unreviewed
+    'status_closed': 'مغلقة', // unreviewed
   },
   'es': {
     'title': 'Soporte',
@@ -174,6 +199,11 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'Reproducir', // unreviewed
     'pause': 'Pausar', // unreviewed
     'voice_unavailable': 'Los mensajes de voz no están disponibles.', // unreviewed
+    'status_open': 'Abierta', // unreviewed
+    'status_pending': 'Pendiente', // unreviewed
+    'status_escalated': 'Escalada', // unreviewed
+    'status_resolved': 'Resuelta', // unreviewed
+    'status_closed': 'Cerrada', // unreviewed
   },
   'de': {
     'title': 'Support',
@@ -206,5 +236,10 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'Abspielen', // unreviewed
     'pause': 'Pause', // unreviewed
     'voice_unavailable': 'Sprachnachrichten sind nicht verfügbar.', // unreviewed
+    'status_open': 'Offen', // unreviewed
+    'status_pending': 'Ausstehend', // unreviewed
+    'status_escalated': 'Eskaliert', // unreviewed
+    'status_resolved': 'Gelöst', // unreviewed
+    'status_closed': 'Geschlossen', // unreviewed
   },
 };
