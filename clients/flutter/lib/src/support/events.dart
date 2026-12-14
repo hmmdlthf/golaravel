@@ -244,7 +244,6 @@ class _TicketEvents {
         _timer = null;
         _connected = true;
         _failures = 0;
-        _attempt = 0;
         _setLive(true);
         // The ticket was read before this stream opened, or before a drop:
         // re-read it, so a message stored in between is not missed.
@@ -275,6 +274,9 @@ class _TicketEvents {
     try {
       final ticket = await _resync();
       if (gen != _gen || _closed) return;
+      // Only a working read resets the backoff: a stream that connects
+      // while the read keeps failing must not reconnect every second.
+      _attempt = 0;
       _emit(ResyncEvent(ticket));
       sub?.resume();
       _timer = Timer(_resyncInterval, () => unawaited(_resyncNow(gen)));

@@ -267,6 +267,34 @@ void main() {
     });
   });
 
+  test('backoff keeps growing while the ticket read fails after connected', () {
+    fakeAsync((async) {
+      final srv = FakeEvents()..ticketStatus = 500;
+      open(srv).events('T1').listen((_) {}, onError: (_) {});
+      async.flushMicrotasks();
+      int streams() => srv.paths.where((p) => p.endsWith('/events')).length;
+      // Each time: connected, the read fails, the stream is dropped.
+      for (final wait in const [1, 2, 4]) {
+        send(srv.bodies.last, 'connected', connected);
+        async.flushMicrotasks();
+        final before = streams();
+        async.elapse(Duration(milliseconds: wait * 1000 - 1));
+        expect(streams(), before, reason: 'not before $wait s');
+        async.elapse(const Duration(milliseconds: 1));
+        expect(streams(), before + 1, reason: 'after $wait s');
+      }
+      // A working read resets it.
+      srv.ticketStatus = 200;
+      send(srv.bodies.last, 'connected', connected);
+      async.flushMicrotasks();
+      srv.bodies.last.close();
+      async.flushMicrotasks();
+      final before = streams();
+      async.elapse(const Duration(seconds: 1));
+      expect(streams(), before + 1);
+    });
+  });
+
   test('falls back to polling when connected never arrives', () {
     fakeAsync((async) {
       final srv = FakeEvents();
