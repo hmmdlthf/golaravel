@@ -219,6 +219,23 @@ void main() {
     expect(r.client.ends, isEmpty);
   });
 
+  guideTest('take me there that opens nothing leaves nothing pending', (tester, rigs) async {
+    final r = await rig(tester, path: '/home', walk: aWalk(), plans: [twoSteps]);
+    rigs.add(r);
+    await start(tester, r);
+    r.nav.follow = false; // the app's router does not go there
+
+    r.tap('take_me');
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(r.nav.opened, ['/invoices/new']);
+    expect(r.client.ends, isEmpty);
+
+    // Later the user goes elsewhere on their own: the walk ends as left.
+    r.nav.go('/reports');
+    await tester.pump();
+    expect(r.client.ends, ['end w1 left']);
+  });
+
   guideTest('getThere highlights a marked link', (tester, rigs) async {
     final r = await rig(tester, path: '/home', link: true, walk: aWalk(), plans: [twoSteps]);
     rigs.add(r);
@@ -313,6 +330,59 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     expect(r.client.planCount, 2);
     expect(r.client.pages.last.done, ['save']);
+  });
+
+  guideTest('a slow save that navigates while the post-press plan is on its way plans on the new path', (tester, rigs) async {
+    final stale = Completer<GuidePlan>();
+    final r = await rig(tester, link: true, walk: aWalk(), plans: [
+      steps([step('save', 'press')]),
+      stale.future,
+      steps([step('go-new', 'press', say: 'Back to a new one')]),
+    ]);
+    rigs.add(r);
+    await start(tester, r);
+    // The app saves over a slow network, then leaves the screen.
+    r.f.onSave = () => Timer(const Duration(seconds: 3), () => r.nav.go('/home'));
+
+    await tester.tap(find.text('Save'));
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(r.client.planCount, 2); // the post-press plan is on its way
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump();
+    expect(r.nav.path, '/home');
+    expect(r.client.ends, isEmpty);
+    expect(r.client.calls.where((c) => c.startsWith('plan')),
+        ['plan w1 /invoices/new', 'plan w1 /invoices/new', 'plan w1 /home']);
+    expect(r.view.target!.key, 'go-new');
+
+    // The old path's answer comes late: it is dropped, never shown here.
+    stale.complete(steps([step('name', 'fill', value: 'Ann')]));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    expect(r.view.target!.key, 'go-new');
+    expect(r.client.ends, isEmpty);
+    expect(r.client.planCount, 3);
+    expect(r.actions, ['step save press user done']);
+  });
+
+  guideTest('a navigation after the post-press plan answered still ends the walk as left', (tester, rigs) async {
+    final r = await rig(tester, walk: aWalk(), plans: [
+      steps([step('save', 'press')]),
+      steps([step('name', 'fill', value: 'Ann', say: 'Type it')]),
+    ]);
+    rigs.add(r);
+    await start(tester, r);
+
+    await tester.tap(find.text('Save'));
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump();
+    expect(r.client.planCount, 2);
+    expect(r.view.target!.key, 'name');
+
+    r.nav.go('/reports');
+    await tester.pump();
+    expect(r.client.ends, ['end w1 left']);
+    expect(r.runner.walk, isNull);
   });
 
   guideTest('a link step that changes the path plans on the new screen', (tester, rigs) async {
@@ -530,6 +600,37 @@ void main() {
     expect(r.client.planCount, 2);
   });
 
+  guideTest('a need that comes under a popup without marks opens the chat when it closes', (tester, rigs) async {
+    final r = await rig(tester, walk: aWalk(), plans: [
+      steps([step('save', 'press')]),
+    ]);
+    rigs.add(r);
+    await start(tester, r);
+    final answer = Completer<GuidePlan>();
+    r.client.plans.add(answer.future);
+
+    await tester.tap(find.text('Save'));
+    await tester.pump(const Duration(milliseconds: 1500));
+    final context = tester.element(find.text('Save'));
+    final popup = Navigator.of(context);
+    showDialog<void>(context: context, builder: (_) => const Text('Menu'));
+    await tester.pump();
+    r.nav.bump();
+    await tester.pump();
+    answer.complete(GuidePlan(result: 'need', need: const ['name']));
+    await tester.pump();
+    expect(r.runner.view, isNull);
+    expect(r.opens, 0); // not over the popup
+
+    popup.pop();
+    await tester.pumpAndSettle();
+    r.nav.bump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(r.view.list, ['Customer']);
+    expect(r.opens, 1);
+  });
+
   guideTest('chat open hides the view; closing shows it again', (tester, rigs) async {
     final r = await rig(tester, walk: aWalk(), plans: [twoSteps]);
     rigs.add(r);
@@ -679,8 +780,10 @@ void main() {
     ]);
     await start(tester, r);
     r.runner.dispose();
+    expect(r.runner.walk, isNull); // forgotten, without telling the server
     await tester.pump(const Duration(seconds: 10));
     expect(r.actions, isEmpty);
     expect(r.client.planCount, 1);
+    expect(r.client.ends, isEmpty);
   });
 }

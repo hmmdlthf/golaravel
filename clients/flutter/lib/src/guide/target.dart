@@ -419,7 +419,14 @@ class _GuideTargetState extends State<GuideTarget> implements GuideMark {
       case _Kind.text:
         if (step.verb != 'fill') return 'user';
         final fill = widget.onFill;
-        if (fill != null) return fill(step.value) ? '' : 'refused';
+        if (fill != null) {
+          if (!fill(step.value)) return 'refused';
+          // The app may have written the controller itself: that text is
+          // the overlay's, not the user's.
+          _lastText = widget.controller!.text;
+          _dirty = false;
+          return '';
+        }
         _lastText = step.value;
         widget.controller!.value = TextEditingValue(
           text: step.value,

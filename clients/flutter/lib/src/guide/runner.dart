@@ -133,7 +133,7 @@ class GuideWalkRunner extends ChangeNotifier {
   GuideWalkRunner({
     required this.client,
     required this.marks,
-    required this.navigator,
+    required GuideNavigator navigator,
     required this.chat,
     this.openChat,
     this.closeChat,
@@ -142,13 +142,28 @@ class GuideWalkRunner extends ChangeNotifier {
     this.doBeat = const Duration(milliseconds: 350),
     this.stepSettle = const Duration(milliseconds: 300),
     this.pressSettle = const Duration(milliseconds: 1500),
-  }) : _lastPath = navigator.path {
+  })  : _navigator = navigator,
+        _lastPath = navigator.path {
     navigator.changes.addListener(_onNavigation);
   }
 
   final GuideClient client;
   final GuideMarks marks;
-  final GuideNavigator navigator;
+
+  /// The app's navigation. Setting another one (e.g. a wrapper the app
+  /// built again) moves the walk's listener to it and keeps the walk; a
+  /// different path there is taken as a navigation.
+  GuideNavigator get navigator => _navigator;
+  GuideNavigator _navigator;
+  set navigator(GuideNavigator n) {
+    if (identical(n, _navigator)) return;
+    _navigator.changes.removeListener(_onNavigation);
+    _navigator = n;
+    marks.navigator = n;
+    if (_disposed) return;
+    n.changes.addListener(_onNavigation);
+    if (!_samePath(n.path, _lastPath)) _onNavigation();
+  }
   final SupportChatController chat;
 
   /// Shows the chat (for a `need`), and gives it back after a walk.
@@ -353,9 +368,8 @@ class GuideWalkRunner extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    navigator.changes.removeListener(_onNavigation);
-    _clearStep();
-    _routeTimer?.cancel();
+    _navigator.changes.removeListener(_onNavigation);
+    _reset(); // forgets the walk without telling the server
     super.dispose();
   }
 
@@ -409,10 +423,11 @@ class GuideWalkRunner extends ChangeNotifier {
   bool get _held => _chatOpen || _ignored;
 
   void _later(Duration d, VoidCallback fn) {
+    if (_disposed) return;
     late Timer t;
     t = Timer(d, () {
       _timers.remove(t);
-      _guard(fn);
+      if (!_disposed) _guard(fn);
     });
     _timers.add(t);
   }
@@ -670,7 +685,9 @@ class GuideWalkRunner extends ChangeNotifier {
     final s = _w;
     if (s == null || _phase != _Phase.there) return;
     s.expecting = true;
-    unawaited(navigator.open(s.path).catchError((Object _) {}));
+    unawaited(_navigator.open(s.path).catchError((Object _) {}));
+    // An open that changes nothing leaves nothing pending.
+    _later(pressSettle, () => s.expecting = false);
   }
 
   /// The labels of the controls [keys] names, read from the screen now;
@@ -686,7 +703,13 @@ class GuideWalkRunner extends ChangeNotifier {
     _clearStep();
     _phase = _Phase.need;
     _resume = () => _showNeed(need, open: false);
-    if (_held || _bare) return; // a markless popup: shown again when it closes
+    if (_held) return;
+    if (_bare) {
+      // A markless popup: shown again when it closes, and the chat opened
+      // then (it was never shown for this need).
+      if (open) _resume = () => _showNeed(need);
+      return;
+    }
     _show(GuideView(count: _text('need'), list: need, after: _text('tell_me'), free: true));
     if (open) {
       _minimized = false;
@@ -694,7 +717,10 @@ class GuideWalkRunner extends ChangeNotifier {
     }
   }
 
-  void _plan() {
+  /// Plans the current screen. [afterPress]: the plan that follows a press
+  /// (the plan's last step); a path change until its answer is shown is
+  /// the press's (a save that navigates once a slow request is done).
+  void _plan({bool afterPress = false}) {
     _clearStep();
     final s = _w!;
     final seq = ++_planSeq;
@@ -709,7 +735,9 @@ class GuideWalkRunner extends ChangeNotifier {
       s.filled.clear();
     }
     s.page = path;
-    s.expecting = false; // no path change happened since: a later one is not the walk's
+    // No path change happened since: a later one is not the walk's, unless
+    // the press this plan follows has not shown its effect yet.
+    if (!afterPress) s.expecting = false;
     _show(GuideView(count: s.title, text: _text('planning'), dimAll: true));
     final list = marks.current();
     _seen = _identities(list);
@@ -726,6 +754,10 @@ class GuideWalkRunner extends ChangeNotifier {
           (p) => _guard(() {
             if (_disposed || _w != s || seq != _planSeq) return; // ended or planned again meanwhile
             _planning = false;
+            // The path changed and the navigation is not handled yet: this
+            // answer is for the old screen, never shown on the new one.
+            if (!_samePath(path, _path) && !_isIgnored(_path)) return;
+            s.expecting = false; // the answer shows: a later path change is not the walk's
             switch (p.result) {
               case 'steps':
                 // A value for a control reported private or custom is
@@ -782,7 +814,8 @@ class GuideWalkRunner extends ChangeNotifier {
   /// fresh plan after [pressSettle]. A path change meanwhile plans at once.
   void _afterPress() {
     final s = _w!;
-    _later(s.index < s.steps.length ? stepSettle : pressSettle, _runNext);
+    if (s.index < s.steps.length) return _later(stepSettle, _runNext);
+    _later(pressSettle, () => _plan(afterPress: true));
   }
 
   /// Finds the step's control in the topmost route, of the kind planned,
@@ -942,6 +975,9 @@ class GuideWalkRunner extends ChangeNotifier {
   void _planWhenBuilt() {
     _clearStep();
     final s = _w!;
+    // A plan on its way is for the screen before: its answer is dropped.
+    _planSeq++;
+    _planning = false;
     _phase = _Phase.planning;
     _resume = _plan;
     if (_held || _bare) return; // a markless popup: shown again when it closes

@@ -45,6 +45,13 @@ import 'runner.dart';
 /// During do-it, any touch on the app outside the overlay's bubble, or a
 /// key press (not in the bubble), gives the walk back to the user: it goes
 /// on in guide mode from the current step.
+///
+/// Give it the same [client], [chat] and [navigator] instances on every
+/// build: create them once (top-level, or in a `State`), not inside
+/// `builder`. A new [client] or [chat] starts the walk runner again (it
+/// takes the walk up afresh from `GET /walk`, losing the current step). A
+/// new [navigator] is tolerated, the walk moves over to it, but it is
+/// cheaper not to build one each time.
 class SupportGuide extends StatefulWidget {
   const SupportGuide({
     super.key,
@@ -58,12 +65,15 @@ class SupportGuide extends StatefulWidget {
     this.ignorePaths = const [],
   });
 
+  /// The guide routes' client; the same instance on every build.
   final GuideClient client;
 
-  /// The controller the app's support chat uses.
+  /// The controller the app's support chat uses; the same instance on
+  /// every build.
   final SupportChatController chat;
 
-  /// The app's navigation, e.g. a [GuideRouteObserver].
+  /// The app's navigation, e.g. a [GuideRouteObserver]; best the same
+  /// instance on every build.
   final GuideNavigator navigator;
   final Widget child;
 
@@ -115,25 +125,36 @@ class _SupportGuideState extends State<SupportGuide> with WidgetsBindingObserver
         ignorePaths: widget.ignorePaths,
       );
 
+  // How many SupportGuides are attached to each chat: one replaced by
+  // another on the same chat (its dispose after the new one's initState)
+  // leaves the chat attached.
+  static final _attached = Expando<int>('guideAttached');
+
   void _attach(SupportChatController chat) {
     final w = chat.walk;
     _walkId = w?.id;
     _walkRev = w?.rev ?? 0;
+    _attached[chat] = (_attached[chat] ?? 0) + 1;
     chat.guideAttached = true;
     chat.addListener(_onChat);
   }
 
   void _detach(SupportChatController chat) {
     chat.removeListener(_onChat);
+    final n = (_attached[chat] ?? 1) - 1;
+    _attached[chat] = n > 0 ? n : null;
     // After the current work: the chat's listeners may rebuild widgets that
-    // are being torn down with this one.
-    scheduleMicrotask(() => chat.guideAttached = false);
+    // are being torn down with this one. Only when no other SupportGuide
+    // attached meanwhile.
+    scheduleMicrotask(() {
+      if (_attached[chat] == null) chat.guideAttached = false;
+    });
   }
 
   @override
   void didUpdateWidget(SupportGuide old) {
     super.didUpdateWidget(old);
-    if (old.client != widget.client || old.navigator != widget.navigator || old.chat != widget.chat) {
+    if (old.client != widget.client || old.chat != widget.chat) {
       _marks.navigator = widget.navigator;
       _runner.dispose();
       if (old.chat != widget.chat) {
@@ -144,7 +165,10 @@ class _SupportGuideState extends State<SupportGuide> with WidgetsBindingObserver
       if (widget.chatOpen != null) _runner.setChatOpen(widget.chatOpen!.value);
       unawaited(_runner.start());
     } else {
+      // Only the navigator is new (e.g. a wrapper built again): the walk
+      // moves over to it and keeps its step.
       _runner
+        ..navigator = widget.navigator
         ..openChat = widget.openChat
         ..closeChat = widget.closeChat
         ..ignorePaths = widget.ignorePaths;

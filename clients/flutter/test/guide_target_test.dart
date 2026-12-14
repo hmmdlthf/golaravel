@@ -339,6 +339,36 @@ void main() {
     expect(ctrl.text, '');
   });
 
+  testWidgets('onFill writing the controller itself is not taken for the user', (tester) async {
+    final marks = GuideMarks();
+    final ctrl = TextEditingController();
+    await tester.pumpWidget(app(
+      marks,
+      GuideTarget.text(
+        key: 'qty',
+        label: 'Quantity',
+        controller: ctrl,
+        onFill: (v) {
+          ctrl.text = v;
+          return true;
+        },
+        child: TextField(controller: ctrl),
+      ),
+    ));
+    final m = marks.find('qty')!;
+    var done = 0;
+    m.userDone.listen((_) => done++);
+
+    expect(await m.write(step('qty', 'fill', '3')), '');
+    expect(ctrl.text, '3');
+    // Focus comes and goes without the user typing: no userDone.
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(done, 0);
+  });
+
   testWidgets('write fills, chooses and ticks without userDone', (tester) async {
     final marks = GuideMarks();
     final ctrl = TextEditingController();
