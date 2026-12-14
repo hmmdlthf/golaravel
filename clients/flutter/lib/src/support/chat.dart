@@ -28,10 +28,12 @@ import 'voice_plugins.dart';
 /// Voice notes are recorded with [recorder] and played with [player]; by
 /// default [PluginVoiceRecorder] and [PluginVoicePlayer], made and disposed
 /// here (given ones are never disposed here). The mic shows when the server
-/// takes voice notes, the recorder is supported (which asks for microphone
-/// permission) and the conversation exists. A recording stops itself at the
-/// server's length limit. A `voice_unavailable` refusal hides the mic for
-/// the rest of this widget's life.
+/// takes voice notes, the recorder is supported and the conversation
+/// exists; microphone permission is asked for only when the mic is tapped,
+/// and a denial hides the mic for the rest of this widget's life. A
+/// recording stops itself at the server's length limit. A
+/// `voice_unavailable` refusal hides the mic for the rest of this widget's
+/// life.
 class SupportChat extends StatefulWidget {
   const SupportChat({
     super.key,

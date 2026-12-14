@@ -165,7 +165,7 @@ class _SupportThreadViewState extends State<SupportThreadView> {
                 IconButton(
                   icon: const Icon(Icons.mic),
                   tooltip: t('record'),
-                  onPressed: voice.starting ? null : () => unawaited(voice.startRecording(c)),
+                  onPressed: voice.busy ? null : () => unawaited(voice.startRecording(c)),
                 ),
               const SizedBox(width: 8),
               FilledButton(onPressed: _canSend && !recording ? _send : null, child: Text(t('send'))),

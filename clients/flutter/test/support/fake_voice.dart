@@ -8,7 +8,7 @@ import 'package:golaravel/golaravel.dart';
 
 /// A [VoiceRecorder] that records nothing; [stop] answers [audio].
 class FakeVoiceRecorder implements VoiceRecorder {
-  FakeVoiceRecorder({this.isSupported = true, RecordedAudio? audio})
+  FakeVoiceRecorder({this.isSupported = true, this.permitted = true, RecordedAudio? audio})
       : audio = audio ??
             RecordedAudio(
               bytes: Uint8List.fromList(utf8.encode('fake-aac-bytes')),
@@ -17,7 +17,13 @@ class FakeVoiceRecorder implements VoiceRecorder {
             );
 
   bool isSupported;
+
+  /// What [requestPermission] answers.
+  bool permitted;
   RecordedAudio? audio;
+
+  /// When set, [stop] waits for it before answering.
+  Future<void>? stopGate;
   final calls = <String>[];
 
   @override
@@ -27,11 +33,19 @@ class FakeVoiceRecorder implements VoiceRecorder {
   }
 
   @override
+  Future<bool> requestPermission() async {
+    calls.add('permission');
+    return permitted;
+  }
+
+  @override
   Future<void> start() async => calls.add('start');
 
   @override
   Future<RecordedAudio?> stop() async {
     calls.add('stop');
+    final gate = stopGate;
+    if (gate != null) await gate;
     return audio;
   }
 

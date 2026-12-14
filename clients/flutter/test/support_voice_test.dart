@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -241,6 +242,96 @@ void main() {
     expect(rec.calls, contains('cancel'));
     expect(rec.calls, isNot(contains('stop')));
     expect(srv.calls.where((s) => s.startsWith('voice')), isEmpty);
+  });
+
+  testWidgets('permission is asked on mic tap, never on thread open', (tester) async {
+    final srv = FakeSupportClient()..list = [aTicket()];
+    final rec = FakeVoiceRecorder();
+    await pumpVoice(tester, srv, rec);
+    await openT1(tester);
+    expect(find.byTooltip(record), findsOneWidget);
+    expect(rec.calls, ['supported']); // no permission request yet
+    srv.answers.add(sent(voiceMsg('m9', 'R9')));
+
+    await tester.tap(find.byTooltip(record));
+    await tester.pump();
+    expect(rec.calls, ['supported', 'permission', 'start']);
+    await tester.tap(find.byTooltip(stopRecording));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('denied microphone shows the line and hides the mic in every thread', (tester) async {
+    final srv = FakeSupportClient()..list = [aTicket()];
+    final rec = FakeVoiceRecorder(permitted: false);
+    await pumpVoice(tester, srv, rec);
+    await openT1(tester);
+    await tester.tap(find.byTooltip(record));
+    await tester.pumpAndSettle();
+    expect(rec.calls, isNot(contains('start')));
+    expect(
+      find.text('Microphone access is off. Allow it in your device settings to send voice messages.'),
+      findsOneWidget,
+    );
+    expect(find.byTooltip(record), findsNothing);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await openT1(tester);
+    expect(find.byTooltip(record), findsNothing);
+    expect(rec.calls.where((s) => s == 'permission'), hasLength(1));
+  });
+
+  testWidgets('the mic waits while a stopped recording is handed over', (tester) async {
+    final srv = FakeSupportClient()..list = [aTicket()];
+    final gate = Completer<void>();
+    final rec = FakeVoiceRecorder()..stopGate = gate.future;
+    await pumpVoice(tester, srv, rec);
+    await openT1(tester);
+    srv.answers.add(sent(voiceMsg('m9', 'R9')));
+
+    await tester.tap(find.byTooltip(record));
+    await tester.pump();
+    await tester.tap(find.byTooltip(stopRecording));
+    await tester.pump(); // stop is pending
+    final mic = find.widgetWithIcon(IconButton, Icons.mic);
+    expect(tester.widget<IconButton>(mic).onPressed, isNull);
+    await tester.tap(mic, warnIfMissed: false);
+    await tester.pump();
+    expect(rec.calls.where((s) => s == 'start'), hasLength(1));
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(srv.calls, contains('voice T1 14'));
+    expect(tester.widget<IconButton>(mic).onPressed, isNotNull);
+  });
+
+  testWidgets('nothing recorded shows the error line', (tester) async {
+    final srv = FakeSupportClient()..list = [aTicket()];
+    final rec = FakeVoiceRecorder()..audio = null;
+    await pumpVoice(tester, srv, rec);
+    await openT1(tester);
+    await recordAndStop(tester);
+    expect(srv.calls.where((s) => s.startsWith('voice')), isEmpty);
+    expect(find.text('Something went wrong. Please try again.'), findsOneWidget);
+  });
+
+  testWidgets('leaving the thread stops playback', (tester) async {
+    final srv = FakeSupportClient(
+      httpClient: MockClient((req) async => http.Response.bytes([0, 0, 0, 24, ...ascii.encode('ftypM4A ')], 200)),
+    )
+      ..list = [aTicket()]
+      ..stored = aTicket(messages: [voiceMsg('m1', 'R1')]);
+    final player = FakeVoicePlayer();
+    await pumpVoice(tester, srv, FakeVoiceRecorder(), player: player);
+    await openT1(tester);
+    await tester.tap(controlOf('transcript m1'));
+    await tester.pumpAndSettle();
+    expect(player.played, hasLength(1));
+    expect(player.stops, 0);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(player.stops, 1);
   });
 
   testWidgets('plays recording through client bytes', (tester) async {

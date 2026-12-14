@@ -8,9 +8,13 @@ import 'models.dart';
 
 /// Records one voice note at a time.
 abstract class VoiceRecorder {
-  /// Whether this device can record here: a microphone, an encoder, and the
-  /// user's permission (asked for when not yet given). False hides the mic.
+  /// Whether this platform can record here (an encoder it supports). Never
+  /// asks the user anything. False hides the mic.
   Future<bool> supported();
+
+  /// Asks for microphone permission when not yet given; whether it is
+  /// granted. Called when the user taps the mic, before [start].
+  Future<bool> requestPermission();
 
   /// Starts recording.
   Future<void> start();

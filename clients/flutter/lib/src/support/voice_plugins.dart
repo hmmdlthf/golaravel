@@ -31,7 +31,7 @@ const _formats = [
 ];
 
 /// Records with the `record` plugin, mono. Nothing touches the plugin until
-/// [supported] is called; it asks for microphone permission.
+/// [supported] is called; only [requestPermission] asks the user.
 class PluginVoiceRecorder implements VoiceRecorder {
   rec.AudioRecorder? _recorder;
   _Format? _format;
@@ -43,7 +43,6 @@ class PluginVoiceRecorder implements VoiceRecorder {
   Future<bool> supported() async {
     try {
       final r = _plugin;
-      if (!await r.hasPermission()) return false;
       for (final f in _formats) {
         if (await r.isEncoderSupported(f.encoder)) {
           _format = f;
@@ -54,6 +53,15 @@ class PluginVoiceRecorder implements VoiceRecorder {
       // No plugin on this platform, or no microphone.
     }
     return false;
+  }
+
+  @override
+  Future<bool> requestPermission() async {
+    try {
+      return await _plugin.hasPermission();
+    } catch (_) {
+      return false; // No plugin on this platform: nothing granted.
+    }
   }
 
   @override

@@ -30,9 +30,11 @@ class SupportVoice extends ChangeNotifier {
   bool? _supported;
   bool _checking = false;
   bool _refused = false;
+  bool _denied = false;
 
   bool _starting = false;
   bool _recording = false;
+  bool _stopping = false;
   int _elapsed = 0;
   String? _problem;
   SupportChatController? _recordingFor;
@@ -57,8 +59,13 @@ class SupportVoice extends ChangeNotifier {
   /// the rest of this chat's life.
   bool get refused => _refused;
 
-  /// The recorder is starting.
-  bool get starting => _starting;
+  /// The user denied microphone permission: no mic for the rest of this
+  /// chat's life.
+  bool get denied => _denied;
+
+  /// The recorder is starting, or a stopped recording is being read and
+  /// handed to the controller: the mic waits.
+  bool get busy => _starting || _stopping;
 
   /// A recording is in progress.
   bool get recording => _recording;
@@ -66,8 +73,8 @@ class SupportVoice extends ChangeNotifier {
   /// Whole seconds recorded so far.
   int get elapsed => _elapsed;
 
-  /// Why the last recording was not sent, as a text key
-  /// (`recording_too_large`, `recording_too_long` or `error`).
+  /// Why the last recording was not made or sent, as a text key
+  /// (`mic_denied`, `recording_too_large`, `recording_too_long` or `error`).
   String? get problem => _problem;
 
   /// Recording [recordingId] is playing (or about to).
@@ -77,11 +84,12 @@ class SupportVoice extends ChangeNotifier {
   bool playFailed(String recordingId) => _failed.contains(recordingId);
 
   /// Whether the mic shows in [c]'s thread: the server takes voice notes,
-  /// the conversation exists, voice was not refused, and the recorder is
-  /// supported. The recorder is asked (once) only when the rest holds.
+  /// the conversation exists, voice was not refused, microphone permission
+  /// was not denied, and the recorder is supported. The recorder is asked
+  /// (once) only when the rest holds; that never asks the user anything.
   bool micFor(SupportChatController c) {
     final cfg = c.config;
-    if (cfg == null || !cfg.voice || c.current == null || _refused) return false;
+    if (cfg == null || !cfg.voice || c.current == null || _refused || _denied) return false;
     final known = _supported;
     if (known != null) return known;
     if (!_checking) {
@@ -91,16 +99,26 @@ class SupportVoice extends ChangeNotifier {
     return false;
   }
 
-  /// Starts recording for [c]'s open ticket. It stops itself at the
-  /// server's length limit.
+  /// Asks for microphone permission, then starts recording for [c]'s open
+  /// ticket. It stops itself at the server's length limit. A denial sets
+  /// [problem] to `mic_denied` and hides the mic for good.
   Future<void> startRecording(SupportChatController c) async {
     final cfg = c.config;
-    if (_starting || _recording || cfg == null) return;
+    if (busy || _recording || cfg == null) return;
     final session = _session;
     _starting = true;
     _problem = null;
     _notify();
     try {
+      final granted = await recorder.requestPermission();
+      if (session != _session) return;
+      if (!granted) {
+        _starting = false;
+        _denied = true;
+        _problem = 'mic_denied';
+        _notify();
+        return;
+      }
       await recorder.start();
     } catch (_) {
       if (session != _session) return;
@@ -128,27 +146,40 @@ class SupportVoice extends ChangeNotifier {
   }
 
   /// Stops recording, then sends the voice note, or sets [problem] when it
-  /// is over a limit.
+  /// is over a limit or nothing was recorded. The mic waits ([busy]) until
+  /// the voice note is handed to the controller.
   Future<void> stopRecording() async {
     final c = _recordingFor;
     if (!_recording || c == null) return;
     final session = _session;
     _endRecording();
+    _stopping = true;
     _notify();
+    try {
+      await _finish(c, session);
+    } finally {
+      if (session == _session) {
+        _stopping = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<void> _finish(SupportChatController c, int session) async {
     RecordedAudio? audio;
     try {
       audio = await recorder.stop();
     } catch (_) {
-      if (session != _session) return;
+      audio = null;
+    }
+    if (session != _session) return;
+    if (audio == null) {
       _problem = 'error';
-      _notify();
       return;
     }
-    if (session != _session || audio == null) return;
     final limit = c.checkAudio(audio);
     if (limit != null) {
       _problem = limit == LimitProblem.recordingTooLarge ? 'recording_too_large' : 'recording_too_long';
-      _notify();
       return;
     }
     await c.sendVoice(audio);
@@ -167,10 +198,15 @@ class SupportVoice extends ChangeNotifier {
     }
   }
 
-  /// The thread goes away: a recording in progress is thrown away and the
-  /// [problem] cleared. Does not notify (the thread's widgets are going).
+  /// The thread goes away: playback stops, a recording in progress is
+  /// thrown away and the [problem] cleared. Does not notify (the thread's
+  /// widgets are going).
   void leaveThread() {
     _problem = null;
+    if (_playingId != null) {
+      _playingId = null;
+      unawaited(_quietly(player.stop()));
+    }
     if (!_starting && !_recording) return;
     _session++;
     _starting = false;
@@ -209,7 +245,6 @@ class SupportVoice extends ChangeNotifier {
     leaveThread();
     _disposed = true;
     unawaited(_playingSub.cancel());
-    if (_playingId != null) unawaited(_quietly(player.stop()));
     super.dispose();
   }
 

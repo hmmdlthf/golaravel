@@ -51,6 +51,7 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'Play',
     'pause': 'Pause',
     'voice_unavailable': 'Voice messages are not available.',
+    'mic_denied': 'Microphone access is off. Allow it in your device settings to send voice messages.',
     'status_open': 'Open',
     'status_pending': 'Pending',
     'status_escalated': 'Escalated',
@@ -88,6 +89,7 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'වාදනය කරන්න', // unreviewed
     'pause': 'විරාම කරන්න', // unreviewed
     'voice_unavailable': 'හඬ පණිවිඩ ලබා ගත නොහැක.', // unreviewed
+    'mic_denied': 'මයික්‍රොෆෝනයට ප්‍රවේශය අක්‍රියයි. හඬ පණිවිඩ යැවීමට එය ඔබගේ උපාංග සැකසුම්වල ඉඩ දෙන්න.', // unreviewed
     'status_open': 'විවෘතයි', // unreviewed
     'status_pending': 'පොරොත්තුවෙන්', // unreviewed
     'status_escalated': 'ඉහළට යොමු කර ඇත', // unreviewed
@@ -125,6 +127,7 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'இயக்கு', // unreviewed
     'pause': 'இடைநிறுத்து', // unreviewed
     'voice_unavailable': 'குரல் செய்திகள் கிடைக்கவில்லை.', // unreviewed
+    'mic_denied': 'மைக்ரோஃபோன் அணுகல் முடக்கப்பட்டுள்ளது. குரல் செய்திகளை அனுப்ப உங்கள் சாதன அமைப்புகளில் அதை அனுமதிக்கவும்.', // unreviewed
     'status_open': 'திறந்துள்ளது', // unreviewed
     'status_pending': 'நிலுவையில்', // unreviewed
     'status_escalated': 'மேல்நிலைக்கு அனுப்பப்பட்டது', // unreviewed
@@ -162,6 +165,7 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'تشغيل', // unreviewed
     'pause': 'إيقاف مؤقت', // unreviewed
     'voice_unavailable': 'الرسائل الصوتية غير متاحة.', // unreviewed
+    'mic_denied': 'الوصول إلى الميكروفون متوقف. اسمح به في إعدادات جهازك لإرسال رسائل صوتية.', // unreviewed
     'status_open': 'مفتوحة', // unreviewed
     'status_pending': 'قيد الانتظار', // unreviewed
     'status_escalated': 'تم التصعيد', // unreviewed
@@ -199,6 +203,7 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'Reproducir', // unreviewed
     'pause': 'Pausar', // unreviewed
     'voice_unavailable': 'Los mensajes de voz no están disponibles.', // unreviewed
+    'mic_denied': 'El acceso al micrófono está desactivado. Permítelo en los ajustes del dispositivo para enviar mensajes de voz.', // unreviewed
     'status_open': 'Abierta', // unreviewed
     'status_pending': 'Pendiente', // unreviewed
     'status_escalated': 'Escalada', // unreviewed
@@ -236,6 +241,7 @@ const supportTexts = <String, Map<String, String>>{
     'play': 'Abspielen', // unreviewed
     'pause': 'Pause', // unreviewed
     'voice_unavailable': 'Sprachnachrichten sind nicht verfügbar.', // unreviewed
+    'mic_denied': 'Der Mikrofonzugriff ist aus. Erlaube ihn in den Geräteeinstellungen, um Sprachnachrichten zu senden.', // unreviewed
     'status_open': 'Offen', // unreviewed
     'status_pending': 'Ausstehend', // unreviewed
     'status_escalated': 'Eskaliert', // unreviewed
