@@ -78,3 +78,57 @@ Run Flutter locally for Desktop (Windows/macOS/Linux) or Mobile:
 cd client
 flutter run -d windows # Or macos, linux, chrome, android, ios
 ```
+
+---
+
+## 5. Support chat
+
+The Flutter package (`clients/flutter`, `package:golaravel`) has the support chat of [`pkg/support`](./support-chat.md) for apps: `SupportClient` talks to the routes, and `SupportChat` is a drop-in widget built on it (the ticket list, a thread, the composer and voice notes, in `en`, `si`, `ta`, `ar`, `es` and `de`; Arabic is laid out right to left).
+
+On the server, give the app its own bearer-token mount of the same service, next to the web mount, with `SkipBroadcast: true`: see [App clients (Flutter)](./support-chat.md#app-clients-flutter).
+
+```dart
+import 'package:golaravel/golaravel.dart';
+
+final support = SupportClient(
+  baseUrl: Uri.parse('https://pos.example.com/api/support'),
+  headers: () async => {'Authorization': 'Bearer ${await token()}'},
+);
+
+// A screen of the app:
+Scaffold(
+  appBar: AppBar(title: const Text('Help')),
+  body: SupportChat(client: support), // language: 'ar' to choose; default the app's locale
+);
+```
+
+- **Headers are built per request.** `headers` is called afresh for every request, so a refreshed token is used at once. The package never stores the token and never puts it in a URL; voice notes are fetched as bytes with the same headers.
+- **Live updates.** On Android, iOS and desktop the chat streams the ticket's events (`GET {prefix}/events`) and reconnects when the stream drops, then re-reads the ticket so no reply is lost. With no answer within 10 s it polls instead. On the web it always polls (`pollInterval`, default 5 s). A 401, 403 or 404 ends the updates; nothing is retried with a token that no longer works.
+- **Without the widget.** `SupportClient` has `config()`, `tickets()`, `ticket(id)`, `createTicket`, `sendMessage`, `sendVoice`, `requestHuman`, `recording(id)` and `events(id)`; `SupportChatController` holds all the chat's state for your own UI. Errors are `GoLaravelHttpError` (with the server's `error` code) or `GoLaravelNetworkError`.
+- **Walkthroughs.** When the assistant starts a [guide](./guide.md) walk, the app shows one line saying the walkthrough works in the web app.
+
+### Voice notes and the microphone
+
+The mic shows only when the server accepts voice notes (`GET {prefix}/config` answers `"voice": true`), the platform can record (the `record` plugin has an encoder there; elsewhere the mic is hidden) and the conversation exists. **Microphone permission is asked for only when the user taps the mic**, never when the chat opens; a denial hides the mic for the rest of that chat.
+
+An app that shows the chat declares microphone use, or recording fails on the platforms that require it:
+
+- **Android**: in `android/app/src/main/AndroidManifest.xml`:
+
+  ```xml
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  ```
+
+- **iOS and macOS**: in `ios/Runner/Info.plist` and `macos/Runner/Info.plist`, the text the system shows when it asks:
+
+  ```xml
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Record voice notes for support.</string>
+  ```
+
+- **macOS** also needs the audio-input entitlement in `macos/Runner/DebugProfile.entitlements` and `Release.entitlements`:
+
+  ```xml
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  ```

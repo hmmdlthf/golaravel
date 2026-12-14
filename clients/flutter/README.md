@@ -98,6 +98,21 @@ Server side:
 api.GET("/features", auth.BearerGuard(jwt), privacy.TenantMiddleware(privacy.JWTClaimResolver()), mgr.Handler())
 ```
 
+## Support chat
+
+`SupportChat` is a drop-in support chat for `pkg/support`, built on `SupportClient`, which talks to the routes with your app's bearer token:
+
+```dart
+final support = SupportClient(
+  baseUrl: Uri.parse('https://pos.example.com/api/support'),
+  headers: () async => {'Authorization': 'Bearer ${await token()}'},
+);
+
+SupportChat(client: support); // ticket list, thread, composer, voice notes
+```
+
+It streams live updates (polling on the web), records voice notes where the platform can (microphone permission is asked for only when the mic is tapped) and speaks `en`, `si`, `ta`, `ar` (right to left), `es` and `de`. The server needs a bearer-token mount of the support service: see "App clients (Flutter)" in `docs/support-chat.md`. The app setup, including the microphone entries for Android, iOS and macOS, is in `docs/flutter-multiplatform.md` ("Support chat").
+
 ## Using it from an app
 
 Until the package is published, depend on it from git:
@@ -117,6 +132,7 @@ flutter pub get
 flutter analyze
 flutter test
 GOLARAVEL_E2E=1 flutter test test/e2e_test.dart   # against the real Go server, plaintext and encrypted; needs Go
+GOLARAVEL_E2E=1 flutter test test/support_e2e_test.dart   # SupportClient against the real support chat; needs Go
 ./tool/web_test_assets.sh   # copies drift's sqlite3.wasm into test/ for the web tests
 flutter test --platform chrome test/web_storage_test.dart test/web_key_vault_test.dart test/web_logic_test.dart test/features_test.dart test/native_key_vault_test.dart
 ```

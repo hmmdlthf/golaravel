@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CSRF-free mount for bearer-token apps (see "App clients (Flutter)" in `docs/support-chat.md`).
 - **`pkg/support`**: `Service.VoiceAvailable()` reports whether a speech processor that can transcribe is set
   (the default processor counts only with a custom handler).
+- **`clients/flutter`**: `SupportChat`, a drop-in support chat widget (ticket list, thread, composer, voice
+  notes; `en`, `si`, `ta`, `ar` right to left, `es`, `de`), and `SupportClient`, the UI-free client of
+  `support.Mount`'s user routes with the app's bearer headers, live updates over server-sent events with
+  reconnect (polling on the web) and `SupportChatController` for custom UIs. See "Support chat" in
+  `docs/flutter-multiplatform.md`. The new `si`, `ta`, `ar`, `es` and `de` strings not copied from the web
+  widget are not yet reviewed by native speakers.
+- **`pkg/support/internal/e2eserver`**: a test fixture serving the support chat for the Flutter client's
+  end-to-end test (`clients/flutter/test/support_e2e_test.dart`, run with `GOLARAVEL_E2E=1`).
 
 ---
 

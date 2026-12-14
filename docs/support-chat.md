@@ -386,12 +386,16 @@ support.Mount(api, "/support", svc, support.Options{
 })
 ```
 
+**The app mount's `User` must return the same `UserKey` and `TenantID` that the web mount's `User` returns for the same person**, or the app and the web widget show that person different conversations.
+
 **The app mount's `User` must accept bearer tokens only, never the session cookie.** A browser sends its cookie with every request, so a cookie accepted on a route outside `middleware.CSRF()` lets any site post messages as the signed-in user: it reopens CSRF for browser users.
 
 - `SkipBroadcast: true` keeps each event to one broadcast. The first mount broadcasts for both, and the app mount's `GET /events` reads the same hub.
 - A broadcast `message` event's `audio_url` is built from the first mount's prefix (`/support/recordings/...` here). An app client fetches `<its prefix>/recordings/<recording_id>` instead, with its own headers.
 - Both mounts share rate-limit counters when their limits are the same: the `ratelimit` key is the limit, the window, the tenant and the user key, not the prefix, so a user's messages count once across web and app. With different `MessagesPerMinute` or `VoicePerMinute` the two mounts count separately, which doubles what a user may send. Use the same values on both.
 - `GET /config` tells the app the limits of its own mount, so give both mounts the same `MaxMessageLen`, `MaxRecordingBytes` and `MaxRecordingSeconds`.
+
+The Flutter side, `SupportClient` and the drop-in `SupportChat` widget, is described in [Flutter: Support chat](./flutter-multiplatform.md#5-support-chat).
 
 ---
 
