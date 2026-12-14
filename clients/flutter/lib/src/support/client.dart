@@ -11,6 +11,7 @@ import 'package:http_parser/http_parser.dart' show MediaType;
 
 import '../errors.dart';
 import '../features.dart' show HeadersBuilder;
+import 'events.dart';
 import 'models.dart';
 
 /// Talks to the support chat routes mounted at [baseUrl].
@@ -107,6 +108,24 @@ class SupportClient {
   /// ever put in a URL.
   Uri recordingUrl(String recordingId) => _url('/recordings/${_seg(recordingId)}');
 
+  /// Live updates of the ticket. Single-subscription: work starts on listen
+  /// and stops on cancel, which closes the connection.
+  ///
+  /// Streams `GET {baseUrl}/events` (server-sent events) and emits
+  /// [ConnectionEvent]s as it connects and drops. A dropped stream
+  /// reconnects after 1, 2, 4, 8, 16, then every 30 s, and after each
+  /// reconnect a [ResyncEvent] carries the whole ticket, so nothing missed
+  /// is lost. With no `connected` within 10 s, after 3 failed attempts in a
+  /// row, or when [polling] is set, it polls the ticket every
+  /// [pollInterval] instead. A 401, 403 or 404 ends the stream with that
+  /// [GoLaravelHttpError]; nothing is retried.
+  Stream<TicketEvent> events(String ticketId) => ticketEvents(
+        open: () => _openEvents(ticketId),
+        resync: () => ticket(ticketId),
+        polling: polling,
+        pollInterval: pollInterval,
+      );
+
   /// Closes the HTTP client if this created it.
   void close() {
     if (_ownsClient) _client.close();
@@ -128,6 +147,31 @@ class SupportClient {
       req.body = jsonEncode(body);
     }
     return _decode(await _send(req));
+  }
+
+  /// Opens the event stream with fresh headers. No [timeout]: the stream's
+  /// own 10 s wait for `connected` covers the answer too.
+  Future<Stream<List<int>>> _openEvents(String ticketId) async {
+    final url = _url('/events').replace(queryParameters: {'channel': 'private-support.ticket.$ticketId'});
+    final req = http.Request('GET', url)
+      ..headers.addAll(await _requestHeaders())
+      ..headers['Accept'] = 'text/event-stream';
+    final http.StreamedResponse resp;
+    try {
+      resp = await _client.send(req);
+    } catch (err) {
+      throw GoLaravelNetworkError(err);
+    }
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      final http.Response body;
+      try {
+        body = await http.Response.fromStream(resp).timeout(timeout);
+      } catch (err) {
+        throw GoLaravelNetworkError(err);
+      }
+      _decode(body); // throws: not 2xx
+    }
+    return resp.stream;
   }
 
   Future<http.Response> _send(http.BaseRequest req) async {
