@@ -142,7 +142,7 @@ class SendResult {
     this.message,
     this.reply,
     this.ticket,
-    this.walk = false,
+    this.walk,
   });
 
   factory SendResult.fromJson(Map<String, dynamic> json) {
@@ -155,7 +155,7 @@ class SendResult {
       status: state['status'] as String? ?? '',
       // A created ticket comes whole; a send answer carries only its state.
       ticket: t is Map && t['id'] != null ? SupportTicket.fromJson(t.cast<String, dynamic>()) : null,
-      walk: json['walk'] != null,
+      walk: _walk(json['walk']),
     );
   }
 
@@ -173,9 +173,59 @@ class SendResult {
   /// The whole ticket, when one was created.
   final SupportTicket? ticket;
 
-  /// The answer started a walkthrough. Walkthroughs run in the web app; the
-  /// walk itself is not kept.
-  final bool walk;
+  /// The walkthrough the answer started or continued, if any.
+  final SupportWalk? walk;
+}
+
+/// A walkthrough of one screen, as a chat answer or the guide's routes
+/// carry it (pkg/support GuideWalk, plus `need` from pkg/guide).
+class SupportWalk {
+  const SupportWalk({
+    required this.id,
+    required this.rev,
+    required this.screen,
+    required this.title,
+    required this.path,
+    required this.mode,
+    required this.state,
+    this.need = const [],
+  });
+
+  factory SupportWalk.fromJson(Map<String, dynamic> json) => SupportWalk(
+        id: json['id'] as String,
+        rev: (json['rev'] as num?)?.toInt() ?? 0,
+        screen: json['screen'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        path: json['path'] as String? ?? '',
+        mode: json['mode'] as String? ?? '',
+        state: json['state'] as String? ?? '',
+        need: List.unmodifiable([for (final k in (json['need'] as List?) ?? const []) k as String]),
+      );
+
+  final String id;
+
+  /// Grows on every start or continue: a new rev plans again.
+  final int rev;
+
+  /// The screen's key.
+  final String screen;
+  final String title;
+
+  /// The screen's route path, e.g. `/invoices/new`.
+  final String path;
+
+  /// `guide` (the user acts) or `do` (the guide acts).
+  final String mode;
+
+  /// `active`, `paused`, or how it ended.
+  final String state;
+
+  /// The control keys a paused walk waits for. Only `GET /walk` and the mode
+  /// route carry it; empty in a chat answer.
+  final List<String> need;
+
+  /// The walk still runs: active or paused.
+  bool get isOpen => state == 'active' || state == 'paused';
 }
 
 /// A voice note to send.
@@ -188,6 +238,8 @@ class RecordedAudio {
   final String mimeType;
   final Duration duration;
 }
+
+SupportWalk? _walk(Object? v) => v is Map ? SupportWalk.fromJson(v.cast<String, dynamic>()) : null;
 
 SupportMessage? _message(Object? v) => v is Map ? SupportMessage.fromJson(v.cast<String, dynamic>()) : null;
 

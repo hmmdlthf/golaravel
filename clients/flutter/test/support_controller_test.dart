@@ -319,6 +319,62 @@ void main() {
     expect(c.walkNotice, isFalse);
   });
 
+  SupportWalk aWalk({int rev = 1}) => SupportWalk.fromJson({
+        'id': 'w1',
+        'rev': rev,
+        'screen': 'invoices.new',
+        'title': 'New invoice',
+        'path': '/invoices/new',
+        'mode': 'guide',
+        'state': 'active',
+      });
+
+  test("an answer's walk is kept and cleared by newConversation", () async {
+    final srv = FakeSupportClient();
+    final c = await started(srv);
+    expect(c.walk, isNull);
+    var notified = 0;
+    c.addListener(() => notified++);
+
+    srv.answers.add(sent(msg('m1', 'user'), walk: aWalk()));
+    await c.send('text m1');
+    expect(c.walk!.id, 'w1');
+    expect(c.walk!.rev, 1);
+    expect(c.walk!.need, isEmpty);
+    expect(notified, greaterThan(0));
+
+    // An answer without a walk keeps the last one; a new rev replaces it.
+    srv.answers.add(sent(msg('m2', 'user', minute: 1)));
+    await c.send('text m2');
+    expect(c.walk!.rev, 1);
+    srv.answers.add(sent(msg('m3', 'user', minute: 2), walk: aWalk(rev: 2)));
+    await c.send('text m3');
+    expect(c.walk!.rev, 2);
+
+    c.newConversation();
+    expect(c.walk, isNull);
+  });
+
+  test('walkNotice stays off when a guide is attached', () async {
+    final srv = FakeSupportClient();
+    final c = await started(srv);
+    var notified = 0;
+    c.addListener(() => notified++);
+    c.guideAttached = true;
+    expect(c.guideAttached, isTrue);
+    expect(notified, 1);
+    c.guideAttached = true;
+    expect(notified, 1);
+
+    srv.answers.add(sent(msg('m1', 'user'), walk: aWalk()));
+    await c.send('text m1');
+    expect(c.walk, isNotNull);
+    expect(c.walkNotice, isFalse);
+
+    c.guideAttached = false;
+    expect(c.walkNotice, isTrue);
+  });
+
   test('talk to a person sets live mode', () async {
     final srv = FakeSupportClient()..list = [aTicket()];
     final c = await started(srv);

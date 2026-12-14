@@ -115,7 +115,8 @@ void main() {
     expect(result.ticket!.messages.length, 2);
     expect(result.reply!.isAi, isTrue);
     expect(result.reply!.senderRole, 'ai_concierge');
-    expect(result.walk, isTrue);
+    expect(result.walk!.id, 'w1');
+    expect(result.walk!.need, isEmpty);
     expect(result.mode, 'ai');
     expect(result.status, 'open');
   });
@@ -125,7 +126,7 @@ void main() {
     final result = await open(srv).createTicket('hi');
     expect(jsonDecode(srv.requests.single.body), {'message': 'hi'});
     expect(result.reply, isNull);
-    expect(result.walk, isFalse);
+    expect(result.walk, isNull);
   });
 
   test('sendMessage parses message, reply and ticket state', () async {
@@ -147,7 +148,7 @@ void main() {
     expect(result.mode, 'live');
     expect(result.status, 'escalated');
     expect(result.ticket, isNull); // only the state came back
-    expect(result.walk, isFalse);
+    expect(result.walk, isNull);
   });
 
   test('sendVoice sends multipart', () async {

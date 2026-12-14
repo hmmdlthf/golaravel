@@ -2,7 +2,6 @@
 // in with bearer tokens. UI-free; SupportChat is built on it.
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -11,6 +10,7 @@ import 'package:http_parser/http_parser.dart' show MediaType;
 
 import '../errors.dart';
 import '../features.dart' show HeadersBuilder;
+import '../http_json.dart';
 import 'events.dart';
 import 'models.dart';
 
@@ -61,20 +61,20 @@ class SupportClient {
   /// The limits the server checks, and whether voice notes are accepted.
   Future<SupportConfig> config() async {
     final json = await _json('GET', '/config');
-    return _parse(() => SupportConfig.fromJson(json));
+    return parseJson(() => SupportConfig.fromJson(json));
   }
 
   /// The user's tickets, newest first, without their messages.
   Future<List<SupportTicket>> tickets() async {
     final json = await _json('GET', '/tickets');
-    return _parse(() {
+    return parseJson(() {
       final list = json['tickets'] as List? ?? const [];
       return [for (final t in list) SupportTicket.fromJson((t as Map).cast<String, dynamic>())];
     });
   }
 
   /// One ticket with its messages.
-  Future<SupportTicket> ticket(String id) async => _ticket(await _json('GET', '/tickets/${_seg(id)}'));
+  Future<SupportTicket> ticket(String id) async => _ticket(await _json('GET', '/tickets/${pathSegment(id)}'));
 
   /// Starts a conversation with [message]; [language] (e.g. `ar`) is the
   /// ticket's language. The result carries the whole new ticket.
@@ -83,7 +83,7 @@ class SupportClient {
 
   /// Sends [message] to the ticket.
   Future<SendResult> sendMessage(String ticketId, String message) async =>
-      _sent(await _json('POST', '/tickets/${_seg(ticketId)}/messages', {'message': message}));
+      _sent(await _json('POST', '/tickets/${pathSegment(ticketId)}/messages', {'message': message}));
 
   /// Sends a voice note. The server transcribes it; a 503 `voice_unavailable`
   /// error carries the server's notice as its message. An [audio] whose
@@ -95,31 +95,31 @@ class SupportClient {
     } on FormatException {
       throw ArgumentError.value(audio.mimeType, 'audio.mimeType', 'not a media type');
     }
-    final req = http.MultipartRequest('POST', _url('/tickets/${_seg(ticketId)}/voice'))
+    final req = http.MultipartRequest('POST', _url('/tickets/${pathSegment(ticketId)}/voice'))
       ..headers.addAll(await _requestHeaders())
       ..fields['duration'] = (audio.duration.inMicroseconds / Duration.microsecondsPerSecond).toString()
       ..files.add(http.MultipartFile.fromBytes('audio', audio.bytes,
           filename: 'voice.${type.subtype}', contentType: type));
     if (language != null) req.fields['language'] = language;
-    return _sent(_decode(await _send(req)));
+    return _sent(decodeJson(await _send(req)));
   }
 
   /// Hands the ticket to a person.
   Future<SupportTicket> requestHuman(String ticketId) async =>
-      _ticket(await _json('POST', '/tickets/${_seg(ticketId)}/human'));
+      _ticket(await _json('POST', '/tickets/${pathSegment(ticketId)}/human'));
 
   /// A voice note's audio, fetched with [headers]. Always under [baseUrl],
   /// whatever `audio_url` a message carried.
   Future<Uint8List> recording(String recordingId) async {
     final resp = await _send(
         http.Request('GET', recordingUrl(recordingId))..headers.addAll(await _requestHeaders(accept: 'audio/*, */*')));
-    if (resp.statusCode < 200 || resp.statusCode >= 300) _decode(resp); // throws
+    checkStatus(resp);
     return resp.bodyBytes;
   }
 
   /// Where [recording] fetches from. It needs the auth headers: no token is
   /// ever put in a URL.
-  Uri recordingUrl(String recordingId) => _url('/recordings/${_seg(recordingId)}');
+  Uri recordingUrl(String recordingId) => _url('/recordings/${pathSegment(recordingId)}');
 
   /// Live updates of the ticket. Single-subscription: work starts on listen
   /// and stops on cancel, which closes the connection.
@@ -147,23 +147,13 @@ class SupportClient {
     if (_ownsClient) _client.close();
   }
 
-  Uri _url(String path) => Uri.parse('${baseUrl.toString().replaceAll(RegExp(r'/+$'), '')}$path');
+  Uri _url(String path) => urlUnder(baseUrl, path);
 
-  static String _seg(String id) => Uri.encodeComponent(id);
+  Future<Map<String, String>> _requestHeaders({String accept = 'application/json'}) =>
+      requestHeaders(_headers, accept: accept);
 
-  Future<Map<String, String>> _requestHeaders({String accept = 'application/json'}) async => {
-        if (_headers != null) ...await _headers(),
-        'Accept': accept,
-      };
-
-  Future<Map<String, dynamic>> _json(String method, String path, [Map<String, Object?>? body]) async {
-    final req = http.Request(method, _url(path))..headers.addAll(await _requestHeaders());
-    if (body != null) {
-      req.headers['Content-Type'] = 'application/json';
-      req.body = jsonEncode(body);
-    }
-    return _decode(await _send(req));
-  }
+  Future<Map<String, dynamic>> _json(String method, String path, [Map<String, Object?>? body]) async =>
+      decodeJson(await _send(await jsonRequest(_headers, method, _url(path), body)));
 
   /// Opens the event stream with fresh headers. No [timeout]: the stream's
   /// own 10 s wait for `connected` covers the answer too, and [abort] stops
@@ -186,59 +176,19 @@ class SupportClient {
       } catch (err) {
         throw GoLaravelNetworkError(err);
       }
-      _decode(body); // throws: not 2xx
+      checkStatus(body);
     }
     return resp.stream;
   }
 
-  Future<http.Response> _send(http.BaseRequest req) async {
-    try {
-      return await http.Response.fromStream(await _client.send(req).timeout(timeout)).timeout(timeout);
-    } catch (err) {
-      throw GoLaravelNetworkError(err);
-    }
-  }
-
-  /// The JSON object of a 2xx answer; otherwise throws its error.
-  static Map<String, dynamic> _decode(http.Response resp) {
-    Object? json;
-    try {
-      json = resp.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(resp.bodyBytes));
-    } catch (_) {
-      json = null;
-    }
-    if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      final e = json is Map ? json : const {};
-      final code = e['error'], notice = e['notice'], message = e['message'];
-      final ra = int.tryParse(resp.headers['retry-after'] ?? '');
-      throw GoLaravelHttpError(
-        resp.statusCode,
-        code is String ? code : 'http_error',
-        notice is String ? notice : (message is String ? message : ''),
-        ra != null && ra > 0 ? ra : null,
-      );
-    }
-    if (json is! Map) throw GoLaravelHttpError(resp.statusCode, 'bad_response', 'expected a JSON object');
-    return json.cast<String, dynamic>();
-  }
+  Future<http.Response> _send(http.BaseRequest req) => sendRequest(_client, req, timeout);
 
   static SupportTicket _ticket(Map<String, dynamic> json) {
     final t = json['ticket'];
     if (t is! Map) throw GoLaravelHttpError(200, 'bad_response', 'expected a ticket');
-    return _parse(() => SupportTicket.fromJson(t.cast<String, dynamic>()));
+    return parseJson(() => SupportTicket.fromJson(t.cast<String, dynamic>()));
   }
 
-  static SendResult _sent(Map<String, dynamic> json) => _parse(() => SendResult.fromJson(json));
+  static SendResult _sent(Map<String, dynamic> json) => parseJson(() => SendResult.fromJson(json));
 
-  /// Runs a fromJson; a body of the wrong shape is a `bad_response`
-  /// [GoLaravelHttpError], not a TypeError.
-  static T _parse<T>(T Function() fromJson) {
-    try {
-      return fromJson();
-    } on TypeError catch (err) {
-      throw GoLaravelHttpError(200, 'bad_response', '$err');
-    } on FormatException catch (err) {
-      throw GoLaravelHttpError(200, 'bad_response', err.message);
-    }
-  }
 }

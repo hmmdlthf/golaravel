@@ -116,6 +116,7 @@ class _SupportThreadViewState extends State<SupportThreadView> {
             ],
           ),
         ),
+        // Off while a SupportGuide runs the walk in this app.
         if (c.walkNotice) _Notice(t('walk_web')),
         if (ticket != null && ticket.isLive) _Notice(t('handed_off')),
         if (ticket != null && ticket.isClosed) _Notice(t('resolved')),

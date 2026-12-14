@@ -142,10 +142,24 @@ class SupportChatController extends ChangeNotifier {
   bool get streamEnded => _streamEnded;
   bool _streamEnded = false;
 
-  /// An answer started a walkthrough, which runs in the web app only. The
-  /// walk itself is not kept.
-  bool get walkNotice => _walkNotice;
-  bool _walkNotice = false;
+  /// The last walkthrough an answer in this thread carried; an answer
+  /// without one keeps it. Null after the thread changes.
+  SupportWalk? get walk => _walk;
+  SupportWalk? _walk;
+
+  /// A guide runs walks in this app (`SupportGuide` sets it). While it is
+  /// set, [walkNotice] stays off.
+  bool get guideAttached => _guideAttached;
+  bool _guideAttached = false;
+  set guideAttached(bool v) {
+    if (v == _guideAttached) return;
+    _guideAttached = v;
+    _notify();
+  }
+
+  /// An answer started a walkthrough and no guide is attached to run it:
+  /// the chat says it works in the web app.
+  bool get walkNotice => _walk != null && !_guideAttached;
 
   StreamSubscription<TicketEvent>? _sub;
 
@@ -291,7 +305,7 @@ class SupportChatController extends ChangeNotifier {
     _connected = false;
     _connectionKnown = false;
     _streamEnded = false;
-    _walkNotice = false;
+    _walk = null;
     // A failed start stays visible, with its Retry.
     if (!_startFailed) _error = null;
     _opening = false;
@@ -450,7 +464,8 @@ class SupportChatController extends ChangeNotifier {
         status: r.status.isEmpty ? null : r.status,
       ));
     }
-    if (r.walk) _walkNotice = true;
+    final w = r.walk;
+    if (w != null) _walk = w;
   }
 
   void _subscribe(String ticketId) {

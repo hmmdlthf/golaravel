@@ -149,6 +149,6 @@ class FakeSupportClient extends SupportClient {
 /// Lets queued events and futures run.
 Future<void> settle() => Future<void>.delayed(Duration.zero);
 
-SendResult sent(SupportMessage? message, {SupportMessage? reply, String mode = 'ai', bool walk = false}) =>
+SendResult sent(SupportMessage? message, {SupportMessage? reply, String mode = 'ai', SupportWalk? walk}) =>
     SendResult(message: message, reply: reply, mode: mode, status: 'open', walk: walk);
 
