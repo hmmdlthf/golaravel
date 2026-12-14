@@ -6,8 +6,11 @@ library;
 export 'src/errors.dart';
 export 'src/features.dart';
 export 'src/guide/client.dart' show GuideClient;
+export 'src/guide/marks.dart' show GuideMarks, GuideMarksScope, GuideMark;
 export 'src/guide/models.dart'
     show GuideSwitch, GuideState, GuideControl, GuidePage, GuideStep, GuidePlan, GuideAction;
+export 'src/guide/navigator.dart' show GuideNavigator;
+export 'src/guide/target.dart' show GuideTarget, GuideStatus;
 export 'src/storage.dart';
 export 'src/support/chat.dart' show SupportChat;
 export 'src/support/client.dart' show SupportClient;
