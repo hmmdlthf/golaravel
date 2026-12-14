@@ -1,5 +1,5 @@
 name: golaravel
-description: Flutter client for GoLaravel. Offline-first sync (pkg/offline) and per-tenant features (pkg/features) on Android, iOS, desktop and web.
+description: Flutter client for GoLaravel. Offline-first sync (pkg/offline), per-tenant features (pkg/features) and the support chat (pkg/support) on Android, iOS, desktop and web.
 version: 0.1.0
 publish_to: none
 

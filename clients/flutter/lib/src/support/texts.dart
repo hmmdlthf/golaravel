@@ -44,7 +44,7 @@ const supportTexts = <String, Map<String, String>>{
     'walk_web': 'The step-by-step guide for this works in the web app.',
     'handed_off': 'A person from the support team will answer here.',
     'resolved': 'This conversation is resolved.',
-    'offline': 'No connection. Messages will not send until you are back online.',
+    'offline': 'No connection. Tap Retry when you are back online.',
     'reconnecting': 'Reconnecting...',
     'recording_too_large': 'This recording is too large to send.',
     'recording_too_long': 'This recording is too long to send.',
@@ -82,7 +82,7 @@ const supportTexts = <String, Map<String, String>>{
     'walk_web': 'මේ සඳහා පියවරෙන් පියවර මාර්ගෝපදේශය වෙබ් යෙදුමේ ක්‍රියා කරයි.', // unreviewed
     'handed_off': 'සහාය කණ්ඩායමේ පුද්ගලයෙකු මෙහි පිළිතුරු දෙනු ඇත.', // unreviewed
     'resolved': 'මෙම සංවාදය විසඳා ඇත.', // unreviewed
-    'offline': 'සම්බන්ධතාවක් නැත. ඔබ නැවත සබැඳි වන තුරු පණිවිඩ යැවෙන්නේ නැත.', // unreviewed
+    'offline': 'සම්බන්ධතාවක් නැත. ඔබ නැවත සබැඳි වූ විට "නැවත උත්සාහ කරන්න" තට්ටු කරන්න.', // unreviewed
     'reconnecting': 'නැවත සම්බන්ධ වෙමින්...', // unreviewed
     'recording_too_large': 'මෙම පටිගත කිරීම යැවීමට විශාල වැඩිය.', // unreviewed
     'recording_too_long': 'මෙම පටිගත කිරීම යැවීමට දිග වැඩිය.', // unreviewed
@@ -120,7 +120,7 @@ const supportTexts = <String, Map<String, String>>{
     'walk_web': 'இதற்கான படிப்படியான வழிகாட்டி வலை பயன்பாட்டில் செயல்படும்.', // unreviewed
     'handed_off': 'ஆதரவு குழுவைச் சேர்ந்த ஒருவர் இங்கே பதிலளிப்பார்.', // unreviewed
     'resolved': 'இந்த உரையாடல் தீர்க்கப்பட்டது.', // unreviewed
-    'offline': 'இணைப்பு இல்லை. நீங்கள் மீண்டும் இணையத்தில் இணையும் வரை செய்திகள் அனுப்பப்படாது.', // unreviewed
+    'offline': 'இணைப்பு இல்லை. மீண்டும் இணையத்தில் இணைந்ததும் "மீண்டும் முயற்சி" என்பதைத் தட்டவும்.', // unreviewed
     'reconnecting': 'மீண்டும் இணைக்கிறது...', // unreviewed
     'recording_too_large': 'இந்தப் பதிவு அனுப்ப மிகப் பெரியது.', // unreviewed
     'recording_too_long': 'இந்தப் பதிவு அனுப்ப மிக நீளமானது.', // unreviewed
@@ -158,7 +158,7 @@ const supportTexts = <String, Map<String, String>>{
     'walk_web': 'الدليل خطوة بخطوة لهذا يعمل في تطبيق الويب.', // unreviewed
     'handed_off': 'سيرد عليك هنا شخص من فريق الدعم.', // unreviewed
     'resolved': 'تم حل هذه المحادثة.', // unreviewed
-    'offline': 'لا يوجد اتصال. لن تُرسل الرسائل حتى تعود متصلًا بالإنترنت.', // unreviewed
+    'offline': 'لا يوجد اتصال. اضغط «إعادة المحاولة» عندما تعود متصلًا بالإنترنت.', // unreviewed
     'reconnecting': 'جارٍ إعادة الاتصال...', // unreviewed
     'recording_too_large': 'هذا التسجيل كبير جدًا ولا يمكن إرساله.', // unreviewed
     'recording_too_long': 'هذا التسجيل طويل جدًا ولا يمكن إرساله.', // unreviewed
@@ -196,14 +196,14 @@ const supportTexts = <String, Map<String, String>>{
     'walk_web': 'La guía paso a paso para esto funciona en la aplicación web.', // unreviewed
     'handed_off': 'Una persona del equipo de soporte responderá aquí.', // unreviewed
     'resolved': 'Esta conversación está resuelta.', // unreviewed
-    'offline': 'Sin conexión. Los mensajes no se enviarán hasta que vuelva a estar en línea.', // unreviewed
+    'offline': 'Sin conexión. Toque «Reintentar» cuando vuelva a estar en línea.', // unreviewed
     'reconnecting': 'Reconectando...', // unreviewed
     'recording_too_large': 'Esta grabación es demasiado grande para enviarla.', // unreviewed
     'recording_too_long': 'Esta grabación es demasiado larga para enviarla.', // unreviewed
     'play': 'Reproducir', // unreviewed
     'pause': 'Pausar', // unreviewed
     'voice_unavailable': 'Los mensajes de voz no están disponibles.', // unreviewed
-    'mic_denied': 'El acceso al micrófono está desactivado. Permítelo en los ajustes del dispositivo para enviar mensajes de voz.', // unreviewed
+    'mic_denied': 'El acceso al micrófono está desactivado. Permítalo en los ajustes del dispositivo para enviar mensajes de voz.', // unreviewed
     'status_open': 'Abierta', // unreviewed
     'status_pending': 'Pendiente', // unreviewed
     'status_escalated': 'Escalada', // unreviewed
@@ -234,14 +234,14 @@ const supportTexts = <String, Map<String, String>>{
     'walk_web': 'Die Schritt-für-Schritt-Anleitung dafür funktioniert in der Web-App.', // unreviewed
     'handed_off': 'Eine Person aus dem Support-Team wird hier antworten.', // unreviewed
     'resolved': 'Diese Unterhaltung ist gelöst.', // unreviewed
-    'offline': 'Keine Verbindung. Nachrichten werden erst gesendet, wenn Sie wieder online sind.', // unreviewed
+    'offline': 'Keine Verbindung. Tippen Sie auf „Erneut versuchen“, wenn Sie wieder online sind.', // unreviewed
     'reconnecting': 'Verbindung wird wiederhergestellt...', // unreviewed
     'recording_too_large': 'Diese Aufnahme ist zu groß zum Senden.', // unreviewed
     'recording_too_long': 'Diese Aufnahme ist zu lang zum Senden.', // unreviewed
     'play': 'Abspielen', // unreviewed
     'pause': 'Pause', // unreviewed
     'voice_unavailable': 'Sprachnachrichten sind nicht verfügbar.', // unreviewed
-    'mic_denied': 'Der Mikrofonzugriff ist aus. Erlaube ihn in den Geräteeinstellungen, um Sprachnachrichten zu senden.', // unreviewed
+    'mic_denied': 'Der Mikrofonzugriff ist aus. Erlauben Sie ihn in den Geräteeinstellungen, um Sprachnachrichten zu senden.', // unreviewed
     'status_open': 'Offen', // unreviewed
     'status_pending': 'Ausstehend', // unreviewed
     'status_escalated': 'Eskaliert', // unreviewed

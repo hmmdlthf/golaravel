@@ -98,7 +98,7 @@ void main() {
     await tapSend(tester);
     expect(find.text('hello'), findsOneWidget);
     expect(find.text('Not sent'), findsOneWidget);
-    expect(find.text('No connection. Messages will not send until you are back online.'), findsOneWidget);
+    expect(find.text('No connection. Tap Retry when you are back online.'), findsOneWidget);
 
     srv.answers.add(sent(msg('m1', 'user', content: 'hello')));
     await tester.tap(find.text('Retry'));
@@ -338,6 +338,7 @@ void main() {
       }
       expect(texts['too_long'], contains('{max}'), reason: lang);
       expect(texts['rate_limited'], contains('{seconds}'), reason: lang);
+      expect(texts['offline'], contains(texts['retry']!), reason: lang); // names the button
     }
     expect(supportTexts.keys.toSet(), supportLanguages.toSet());
   });

@@ -3,7 +3,6 @@
 // SupportChat, so a refusal and fetched recordings outlast a thread.
 
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
