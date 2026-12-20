@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -50,14 +51,22 @@ func TestTamperEachField(t *testing.T) {
 	s := newTest(key1)
 	base, _ := url.ParseQuery(s.Sign("verify", "user-42", time.Hour, params()))
 	mutate := map[string]func(v url.Values){
-		"subject":   func(v url.Values) { v.Set("s", "user-43") },
-		"exp":       func(v url.Values) { v.Set("exp", strconv.FormatInt(t0.Add(2*time.Hour).Unix(), 10)) },
-		"param a":   func(v url.Values) { v.Set("a", "2") },
-		"param b":   func(v url.Values) { v["b"] = []string{"x y"} },
-		"added":     func(v url.Values) { v.Set("extra", "1") },
-		"removed":   func(v url.Values) { v.Del("a") },
-		"sig":       func(v url.Values) { v.Set("sig", "00"+v.Get("sig")[2:]) },
-		"sig upper": func(v url.Values) { v.Set("sig", "zz") },
+		"subject": func(v url.Values) { v.Set("s", "user-43") },
+		"exp":     func(v url.Values) { v.Set("exp", strconv.FormatInt(t0.Add(2*time.Hour).Unix(), 10)) },
+		"param a": func(v url.Values) { v.Set("a", "2") },
+		"param b": func(v url.Values) { v["b"] = []string{"x y"} },
+		"added":   func(v url.Values) { v.Set("extra", "1") },
+		"removed": func(v url.Values) { v.Del("a") },
+		"sig flipped digit": func(v url.Values) {
+			sig := []byte(v.Get("sig"))
+			if sig[0] == '0' {
+				sig[0] = '1'
+			} else {
+				sig[0] = '0'
+			}
+			v.Set("sig", string(sig))
+		},
+		"sig non-hex": func(v url.Values) { v.Set("sig", "zz") },
 	}
 	for name, f := range mutate {
 		v := url.Values{}
@@ -75,8 +84,8 @@ func TestWrongPurpose(t *testing.T) {
 	s := newTest(key1)
 	q := s.Sign("verify", "u", time.Hour, nil)
 	_, err := s.Verify(q, "unsubscribe")
-	if !errors.Is(err, ErrPurpose) {
-		t.Fatalf("err = %v, want ErrPurpose", err)
+	if !errors.Is(err, ErrPurpose) || !errors.Is(err, ErrBadSignature) {
+		t.Fatalf("err = %v, want ErrPurpose and ErrBadSignature", err)
 	}
 }
 
@@ -104,8 +113,8 @@ func TestKeyRotation(t *testing.T) {
 	}
 	// new links are signed with the first key only.
 	nq := rotated.Sign("p", "u", time.Hour, nil)
-	if _, err := newTest(key1).Verify(nq, "p"); err == nil {
-		t.Fatal("new link must be signed by the first key")
+	if _, err := newTest(key1).Verify(nq, "p"); !errors.Is(err, ErrBadSignature) {
+		t.Fatalf("new link must be signed by the first key, err = %v", err)
 	}
 }
 
@@ -184,5 +193,96 @@ func TestDetached(t *testing.T) {
 	q, _ := url.ParseQuery(s.Sign("verify", "u", time.Hour, p))
 	if q.Get("sig") != sig {
 		t.Error("Sign and SignDetached must agree")
+	}
+}
+
+func TestDuplicateReservedParams(t *testing.T) {
+	s := newTest(key1)
+	q := s.Sign("p", "u", time.Hour, nil)
+	other := s.Sign("p", "u2", time.Hour, nil)
+	ov, _ := url.ParseQuery(other)
+	for name, extra := range map[string]string{
+		"s":   "&s=u2",
+		"exp": "&exp=" + ov.Get("exp"),
+		"sig": "&sig=" + ov.Get("sig"),
+	} {
+		if _, err := s.Verify(q+extra, "p"); !errors.Is(err, ErrMalformed) {
+			t.Errorf("duplicate %s: err = %v, want ErrMalformed", name, err)
+		}
+		if _, err := s.Verify(extra[1:]+"&"+q, "p"); !errors.Is(err, ErrMalformed) {
+			t.Errorf("duplicate %s first: err = %v, want ErrMalformed", name, err)
+		}
+	}
+}
+
+func TestVerifyBareQueryContainingQuestionMark(t *testing.T) {
+	s := newTest(key1)
+	p := url.Values{"next": {"/a?b=c"}}
+	q := s.Sign("p", "u", time.Hour, p)
+	c, err := s.Verify(q, "p")
+	if err != nil {
+		t.Fatalf("bare query with ? in a value: %v", err)
+	}
+	if c.Params.Get("next") != "/a?b=c" {
+		t.Fatalf("params = %v", c.Params)
+	}
+	// the same value inside a full URL, and a raw (unescaped) ? in a bare query.
+	full := s.URL("https://example.com/x", "p", "u", time.Hour, p)
+	if _, err := s.Verify(full, "p"); err != nil {
+		t.Fatalf("full URL: %v", err)
+	}
+	if _, err := s.Verify("/x?"+q, "p"); err != nil {
+		t.Fatalf("path URL: %v", err)
+	}
+	raw := strings.Replace(q, "%3F", "?", 1)
+	if raw == q {
+		t.Fatal("test setup: expected an encoded ? in the query")
+	}
+	if _, err := s.Verify(raw, "p"); err != nil {
+		t.Fatalf("bare query with raw ?: %v", err)
+	}
+}
+
+func TestNilValueParamRoundTrips(t *testing.T) {
+	s := newTest(key1)
+	p := url.Values{"k": nil, "a": {"1"}}
+	q := s.Sign("p", "u", time.Hour, p)
+	if _, err := s.Verify(q, "p"); err != nil {
+		t.Fatalf("nil-valued key: %v", err)
+	}
+	exp := t0.Add(time.Hour)
+	if s.SignDetached("p", "u", exp, p) != s.SignDetached("p", "u", exp, url.Values{"a": {"1"}}) {
+		t.Fatal("a key without values must not change the signature")
+	}
+}
+
+func TestNewDropsEmptyKeys(t *testing.T) {
+	if q := New().Sign("p", "u", time.Hour, nil); q != "" {
+		t.Fatalf("no keys: Sign = %q, want empty", q)
+	}
+	if q := New(nil, []byte{}).Sign("p", "u", time.Hour, nil); q != "" {
+		t.Fatalf("only empty keys: Sign = %q, want empty", q)
+	}
+	// a link signed with the empty key must not verify.
+	forged := &Signer{keys: [][]byte{{}}, now: func() time.Time { return t0 }}
+	q := forged.Sign("p", "u", time.Hour, nil)
+	if _, err := New([]byte{}).Verify(q, "p"); err == nil {
+		t.Fatal("empty key must fail closed")
+	}
+	// empty keys are dropped, usable ones stay.
+	s := newTest([]byte{}, key1)
+	q = s.Sign("p", "u", time.Hour, nil)
+	if _, err := newTest(key1).Verify(q, "p"); err != nil {
+		t.Fatalf("first usable key signs: %v", err)
+	}
+}
+
+func TestMultiValueBoundary(t *testing.T) {
+	s := newTest(key1)
+	exp := t0.Add(time.Hour)
+	a := s.SignDetached("p", "u", exp, url.Values{"k": {"a", "b"}})
+	b := s.SignDetached("p", "u", exp, url.Values{"k": {"a"}, "k2": {"b"}})
+	if a == b {
+		t.Fatal("multi-value boundary must change the signature")
 	}
 }
