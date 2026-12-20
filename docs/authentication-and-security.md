@@ -144,6 +144,8 @@ To make JWTs revocable, add personal access tokens and mount token routes, see [
 
 For admins signing in as another user on a session, see [Impersonation](./impersonation.md).
 
+To ask for the password again before sensitive actions, see [Password confirmation](./password-confirmation.md).
+
 ---
 
 ## 5. Authorization Gates & Policies
