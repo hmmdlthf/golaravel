@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,6 +34,9 @@ var (
 	ErrPurpose = errors.New("signed: wrong purpose")
 	// ErrMalformed means the input is not a well-formed signed link.
 	ErrMalformed = errors.New("signed: malformed link")
+	// ErrUsed means the link is valid but was already used. It is reported
+	// only when a UsedStore is set with WithUsed.
+	ErrUsed = errors.New("signed: link already used")
 )
 
 // Reserved query names; they are ignored in caller-supplied params.
@@ -53,6 +57,61 @@ type Claims struct {
 type Signer struct {
 	keys [][]byte
 	now  func() time.Time
+	used UsedStore
+}
+
+// UsedStore records links that were consumed. Use reports whether sig is seen
+// for the first time and keeps it until the given time, after which the entry
+// may be dropped (the link is expired by then). Use must be atomic: of two
+// concurrent calls with the same sig exactly one gets first == true.
+type UsedStore interface {
+	Use(sig string, until time.Time) (first bool, err error)
+}
+
+// MemoryUsed is an in-process UsedStore. It does not share state between
+// processes; use a database-backed store when several instances serve links.
+type MemoryUsed struct {
+	mu  sync.Mutex
+	m   map[string]time.Time
+	now func() time.Time
+}
+
+// NewMemoryUsed returns an empty in-memory UsedStore.
+func NewMemoryUsed() *MemoryUsed {
+	return &MemoryUsed{m: map[string]time.Time{}, now: time.Now}
+}
+
+// Use implements UsedStore. Entries past their until time are swept on write.
+func (u *MemoryUsed) Use(sig string, until time.Time) (bool, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	now := u.now()
+	for k, t := range u.m {
+		if now.After(t) {
+			delete(u.m, k)
+		}
+	}
+	if _, ok := u.m[sig]; ok {
+		return false, nil
+	}
+	u.m[sig] = until
+	return true, nil
+}
+
+func (u *MemoryUsed) len() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return len(u.m)
+}
+
+// WithUsed returns a copy of s that makes every link single-use: the second
+// successful Verify of the same link returns ErrUsed. The store is consulted
+// only after the signature and expiry pass, so a bad link never consumes
+// anything. If the store fails, Verify fails closed with that error.
+func (s *Signer) WithUsed(u UsedStore) *Signer {
+	c := *s
+	c.used = u
+	return &c
 }
 
 // New returns a Signer. The first key signs; every key verifies, which allows
@@ -224,6 +283,15 @@ func (s *Signer) Verify(rawURLOrQuery, purpose string) (*Claims, error) {
 	}
 	if s.now().After(exp) {
 		return nil, ErrExpired
+	}
+	if s.used != nil {
+		first, err := s.used.Use(sig, exp)
+		if err != nil {
+			return nil, fmt.Errorf("signed: used store: %w", err)
+		}
+		if !first {
+			return nil, ErrUsed
+		}
 	}
 	return &Claims{Subject: subject, Params: params, Expires: exp}, nil
 }

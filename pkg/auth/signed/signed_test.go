@@ -286,3 +286,68 @@ func TestMultiValueBoundary(t *testing.T) {
 		t.Fatal("multi-value boundary must change the signature")
 	}
 }
+
+type failingUsed struct{}
+
+func (failingUsed) Use(string, time.Time) (bool, error) { return false, errors.New("store down") }
+
+func TestSingleUse(t *testing.T) {
+	used := NewMemoryUsed()
+	s := newTest(key1).WithUsed(used)
+	q := s.Sign("p", "u", time.Hour, nil)
+	if _, err := s.Verify(q, "p"); err != nil {
+		t.Fatalf("first use: %v", err)
+	}
+	if _, err := s.Verify(q, "p"); !errors.Is(err, ErrUsed) {
+		t.Fatalf("second use: err = %v, want ErrUsed", err)
+	}
+
+	// a failed signature does not consume the link.
+	q2 := s.Sign("p", "u2", time.Hour, nil)
+	if _, err := s.Verify(q2, "other"); !errors.Is(err, ErrBadSignature) {
+		t.Fatalf("wrong purpose: %v", err)
+	}
+	if _, err := s.Verify(q2, "p"); err != nil {
+		t.Fatalf("link consumed by a failed verify: %v", err)
+	}
+
+	// an expired link does not consume either.
+	qe := s.Sign("p", "u3", -time.Second, nil)
+	if _, err := s.Verify(qe, "p"); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired: %v", err)
+	}
+	if n := used.len(); n != 2 {
+		t.Fatalf("entries = %d, want 2", n)
+	}
+
+	// entries drop after until (swept on the next write).
+	now := t0
+	used.now = func() time.Time { return now }
+	now = t0.Add(2 * time.Hour)
+	if first, err := used.Use("fresh", now.Add(time.Hour)); err != nil || !first {
+		t.Fatalf("Use fresh = %v, %v", first, err)
+	}
+	if n := used.len(); n != 1 {
+		t.Fatalf("entries after sweep = %d, want 1", n)
+	}
+	// without a store, links verify repeatedly.
+	plain := newTest(key1)
+	pq := plain.Sign("p", "u", time.Hour, nil)
+	for i := 0; i < 2; i++ {
+		if _, err := plain.Verify(pq, "p"); err != nil {
+			t.Fatalf("no store, try %d: %v", i, err)
+		}
+	}
+}
+
+func TestSingleUseStoreErrorFailsClosed(t *testing.T) {
+	s := newTest(key1).WithUsed(failingUsed{})
+	q := s.Sign("p", "u", time.Hour, nil)
+	c, err := s.Verify(q, "p")
+	if err == nil || c != nil {
+		t.Fatalf("store error must fail closed, got %v, %v", c, err)
+	}
+	if errors.Is(err, ErrUsed) {
+		t.Fatal("a store failure is not ErrUsed")
+	}
+}
