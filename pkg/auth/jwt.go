@@ -51,6 +51,7 @@ type JWTManager struct {
 	audience string
 	leeway   time.Duration
 	revoked  func(claims *JWTClaims) bool
+	revokedE func(claims *JWTClaims) (bool, error)
 
 	// Key-based (RS256 / ES256 / EdDSA) managers; see jwt_keys.go.
 	keyed     bool
@@ -96,6 +97,15 @@ func (m *JWTManager) RotateFrom(oldSecrets ...string) *JWTManager {
 // password change, or when the user's sessions are revoked).
 func (m *JWTManager) RevokedUsing(fn func(claims *JWTClaims) bool) *JWTManager {
 	m.revoked = fn
+	return m
+}
+
+// RevokedUsingErr is RevokedUsing for checks that can fail (a database
+// lookup). A check that returns true or an error rejects the token with
+// ErrTokenRevoked, so a broken store fails closed; the check is responsible
+// for reporting its own error. It runs in addition to RevokedUsing.
+func (m *JWTManager) RevokedUsingErr(fn func(claims *JWTClaims) (bool, error)) *JWTManager {
+	m.revokedE = fn
 	return m
 }
 
@@ -219,6 +229,11 @@ func (m *JWTManager) VerifyToken(tokenString string) (*JWTClaims, error) {
 	}
 	if m.revoked != nil && m.revoked(&claims) {
 		return nil, ErrTokenRevoked
+	}
+	if m.revokedE != nil {
+		if rev, err := m.revokedE(&claims); rev || err != nil {
+			return nil, ErrTokenRevoked
+		}
 	}
 
 	return &claims, nil

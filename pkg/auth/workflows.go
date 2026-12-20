@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/golaravel/golaravel/pkg/auth/signed"
 	"github.com/golaravel/golaravel/pkg/cache"
 	"github.com/golaravel/golaravel/pkg/mail"
 	"github.com/golaravel/golaravel/pkg/notification"
@@ -194,48 +195,67 @@ func (s *cacheResetTokenStore) Get(email string) (string, time.Time, bool, error
 
 func (s *cacheResetTokenStore) Delete(email string) error { return s.c.Forget(s.key(email)) }
 
+// verifyPurpose is the signed-link purpose for email verification links.
+const verifyPurpose = "verify-email"
+
 // EmailVerificationBroker generates and validates HMAC-signed verification URLs.
+// Links are signed with pkg/auth/signed under the purpose "verify-email".
 type EmailVerificationBroker struct {
 	secret []byte
+	signer *signed.Signer
 }
 
 // NewEmailVerificationBroker creates a broker with a signing secret key.
 func NewEmailVerificationBroker(secret string) *EmailVerificationBroker {
-	return &EmailVerificationBroker{secret: []byte(secret)}
+	return &EmailVerificationBroker{secret: []byte(secret), signer: signed.New([]byte(secret))}
+}
+
+func emailHashHex(email string) string {
+	hash := sha256.Sum256([]byte(email))
+	return hex.EncodeToString(hash[:])
 }
 
 // GenerateSignedURL creates a tamper-proof verification URL with expiration.
+// The query keeps the parameter names id, hash, expires and signature.
 func (b *EmailVerificationBroker) GenerateSignedURL(baseURL, id, email string, ttl time.Duration) string {
-	expires := time.Now().Add(ttl).Unix()
-	hash := sha256.Sum256([]byte(email))
-	hashHex := hex.EncodeToString(hash[:])
-
-	sig := b.computeSignature(id, hashHex, expires)
+	exp := time.Unix(time.Now().Add(ttl).Unix(), 0)
+	hashHex := emailHashHex(email)
+	sig := b.signer.SignDetached(verifyPurpose, id, exp, url.Values{"hash": {hashHex}})
 
 	u, _ := url.Parse(baseURL)
 	q := u.Query()
 	q.Set("id", id)
 	q.Set("hash", hashHex)
-	q.Set("expires", strconv.FormatInt(expires, 10))
+	q.Set("expires", strconv.FormatInt(exp.Unix(), 10))
 	q.Set("signature", sig)
 	u.RawQuery = q.Encode()
 
 	return u.String()
 }
 
-// VerifySignature validates a signed email verification URL.
+// VerifySignature validates a signed email verification URL. The expiry is
+// checked first, then the signature: the current format, then the legacy one.
 func (b *EmailVerificationBroker) VerifySignature(id, email string, expires int64, signature string) bool {
 	if time.Now().Unix() > expires {
 		return false
 	}
-
-	hash := sha256.Sum256([]byte(email))
-	hashHex := hex.EncodeToString(hash[:])
-
+	hashHex := emailHashHex(email)
+	if b.signer.VerifyDetached(verifyPurpose, id, time.Unix(expires, 0), url.Values{"hash": {hashHex}}, signature) {
+		return true
+	}
+	// Deprecated: links emailed before the signed package existed use the
+	// legacy HMAC. Remove no earlier than the next major version.
+	if len(b.secret) == 0 {
+		return false // an HMAC with an empty key is computable by anyone
+	}
 	expectedSig := b.computeSignature(id, hashHex, expires)
 	return subtle.ConstantTimeCompare([]byte(expectedSig), []byte(signature)) == 1
 }
 
+// computeSignature is the legacy (pre-signed) link signature.
+//
+// Deprecated: kept so links emailed before the upgrade still verify; remove
+// no earlier than the next major version.
 func (b *EmailVerificationBroker) computeSignature(id, hashHex string, expires int64) string {
 	payload := fmt.Sprintf("%s|%s|%d", id, hashHex, expires)
 	mac := hmac.New(sha256.New, b.secret)

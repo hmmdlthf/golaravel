@@ -132,12 +132,33 @@ ctrl.RegisterRoutes(app.Router, "/auth")
 | `/auth/register` | `POST` | Registers a new user and returns JWT token |
 | `/auth/login` | `POST` | Validates credentials; returns `two_factor: true` & challenge token if 2FA enabled |
 | `/auth/two-factor-challenge`| `POST` | Verifies TOTP code or Recovery Code; issues final JWT token |
-| `/auth/two-factor/enable` | `POST` | Generates 2FA secret, QR code URI, and recovery codes |
-| `/auth/two-factor/confirm`| `POST` | Confirms code and activates 2FA on the account |
-| `/auth/two-factor/disable`| `POST` | Disables 2FA on the account |
+| `/auth/two-factor/enable` | `POST` | Generates 2FA secret, QR code URI, and recovery codes; `409` when 2FA is already on (disable it first) |
+| `/auth/two-factor/confirm`| `POST` | Confirms code and activates 2FA; ends older tokens and sessions and answers a fresh `token` |
+| `/auth/two-factor/disable`| `POST` | Disables 2FA given the password or a current code (`password` / `code`); answers a fresh `token` |
+| `/auth/change-password` | `POST` | `current_password` and `password`; ends older tokens and sessions, answers a fresh `token` |
 | `/auth/forgot-password` | `POST` | Generates reset token and dispatches reset notification |
 | `/auth/reset-password` | `POST` | Validates reset token and updates password |
 | `/auth/verify-email` | `GET` | Validates HMAC signature and marks email as verified |
+| `/auth/logout` | `POST` | Answers the logout message; with `WorkflowConfig.Revoker` set it also revokes the caller's JWT (a failed revoke is a 500). Without one it revokes nothing. |
+
+These routes are a thin adapter over [`auth.Accounts`](./accounts.md), the service that owns login, two-factor,
+reset, change password and verification, so HTML transports can share it. Behaviour to know:
+
+- A rate-limit store failure **fails closed**: login, the 2FA challenge, disable and the reset request answer
+  `503` instead of letting the attempt through. Throttled requests keep the `429` body and `Retry-After`.
+  A successful login resets the login counter.
+- `POST /auth/two-factor/enable` answers `409` while 2FA is on (before, it issued a new secret). Disable with
+  the password or a current code first.
+- Resetting a password answers one `422` for a wrong token, an unknown address and a vanished user.
+- Changing the password, or enabling or disabling 2FA, ends the user's older tokens and sessions, the
+  caller's own included; the answer carries a fresh token (session callers get a new session). If ending
+  them fails, the change stands and the answer is a `500` with a message, never a quiet `200`.
+
+To make JWTs revocable, add personal access tokens and mount token routes, see [Access tokens](./access-tokens.md).
+
+For admins signing in as another user on a session, see [Impersonation](./impersonation.md).
+
+To ask for the password again before sensitive actions, see [Password confirmation](./password-confirmation.md).
 
 ---
 
@@ -355,3 +376,31 @@ if err == nil && res.Matches(user.Email) {
   sign-in screen offers only those.
 - `MemoryStore` serves a single process. With several instances, use `CacheStore` over Redis or the SQL
   cache.
+
+## Signed links and email verification
+
+`EmailVerificationBroker` signs verification links with `pkg/auth/signed` (purpose `verify-email`). The URL
+still carries `id`, `hash`, `expires` and `signature`, so handlers that read those parameters keep working.
+`VerifySignature` checks the expiry first, then the new signature, then the deprecated legacy signature, so
+links emailed before the upgrade stay valid until they expire. The email is hashed exactly as given: an
+upper-case or padded address, or a link with a changed parameter, fails the signature (it does not panic).
+For links of your own, see [Signed URLs](./signed-urls.md).
+
+**Not verified:** gofilament and gopos were not re-tested against the new links; only this repository's tests
+ran. SQL stores are not involved here, so MySQL and Postgres do not apply.
+
+## Revocation and access tokens
+
+With a `Revoker` (`tokens.NewRevocations(store, nil)`) set on `WorkflowConfig`, every verified JWT is checked
+against the revocation store, `Logout` revokes the caller's token, and a store error rejects the token (fail
+closed). With none, JWTs stay stateless and logout revokes nothing. Personal access tokens, the `/auth/tokens`
+routes and `POST /auth/logout-everywhere` are described in [Access tokens](./access-tokens.md), including the
+whole-second granularity of "valid after" (a token issued in the same second as the cut survives it).
+
+**Not verified:** MySQL and Postgres were not executed for the SQL stores, and gofilament and the apps were not
+re-tested.
+
+## Accounts
+
+`auth.Accounts` and the workflow routes built on it are described in [Accounts](./accounts.md), including the
+throttle contract, the outcome and error table, revocation limits and what was not verified.
