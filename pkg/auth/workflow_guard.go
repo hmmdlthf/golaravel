@@ -3,7 +3,6 @@ package auth
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,10 +39,7 @@ func throttled(c *gcontext.Context, key string, max int, window time.Duration) b
 	if err != nil || res.Allowed {
 		return false
 	}
-	secs := int(math.Ceil(res.RetryAfter.Seconds()))
-	if secs < 1 {
-		secs = 1
-	}
+	secs := retrySeconds(res.RetryAfter)
 	c.SetHeader("Retry-After", strconv.Itoa(secs))
 	_ = c.JSON(429, map[string]any{
 		"error":       "Too Many Attempts",
