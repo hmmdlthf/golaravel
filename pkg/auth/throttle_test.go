@@ -66,7 +66,6 @@ func TestDefaultsMatchControllerLimits(t *testing.T) {
 		if !ok {
 			t.Fatalf("attempt %d should be allowed", i)
 		}
-		th.Fail("login", "a@x.io", "1.1.1.1")
 	}
 	ok, retry := th.Allow("login", "a@x.io", "1.1.1.1")
 	if ok {
@@ -96,7 +95,6 @@ func TestKindsUseTheirOwnLimits(t *testing.T) {
 			if ok, _ := th.Allow(kind, "u1", "9.9.9.9"); !ok {
 				break
 			}
-			th.Fail(kind, "u1", "9.9.9.9")
 			n++
 		}
 		return n
@@ -125,7 +123,6 @@ func TestChangingGlobalsChangesLimits(t *testing.T) {
 		if ok, _ := th.Allow("login", "g@x.io", "2.2.2.2"); !ok {
 			t.Fatalf("attempt %d should pass", i+1)
 		}
-		th.Fail("login", "g@x.io", "2.2.2.2")
 	}
 	if ok, _ := th.Allow("login", "g@x.io", "2.2.2.2"); ok {
 		t.Fatal("third attempt must be denied after lowering LoginAttempts")
@@ -137,7 +134,6 @@ func TestSeparateKeysAreIndependent(t *testing.T) {
 	th := NewThrottle()
 	for i := 0; i < LoginAttempts; i++ {
 		th.Allow("login", "a@x.io", "1.1.1.1")
-		th.Fail("login", "a@x.io", "1.1.1.1")
 	}
 	if ok, _ := th.Allow("login", "a@x.io", "1.1.1.1"); ok {
 		t.Fatal("a@x.io should be blocked")
@@ -162,7 +158,6 @@ func TestIPLimitOptIn(t *testing.T) {
 		if ok, _ := th.Allow("login", id, "5.5.5.5"); !ok {
 			t.Fatalf("no IP limit by default, got denied at %d", i)
 		}
-		th.Fail("login", id, "5.5.5.5")
 	}
 	// Opt in: 3 per hour per IP across identifiers.
 	th = NewThrottle(WithIPLimit(3, time.Hour))
@@ -171,7 +166,6 @@ func TestIPLimitOptIn(t *testing.T) {
 		if ok, _ := th.Allow("login", id, "6.6.6.6"); !ok {
 			t.Fatalf("attempt %d under the IP limit should pass", i+1)
 		}
-		th.Fail("login", id, "6.6.6.6")
 	}
 	ok, retry := th.Allow("login", "z@y.io", "6.6.6.6")
 	if ok || retry < time.Second {
@@ -187,7 +181,6 @@ func TestResetClearsFailures(t *testing.T) {
 	th := NewThrottle()
 	for i := 0; i < LoginAttempts; i++ {
 		th.Allow("login", "r@x.io", "1.1.1.1")
-		th.Fail("login", "r@x.io", "1.1.1.1")
 	}
 	if ok, _ := th.Allow("login", "r@x.io", "1.1.1.1"); ok {
 		t.Fatal("should be blocked before reset")
@@ -234,7 +227,6 @@ func TestConcurrentAllowIsBounded(t *testing.T) {
 			<-start
 			if ok, _ := th.Allow("login", "c@x.io", "8.8.8.8"); ok {
 				allowed.Add(1)
-				th.Fail("login", "c@x.io", "8.8.8.8")
 			}
 		}()
 	}
@@ -249,7 +241,6 @@ func TestKeysDoNotContainRawIdentifier(t *testing.T) {
 	rs := useStore(t)
 	th := NewThrottle(WithIPLimit(10, time.Minute))
 	th.Allow("login", "Secret.Person@Example.com", "203.0.113.77")
-	th.Fail("login", "Secret.Person@Example.com", "203.0.113.77")
 	th.Reset("login", "Secret.Person@Example.com", "203.0.113.77")
 	if len(rs.keys) == 0 {
 		t.Fatal("no keys seen")
@@ -268,5 +259,45 @@ func TestRetrySecondsRoundsUpWithMinimumOne(t *testing.T) {
 		if got := retrySeconds(in); got != want {
 			t.Errorf("retrySeconds(%v)=%d want %d", in, got, want)
 		}
+	}
+}
+
+func TestSuccessesWithResetNeverThrottle(t *testing.T) {
+	useStore(t)
+	th := NewThrottle()
+	for _, c := range []struct{ kind, id, ip string }{{"login", "s@x.io", "1.1.1.1"}, {"2fa", "u9", ""}} {
+		for i := 0; i < 6; i++ {
+			if ok, _ := th.Allow(c.kind, c.id, c.ip); !ok {
+				t.Fatalf("%s cycle %d denied despite Reset on success", c.kind, i+1)
+			}
+			th.Reset(c.kind, c.id, c.ip)
+		}
+	}
+}
+
+func TestFailuresWithoutResetAreDeniedOnSixth(t *testing.T) {
+	useStore(t)
+	th := NewThrottle()
+	for i := 0; i < 5; i++ {
+		if ok, _ := th.Allow("login", "f@x.io", "1.1.1.1"); !ok {
+			t.Fatalf("failure %d should be allowed", i+1)
+		}
+	}
+	if ok, _ := th.Allow("login", "f@x.io", "1.1.1.1"); ok {
+		t.Fatal("sixth must be denied")
+	}
+}
+
+func TestResetKindCapSurvivesReset(t *testing.T) {
+	useStore(t)
+	th := NewThrottle()
+	for i := 0; i < ResetEmails; i++ {
+		if ok, _ := th.Allow("reset", "e@x.io", ""); !ok {
+			t.Fatalf("email %d should be allowed", i+1)
+		}
+		th.Reset("reset", "e@x.io", "")
+	}
+	if ok, _ := th.Allow("reset", "e@x.io", ""); ok {
+		t.Fatal("Reset must not lift the reset-email cap")
 	}
 }
