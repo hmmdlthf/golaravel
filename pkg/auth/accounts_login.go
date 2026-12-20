@@ -293,8 +293,9 @@ func (a *Accounts) ConfirmTwoFactor(ctx context.Context, userID, code string) er
 // WorkflowController). The attempt is counted on the "2fa" throttle before
 // the proof is evaluated (a throttled attempt returns *ThrottledError
 // without looking at it), and the counter is reset on success. A wrong or
-// missing proof returns ErrInvalidCode, the same for every cause; a limiter
-// failure denies. On success it ends the user's older JWTs, personal access
+// missing proof returns ErrInvalidCode, the same for every cause; a code is
+// never evaluated for a user with no stored 2FA secret (only the password
+// can prove it then); a limiter failure denies. On success it ends the user's older JWTs, personal access
 // tokens and sessions, the caller's own included: the transport must issue
 // a fresh token or session. ErrRevocationFailed means the change was applied
 // but revocation failed.
@@ -312,7 +313,9 @@ func (a *Accounts) DisableTwoFactor(ctx context.Context, userID, password, code,
 		return err
 	}
 	confirmed := password != "" && checkPasswordConstantTime(user, password)
-	if !confirmed && code != "" {
+	// With no stored secret the code branch is never evaluated: a TOTP code
+	// computed from an empty key must not count as proof.
+	if !confirmed && code != "" && user.GetTwoFactorSecret() != "" {
 		matched, step := a.totp.VerifyCodeStep(user.GetTwoFactorSecret(), code)
 		confirmed = matched && a.replay.accept(userID, step)
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/golaravel/golaravel/pkg/auth/signed"
+	"github.com/golaravel/golaravel/pkg/notification"
 	"github.com/golaravel/golaravel/pkg/session"
 )
 
@@ -72,11 +73,16 @@ type AccountsConfig struct {
 	PersonalTokens interface {
 		RevokeAllForUser(ctx context.Context, userID string) error
 	}
-	Sessions    *session.Manager
+	Sessions *session.Manager
+	// ResetTokens stores password reset token hashes. Default: in memory,
+	// per process (see CacheResetTokenStore and SQLResetTokenStore).
 	ResetTokens ResetTokenStore
-	Signer      *signed.Signer
-	AppName     string
-	AppURL      string
+	// Signer signs email verification links (purpose "verify-email").
+	// Default: a signer keyed with the resolved secret (ChallengeSecret or the
+	// JWT secret).
+	Signer  *signed.Signer
+	AppName string
+	AppURL  string
 
 	// ChallengeSecret signs two-factor challenge tokens (derived exactly as
 	// WorkflowController does from WorkflowConfig.SecretKey). Empty: the JWT
@@ -107,9 +113,15 @@ type Accounts struct {
 	challenge     *TwoFactorChallengeBroker
 	appName       string
 	appURL        string
-	resetTokens   ResetTokenStore
-	signer        *signed.Signer
 	requireVerify bool
+
+	// passwordResets keeps the hashed reset tokens (60 minute TTL).
+	passwordResets *PasswordResetBroker
+	// verifier signs and checks email verification links. Nil when there is
+	// neither a Signer nor a secret: verification is then refused.
+	verifier *EmailVerificationBroker
+	// send delivers a notification to an email address; tests replace it.
+	send func(ctx context.Context, to string, n notification.Notification) error
 
 	replay totpReplay
 	locks  keyedMutex
@@ -151,14 +163,27 @@ func NewAccounts(cfg AccountsConfig) *Accounts {
 		sessions:      cfg.Sessions,
 		appName:       cfg.AppName,
 		appURL:        cfg.AppURL,
-		resetTokens:   cfg.ResetTokens,
-		signer:        cfg.Signer,
 		requireVerify: cfg.RequireVerifiedEmail,
 		pending:       map[string]pendingTwoFactor{},
+
+		passwordResets: NewPasswordResetBrokerWithStore(cfg.ResetTokens, passwordResetTTL),
+		send: func(ctx context.Context, to string, n notification.Notification) error {
+			return notification.SendOne(ctx, notification.OnDemand("mail", to), n)
+		},
 	}
 	secret := cfg.ChallengeSecret
 	if secret == "" && cfg.JWT != nil {
 		secret = string(cfg.JWT.secret)
+	}
+	// Verification links use the same secret WorkflowController derives from
+	// SecretKey, so links it emailed (including pre-signed legacy ones) still
+	// verify. Without a secret there is no legacy path (an empty HMAC key
+	// would be forgeable); a configured Signer still serves current links.
+	if sg := cfg.Signer; sg != nil || secret != "" {
+		if sg == nil {
+			sg = signed.New([]byte(secret))
+		}
+		a.verifier = &EmailVerificationBroker{secret: []byte(secret), signer: sg}
 	}
 	if secret != "" {
 		a.challenge = NewTwoFactorChallengeBroker(secret)

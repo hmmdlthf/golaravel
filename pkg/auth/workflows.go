@@ -245,6 +245,9 @@ func (b *EmailVerificationBroker) VerifySignature(id, email string, expires int6
 	}
 	// Deprecated: links emailed before the signed package existed use the
 	// legacy HMAC. Remove no earlier than the next major version.
+	if len(b.secret) == 0 {
+		return false // an HMAC with an empty key is computable by anyone
+	}
 	expectedSig := b.computeSignature(id, hashHex, expires)
 	return subtle.ConstantTimeCompare([]byte(expectedSig), []byte(signature)) == 1
 }
