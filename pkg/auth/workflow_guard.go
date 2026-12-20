@@ -3,14 +3,11 @@ package auth
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
 	"github.com/golaravel/golaravel/pkg/hash"
-	"github.com/golaravel/golaravel/pkg/ratelimit"
 )
 
 // Workflow throttling limits. They use the configured ratelimit store, so
@@ -32,24 +29,6 @@ func throttleKey(parts ...string) string {
 	h := sha256.Sum256([]byte(strings.ToLower(strings.Join(parts, "|"))))
 	return "auth:" + hex.EncodeToString(h[:16])
 }
-
-// throttled reports whether key is over its limit, answering 429 if so.
-func throttled(c *gcontext.Context, key string, max int, window time.Duration) bool {
-	res, err := ratelimit.Status(key, max, window)
-	if err != nil || res.Allowed {
-		return false
-	}
-	secs := retrySeconds(res.RetryAfter)
-	c.SetHeader("Retry-After", strconv.Itoa(secs))
-	_ = c.JSON(429, map[string]any{
-		"error":       "Too Many Attempts",
-		"message":     "Too many attempts. Please try again in " + strconv.Itoa(secs) + " seconds.",
-		"retry_after": secs,
-	})
-	return true
-}
-
-func recordFailure(key string, max int, window time.Duration) { _, _ = ratelimit.Hit(key, max, window) }
 
 var (
 	dummyHashOnce sync.Once

@@ -250,7 +250,7 @@ func (a *Accounts) BeginTwoFactor(ctx context.Context, userID string) (secret, u
 			delete(a.pending, id)
 		}
 	}
-	a.pending[userID] = pendingTwoFactor{secret: secret, hashed: hashed, expires: now.Add(pendingTwoFactorTTL)}
+	a.pending[userID] = pendingTwoFactor{secret: secret, plain: plain, hashed: hashed, expires: now.Add(pendingTwoFactorTTL)}
 	a.pendingMu.Unlock()
 	return secret, a.totp.ProvisioningURI(userID, secret), plain, nil
 }
@@ -263,6 +263,17 @@ func (a *Accounts) BeginTwoFactor(ctx context.Context, userID string) (secret, u
 // transport must issue a fresh token or session). ErrRevocationFailed means
 // the change was applied but revocation failed.
 func (a *Accounts) ConfirmTwoFactor(ctx context.Context, userID, code string) error {
+	_, err := a.ConfirmTwoFactorWithRecovery(ctx, userID, code)
+	return err
+}
+
+// ConfirmTwoFactorWithRecovery is ConfirmTwoFactor that also returns the
+// plain recovery codes (the ones BeginTwoFactor showed, whose hashes were
+// stored) so a transport can show them again, as WorkflowController does.
+// The codes are returned even with ErrRevocationFailed (the change was
+// applied: without them the user could not use their recovery codes). They
+// are kept in process memory only until the setup is confirmed or expires.
+func (a *Accounts) ConfirmTwoFactorWithRecovery(ctx context.Context, userID, code string) ([]string, error) {
 	a.pendingMu.Lock()
 	p, ok := a.pending[userID]
 	if ok && time.Now().After(p.expires) {
@@ -271,21 +282,21 @@ func (a *Accounts) ConfirmTwoFactor(ctx context.Context, userID, code string) er
 	}
 	a.pendingMu.Unlock()
 	if !ok {
-		return ErrNoPendingTwoFactor
+		return nil, ErrNoPendingTwoFactor
 	}
 	if !a.totp.VerifyCode(p.secret, code) {
-		return ErrInvalidCode
+		return nil, ErrInvalidCode
 	}
 	if a.callbacks.EnableTwoFactor == nil {
-		return fmt.Errorf("%w: EnableTwoFactor", ErrCallbackNotConfigured)
+		return nil, fmt.Errorf("%w: EnableTwoFactor", ErrCallbackNotConfigured)
 	}
 	if err := a.callbacks.EnableTwoFactor(ctx, userID, p.secret, p.hashed); err != nil {
-		return fmt.Errorf("auth: enable two-factor: %w", err)
+		return nil, fmt.Errorf("auth: enable two-factor: %w", err)
 	}
 	a.pendingMu.Lock()
 	delete(a.pending, userID)
 	a.pendingMu.Unlock()
-	return a.revokeCredentials(ctx, userID)
+	return p.plain, a.revokeCredentials(ctx, userID)
 }
 
 // DisableTwoFactor turns 2FA off for a user who proves it is them: the

@@ -98,8 +98,7 @@ type AccountsConfig struct {
 // Accounts owns the decisions of login and two-factor authentication
 // without any HTTP: callers pass plain values and switch on typed results.
 // The replay map, per-user recovery lock and pending 2FA setups are in
-// process memory only. WorkflowController keeps its own copy of this logic until it is rewritten
-// on top of Accounts.
+// process memory only. WorkflowController is a thin HTTP adapter over it.
 type Accounts struct {
 	callbacks WorkflowCallbacks
 	jwt       *JWTManager
@@ -135,6 +134,7 @@ const pendingTwoFactorTTL = 15 * time.Minute
 
 type pendingTwoFactor struct {
 	secret  string
+	plain   []string // shown at Begin; returned again by ConfirmTwoFactorWithRecovery
 	hashed  []string
 	expires time.Time
 }
