@@ -45,7 +45,7 @@ const (
 var (
 	// ErrBadPassword means the password did not match.
 	ErrBadPassword = errors.New("confirm: wrong password")
-	// ErrThrottled means too many wrong passwords; try again later.
+	// ErrThrottled means too many attempts; try again later.
 	ErrThrottled = errors.New("confirm: too many attempts")
 	// ErrUnavailable means the throttle store failed; the attempt is denied
 	// (fail closed) and the password is not checked.
@@ -127,9 +127,10 @@ func verify(user auth.Authenticatable, password string, check Checker) (retry ti
 	return 0, nil
 }
 
-// Confirm verifies password for user and stamps the session. Wrong passwords
-// are throttled per user (auth.LoginAttempts per auth.LoginWindow): after
-// that, ErrThrottled is returned even for the right password.
+// Confirm verifies password for user and stamps the session. Every attempt
+// counts toward the per-user limit (auth.LoginAttempts per auth.LoginWindow)
+// until a correct password resets the counter; over the limit ErrThrottled is
+// returned even for the right password.
 func Confirm(c *context.Context, user auth.Authenticatable, password string, check Checker) error {
 	sess := session.FromContext(c)
 	if sess == nil {
@@ -147,7 +148,11 @@ func formatProof(exp time.Time, sig string) string {
 	return strconv.FormatInt(exp.Unix(), 10) + "." + sig
 }
 
-func subject(binding, userID string) string { return binding + "|" + userID }
+// subject length-prefixes the binding so no (binding, user) pair can be read
+// as another, whatever characters either contains.
+func subject(binding, userID string) string {
+	return strconv.Itoa(len(binding)) + ":" + binding + "|" + userID
+}
 
 func (cfg Config) validProof(proof, binding, userID string) bool {
 	if cfg.Signer == nil || binding == "" || proof == "" {
@@ -194,6 +199,9 @@ func Require(cfg Config) context.HandlerFunc {
 		if u, b := auth.User(c), cfg.binding(c); u != nil && b != "" && cfg.validProof(c.Header(ProofHeader), b, u.GetAuthIdentifier()) {
 			return c.Next()
 		}
+		// Abort: the router keeps running later handlers after this one
+		// returns, so a denial must stop the chain or the action still runs.
+		c.Abort()
 		if cfg.RedirectTo != "" && strings.Contains(c.Header("Accept"), "text/html") {
 			return c.Redirect(http.StatusSeeOther, cfg.RedirectTo)
 		}

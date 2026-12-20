@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`pkg/auth/confirm`**: password confirmation (`Confirm`, `Require`, `RegisterRoute`) for sessions and for JWT or
-  access-token clients via a bound, expiring proof in `X-Password-Confirmation`; wrong passwords are throttled
-  per user. See `docs/password-confirmation.md`.
+  access-token clients via a bound, expiring proof in `X-Password-Confirmation`; every attempt is throttled per
+  user until a correct password resets it. `Require` can gate the token bulk routes via `RouteConfig.Confirm`
+  (`DELETE /auth/tokens`, `POST /auth/logout-everywhere`). See `docs/password-confirmation.md`.
 - **`pkg/auth/signed`**: tamper-proof, expiring links (`Signer`, `Sign`, `URL`, `Verify`, `SignDetached`,
   `VerifyDetached`), purpose-bound, with key rotation and optional single use (`WithUsed`). See
   `docs/signed-urls.md`.

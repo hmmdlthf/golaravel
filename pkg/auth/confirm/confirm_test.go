@@ -305,6 +305,8 @@ func TestProofNotTransferableBetweenUsers(t *testing.T) {
 }
 
 func TestConcurrentGuessesBounded(t *testing.T) {
+	old := ratelimit.GetStore()
+	t.Cleanup(func() { ratelimit.SetStore(old) })
 	ratelimit.SetStore(ratelimit.NewMemoryStore())
 	var calls int32
 	check := func(auth.Authenticatable, string) bool { atomic.AddInt32(&calls, 1); return false }
@@ -348,5 +350,41 @@ func TestStoreErrorFailsClosed(t *testing.T) {
 	}
 	if atomic.LoadInt32(&calls) != 0 {
 		t.Fatal("checker called while store down")
+	}
+}
+
+func TestProofSubjectIsUnambiguous(t *testing.T) {
+	cfg := Config{Signer: signed.New([]byte("k")), Now: func() time.Time { return time.Unix(2_000_000, 0) }}
+	exp := time.Unix(2_000_000, 0).Add(time.Minute)
+	proof := formatProof(exp, cfg.Signer.SignDetached(purpose, subject("a|b", "c"), exp, nil))
+	if !cfg.validProof(proof, "a|b", "c") {
+		t.Fatal("own proof rejected")
+	}
+	if cfg.validProof(proof, "a", "b|c") {
+		t.Fatal("binding/user split is ambiguous: proof moved between (a|b, c) and (a, b|c)")
+	}
+}
+
+func TestProofWithoutUserIs423(t *testing.T) {
+	ratelimit.Clear()
+	cfg := Config{Signer: signed.New([]byte("k")), Guard: guardAs("1", "j")}
+	proof := issue(t, cfg, "j")
+	a := newApp()
+	w := a.do("GET", map[string]string{ProofHeader: proof}, withJti("j"), Require(Config{Signer: cfg.Signer}), ok) // no user
+	if w.Code != 423 {
+		t.Fatalf("proof honoured without a user: %d", w.Code)
+	}
+}
+
+func TestRequireDenialStopsTheChain(t *testing.T) {
+	ratelimit.Clear()
+	for _, accept := range []string{"application/json", "text/html"} {
+		ran := false
+		next := func(c *context.Context) error { ran = true; return ok(c) }
+		a := newApp()
+		w := a.do("POST", map[string]string{"Accept": accept}, asUser("1"), Require(Config{RedirectTo: "/c"}), next)
+		if ran || (w.Code != 423 && w.Code != 303) {
+			t.Fatalf("accept %q: handler ran=%v code=%d", accept, ran, w.Code)
+		}
 	}
 }

@@ -66,11 +66,29 @@ tokens.RegisterRoutes(app.Router, tokens.RouteConfig{
     JWT:              jwt,
     Sessions:         sessionManager, // optional
     Guard:            auth.MultiGuard(tokens.Guard(store, users), auth.BearerGuardFunc(jwt, users), auth.SessionGuardFunc(users)),
-    Confirm:          nil,            // optional: middleware that gates the two bulk routes
+    Confirm:          confirm.Require(confirmCfg), // optional: gates the two bulk routes
     AllowedAbilities: []string{"orders:read", "orders:write"}, // empty: any ability
     MaxPerUser:       50,
 }) // default prefix /auth; pass another as the last argument
 ```
+
+To gate the bulk routes with password confirmation (see `docs/password-confirmation.md`), bind proofs to the access-token record id:
+
+```go
+confirmCfg := confirm.Config{
+    Signer: signed.New(key),
+    Guard:  guard, // same guard as above; authenticates POST /auth/confirm-password
+    Binding: func(c *context.Context) string {
+        if t := tokens.Current(c); t != nil {
+            return t.ID // tokens.Record.ID
+        }
+        return "" // session caller: only the session stamp counts
+    },
+}
+confirm.RegisterRoute(app.Router, confirmCfg, checker)
+```
+
+Unconfirmed, `DELETE /auth/tokens` and `POST /auth/logout-everywhere` answer `423` and change nothing. A session caller confirms with `confirm.Confirm`; an access-token caller (which needs `*` for these routes) posts its password to `/auth/confirm-password` and sends the proof as `X-Password-Confirmation`. A proof is valid for the token that earned it only.
 
 | Route | What it does |
 |---|---|
@@ -125,4 +143,4 @@ in that case. **One-second window:** an old JWT issued in the same wall-clock se
 
 - MySQL and Postgres were not executed for the SQL stores (SQLite only, in this repository's tests).
 - gofilament and the apps were not re-tested against these packages.
-- The routes were tested with a stub confirmation middleware; the real `confirm.Require` does not exist yet.
+- The bulk routes are tested with the real `confirm.Require` and `confirm.RegisterRoute` (memory stores, in process); a multi-instance deployment needs a shared `ratelimit` store for the confirmation throttle.
