@@ -1,0 +1,191 @@
+// Package signed creates and verifies tamper-proof, expiring links.
+//
+// A signed query carries the subject (s), an expiry (exp, unix seconds), any
+// extra parameters, and an HMAC-SHA256 signature (sig). The purpose is part of
+// the key derivation but not of the URL, so a link made for one purpose never
+// verifies for another.
+package signed
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var (
+	// ErrBadSignature means the signature does not match: the link was
+	// altered, signed with an unknown key, or made for another purpose.
+	ErrBadSignature = errors.New("signed: invalid signature")
+	// ErrExpired means the signature is valid but the link has expired.
+	ErrExpired = errors.New("signed: link expired")
+	// ErrPurpose is reported together with ErrBadSignature when verification
+	// fails. The purpose is not in the URL, so a wrong purpose cannot be told
+	// apart from tampering; use errors.Is with either.
+	ErrPurpose = errors.New("signed: wrong purpose")
+	// ErrMalformed means the input is not a well-formed signed link.
+	ErrMalformed = errors.New("signed: malformed link")
+)
+
+// Reserved query names; they are ignored in caller-supplied params.
+const (
+	paramSubject = "s"
+	paramExpires = "exp"
+	paramSig     = "sig"
+)
+
+// Claims is what a verified link asserts.
+type Claims struct {
+	Subject string
+	Params  url.Values
+	Expires time.Time
+}
+
+// Signer signs with its first key and verifies with all of them.
+type Signer struct {
+	keys [][]byte
+	now  func() time.Time
+}
+
+// New returns a Signer. The first key signs; every key verifies, which allows
+// key rotation. With no keys nothing verifies.
+func New(keys ...[]byte) *Signer {
+	return &Signer{keys: keys, now: time.Now}
+}
+
+func purposeKey(key []byte, purpose string) []byte {
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte("golaravel:signed:" + purpose))
+	return m.Sum(nil)
+}
+
+func writeLP(b *[]byte, s string) {
+	*b = binary.BigEndian.AppendUint64(*b, uint64(len(s)))
+	*b = append(*b, s...)
+}
+
+// canonical is the length-prefixed signed data: subject, exp, then params
+// sorted by key (each with its value count and values in order).
+func canonical(subject string, exp time.Time, params url.Values) []byte {
+	var b []byte
+	writeLP(&b, subject)
+	writeLP(&b, strconv.FormatInt(exp.Unix(), 10))
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		if k == paramSubject || k == paramExpires || k == paramSig {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	b = binary.BigEndian.AppendUint64(b, uint64(len(keys)))
+	for _, k := range keys {
+		writeLP(&b, k)
+		b = binary.BigEndian.AppendUint64(b, uint64(len(params[k])))
+		for _, v := range params[k] {
+			writeLP(&b, v)
+		}
+	}
+	return b
+}
+
+func mac(key []byte, purpose string, data []byte) []byte {
+	m := hmac.New(sha256.New, purposeKey(key, purpose))
+	m.Write(data)
+	return m.Sum(nil)
+}
+
+// SignDetached returns only the hex signature, over the same data Sign uses,
+// so a caller can keep its own URL parameter names.
+func (s *Signer) SignDetached(purpose, subject string, exp time.Time, params url.Values) string {
+	if len(s.keys) == 0 {
+		return ""
+	}
+	return hex.EncodeToString(mac(s.keys[0], purpose, canonical(subject, exp, params)))
+}
+
+// VerifyDetached reports whether sig is valid under any key, in constant time.
+// It does not check expiry.
+func (s *Signer) VerifyDetached(purpose, subject string, exp time.Time, params url.Values, sig string) bool {
+	got, err := hex.DecodeString(sig)
+	if err != nil || len(got) == 0 {
+		return false
+	}
+	data := canonical(subject, exp, params)
+	ok := 0
+	for _, k := range s.keys {
+		ok |= subtle.ConstantTimeCompare(got, mac(k, purpose, data))
+	}
+	return ok == 1
+}
+
+// Sign returns a query string holding s, exp, sig and the params.
+func (s *Signer) Sign(purpose, subject string, ttl time.Duration, params url.Values) string {
+	exp := s.now().Add(ttl)
+	q := url.Values{}
+	for k, v := range params {
+		if k == paramSubject || k == paramExpires || k == paramSig {
+			continue
+		}
+		q[k] = append([]string(nil), v...)
+	}
+	q.Set(paramSubject, subject)
+	q.Set(paramExpires, strconv.FormatInt(exp.Unix(), 10))
+	q.Set(paramSig, s.SignDetached(purpose, subject, exp, params))
+	return q.Encode()
+}
+
+// URL appends a signed query to base.
+func (s *Signer) URL(base, purpose, subject string, ttl time.Duration, params url.Values) string {
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	return base + sep + s.Sign(purpose, subject, ttl, params)
+}
+
+// Verify checks a full URL or a bare query string.
+func (s *Signer) Verify(rawURLOrQuery, purpose string) (*Claims, error) {
+	raw := rawURLOrQuery
+	if i := strings.IndexByte(raw, '#'); i >= 0 {
+		raw = raw[:i]
+	}
+	if i := strings.IndexByte(raw, '?'); i >= 0 {
+		raw = raw[i+1:]
+	}
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrMalformed, err)
+	}
+	sig, expStr := q.Get(paramSig), q.Get(paramExpires)
+	if sig == "" || expStr == "" || len(q[paramSubject]) == 0 {
+		return nil, ErrMalformed
+	}
+	expUnix, err := strconv.ParseInt(expStr, 10, 64)
+	if err != nil {
+		return nil, ErrMalformed
+	}
+	subject := q.Get(paramSubject)
+	exp := time.Unix(expUnix, 0)
+	params := url.Values{}
+	for k, v := range q {
+		if k != paramSubject && k != paramExpires && k != paramSig {
+			params[k] = v
+		}
+	}
+	if !s.VerifyDetached(purpose, subject, exp, params, sig) {
+		return nil, fmt.Errorf("%w (%w)", ErrBadSignature, ErrPurpose)
+	}
+	if s.now().After(exp) {
+		return nil, ErrExpired
+	}
+	return &Claims{Subject: subject, Params: params, Expires: exp}, nil
+}
