@@ -116,7 +116,7 @@ Two things, built on one store.
 - If the store errors during `Check`, the token is rejected (fail closed) and the error goes to an `OnError`
   hook (default: `log.Printf`). The additive form is `RevokedUsingErr(func(*JWTClaims) (bool, error))`;
   `RevokedUsing` stays as is.
-- Management over HTTP: see "Token routes" below.
+- Management over HTTP: see "Token routes" below (shipped, optional to mount).
 - `WorkflowController.Logout` revokes the current `jti`. Password reset, password change, and enabling or
   disabling 2FA call `RevokeUserBefore`. With no store configured, logout answers as today and the docs say
   plainly that it revokes nothing.
@@ -134,6 +134,26 @@ Two things, built on one store.
 - `tokens.Can(c, "orders:read")` and `tokens.Require("orders:read")` middleware. Ability `*` means all.
   A JWT login is not limited by abilities.
 - `Store`: `Create`, `FindByID`, `ListByUser`, `Touch`, `Revoke`, `RevokeAllForUser`, `PruneExpired`. SQL and memory.
+
+### Token routes (part of slice 2)
+
+`tokens.RegisterRoutes(r router.RouteRegistrar, cfg tokens.RouteConfig, prefix ...string)`, optional to mount
+(default prefix `/auth`), all behind the caller's guard (JWT or session):
+
+| Route | What it does |
+|---|---|
+| `GET /tokens` | Lists the caller's tokens (name, abilities, last used, expires; never the secret) |
+| `POST /tokens` | Creates a token from `name`, `abilities`, optional `expires_in`; returns the plain token once |
+| `DELETE /tokens/:id` | Revokes one of the caller's tokens (404 for anyone else's) |
+| `DELETE /tokens` | Revokes all of the caller's tokens; behind `confirm.Require` once slice 4 exists |
+| `POST /logout-everywhere` | Sets "valid after" to now, revokes all tokens, ends other sessions; keeps the caller's login with a fresh JWT; behind `confirm.Require` once slice 4 exists |
+
+- `RouteConfig` holds the `Issuer`, `Revocations`, an `AllowedAbilities` list (unknown abilities are rejected with
+  422; empty means any) and a cap on tokens per user (default 50).
+- A token created through a personal access token cannot create tokens with abilities it lacks.
+- Responses use the same JSON shapes and 422 error bag as `WorkflowController`.
+- Tests: ownership (cannot list or revoke another user's token), secret shown once, ability validation, and
+  the confirm gate once slice 4 lands.
 
 ### Slice 3: `pkg/auth/impersonate`
 
