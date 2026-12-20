@@ -25,6 +25,8 @@ type RevocationStore interface {
 	IsRevoked(ctx context.Context, jti, userID string, issuedAt time.Time) (bool, error)
 }
 
+var errEmptyUser = errors.New("tokens: empty user id")
+
 type memoryRevocationStore struct {
 	mu    sync.Mutex
 	jtis  map[string]int64
@@ -43,14 +45,21 @@ func (s *memoryRevocationStore) RevokeToken(_ context.Context, jti string, expir
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.jtis[jti] = expires.Unix()
+	if cur, ok := s.jtis[jti]; !ok || expires.Unix() > cur {
+		s.jtis[jti] = expires.Unix()
+	}
 	return nil
 }
 
 func (s *memoryRevocationStore) RevokeUserBefore(_ context.Context, userID string, t time.Time) error {
+	if userID == "" {
+		return errEmptyUser
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.after[userID] = t.Unix()
+	if cur, ok := s.after[userID]; !ok || t.Unix() > cur {
+		s.after[userID] = t.Unix()
+	}
 	return nil
 }
 
@@ -60,7 +69,7 @@ func (s *memoryRevocationStore) IsRevoked(_ context.Context, jti, userID string,
 	if _, ok := s.jtis[jti]; ok && jti != "" {
 		return true, nil
 	}
-	if v, ok := s.after[userID]; ok && issuedAt.Unix() < v {
+	if v, ok := s.after[userID]; ok && userID != "" && issuedAt.Unix() < v {
 		return true, nil
 	}
 	return false, nil

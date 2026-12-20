@@ -118,7 +118,7 @@ func Run(t *testing.T, newStore Factory) {
 			t.Fatal(err)
 		}
 		if claims.Jti == "" {
-			t.Skip("manager issues no jti")
+			t.Fatal("manager issued a token without jti")
 		}
 		if err := rev.RevokeClaims(ctx, claims); err != nil {
 			t.Fatal(err)
@@ -138,6 +138,48 @@ func Run(t *testing.T, newStore Factory) {
 		}
 		if r, _ := rev.Check(&auth.JWTClaims{Sub: "u2", Jti: "x", Iat: time.Now().Add(hour).Unix()}); r {
 			t.Fatal("new token of revoked user rejected")
+		}
+	})
+
+	t.Run("TestCutNeverMovesBackward", func(t *testing.T) {
+		s, _ := newStore(t)
+		cut := time.Now().Truncate(time.Second)
+		if err := s.RevokeUserBefore(ctx, "u1", cut); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RevokeUserBefore(ctx, "u1", cut.Add(-hour)); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := s.IsRevoked(ctx, "j1", "u1", cut.Add(-time.Minute)); err != nil || !r {
+			t.Fatalf("earlier cut un-revoked a token: %v %v", r, err)
+		}
+	})
+
+	t.Run("TestEmptyUserID", func(t *testing.T) {
+		s, _ := newStore(t)
+		if err := s.RevokeUserBefore(ctx, "", time.Now()); err == nil {
+			t.Fatal("empty user id accepted")
+		}
+		if r, err := s.IsRevoked(ctx, "j1", "", time.Now().Add(-hour)); err != nil || r {
+			t.Fatalf("empty user id consulted a cut: %v %v", r, err)
+		}
+	})
+
+	t.Run("TestRevokeTokenKeepsLargerExpiry", func(t *testing.T) {
+		s, prune := newStore(t)
+		now := time.Now()
+		if err := s.RevokeToken(ctx, "j1", now.Add(hour)); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RevokeToken(ctx, "j1", now.Add(500*time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(1600 * time.Millisecond)
+		if err := prune(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if r, _ := s.IsRevoked(ctx, "j1", "u9", now); !r {
+			t.Fatal("expiry was shortened")
 		}
 	})
 
