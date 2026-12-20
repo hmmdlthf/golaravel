@@ -69,6 +69,7 @@ type WorkflowController struct {
 	appName            string
 	appURL             string
 	replay             totpReplay
+	revoker            Revoker
 }
 
 // WorkflowConfig configures the turnkey WorkflowController.
@@ -80,6 +81,12 @@ type WorkflowConfig struct {
 	// ResetTokens stores password reset tokens; default in memory (lost
 	// on restart, per process). See CacheResetTokenStore.
 	ResetTokens ResetTokenStore
+	// Revoker, when set, makes tokens revocable: every verified token is
+	// checked with Revoker.Check and Logout revokes the caller's token
+	// (pkg/auth/tokens.Revocations is the store-backed implementation).
+	// When nil, behaviour is exactly as before: JWTs stay stateless, a
+	// token keeps working after logout and Logout only answers the message.
+	Revoker Revoker
 }
 
 // NewWorkflowController instantiates a turnkey authentication controller.
@@ -91,8 +98,14 @@ func NewWorkflowController(cfg WorkflowConfig) *WorkflowController {
 		cfg.AppURL = "http://localhost:8080"
 	}
 
+	jwt := NewJWTManager(cfg.SecretKey, 24*time.Hour)
+	if cfg.Revoker != nil {
+		jwt.RevokedUsingErr(cfg.Revoker.Check)
+	}
+
 	return &WorkflowController{
-		jwt:                NewJWTManager(cfg.SecretKey, 24*time.Hour),
+		jwt:                jwt,
+		revoker:            cfg.Revoker,
 		totp:               NewTOTPManager(TOTPOptions{Issuer: cfg.AppName}),
 		passwordResets:     NewPasswordResetBrokerWithStore(cfg.ResetTokens, 60*time.Minute),
 		emailVerifications: NewEmailVerificationBroker(cfg.SecretKey),
@@ -661,6 +674,13 @@ func (ctrl *WorkflowController) VerifyEmail(c *gcontext.Context) error {
 
 // Logout invalidates the session or token.
 func (ctrl *WorkflowController) Logout(c *gcontext.Context) error {
+	if ctrl.revoker != nil {
+		if err := ctrl.revoker.RevokeClaims(c.Request.Context(), Claims(c)); err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{
+				"message": "Could not log out; please try again.",
+			})
+		}
+	}
 	return c.JSON(http.StatusOK, map[string]string{
 		"message": "Successfully logged out.",
 	})
