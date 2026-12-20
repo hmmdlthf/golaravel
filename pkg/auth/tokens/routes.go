@@ -3,6 +3,7 @@ package tokens
 import (
 	"log"
 	"net/http"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -146,10 +147,12 @@ type createRequest struct {
 	Abilities []string `json:"abilities"`
 	ExpiresIn *int64   `json:"expires_in"`
 
-	allowed []string
+	allowed       []string
+	parentExpires *time.Time // expiry of the access token making the request
 }
 
 func (r *createRequest) Validate(v *validation.Validator) {
+	r.Name = strings.TrimSpace(r.Name)
 	v.Required("name", r.Name).
 		Rule("name", "The name may not be greater than 255 characters.", utf8.RuneCountInString(r.Name) <= maxNameLength)
 	v.Rule("abilities", "Too many abilities.", len(r.Abilities) <= maxAbilities)
@@ -164,7 +167,23 @@ func (r *createRequest) Validate(v *validation.Validator) {
 	if r.ExpiresIn != nil {
 		v.Rule("expires_in", "The expires in must be a positive number of seconds.", *r.ExpiresIn > 0).
 			Rule("expires_in", "The expires in may not be more than 10 years.", *r.ExpiresIn <= maxExpiresIn)
+		// A token created by an expiring token cannot outlive it.
+		if r.parentExpires != nil && *r.ExpiresIn > 0 && *r.ExpiresIn <= maxExpiresIn {
+			v.Rule("expires_in", "The token cannot outlive the access token that creates it.",
+				time.Now().Add(time.Duration(*r.ExpiresIn)*time.Second).Unix() <= r.parentExpires.Unix())
+		}
 	}
+}
+
+// dedupe drops repeated abilities, keeping the first of each.
+func dedupe(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, a := range in {
+		if !contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func contains(list []string, s string) bool {
@@ -177,8 +196,8 @@ func contains(list []string, s string) bool {
 }
 
 func quote(s string) string {
-	if len(s) > 40 {
-		s = s[:40] + "..."
+	if r := []rune(s); len(r) > 40 {
+		s = string(r[:40]) + "..."
 	}
 	return `"` + s + `"`
 }
@@ -202,11 +221,16 @@ func (h *routes) create(c *context.Context) error {
 		return unauthenticated(c)
 	}
 	req := createRequest{allowed: h.cfg.AllowedAbilities}
+	cur := Current(c)
+	if cur != nil {
+		req.parentExpires = cur.ExpiresAt
+	}
 	if !validation.ValidateAndRespond(c, &req) {
 		return nil
 	}
 	// A token may only hand out what it holds itself.
-	if cur := Current(c); cur != nil && !holds(cur, req.Abilities) {
+	req.Abilities = dedupe(req.Abilities)
+	if cur != nil && !holds(cur, req.Abilities) {
 		return message(c, http.StatusForbidden, "This access token cannot create a token with abilities it does not have.")
 	}
 	ctx := c.Request.Context()
@@ -232,6 +256,8 @@ func (h *routes) create(c *context.Context) error {
 	var expires time.Time
 	if req.ExpiresIn != nil {
 		expires = now.Add(time.Duration(*req.ExpiresIn) * time.Second)
+	} else if req.parentExpires != nil {
+		expires = *req.parentExpires // clamp: never outlive the creating token
 	}
 	plain, rec, err := h.cfg.Issuer.Create(ctx, uid, req.Name, req.Abilities, expires)
 	if err != nil {
@@ -257,10 +283,24 @@ func (h *routes) revoke(c *context.Context) error {
 	return message(c, http.StatusOK, "Token revoked.")
 }
 
+// needsFullAccess answers 403 when the request is authenticated by an access
+// token that does not hold "*". Bulk routes need a non-token login or such a
+// token. It returns true when it has answered.
+func needsFullAccess(c *context.Context) (bool, error) {
+	if cur := Current(c); cur != nil && !contains(cur.Abilities, "*") {
+		c.AbortWithStatus(http.StatusForbidden)
+		return true, message(c, http.StatusForbidden, "This route needs a full-access login or an access token with the * ability.")
+	}
+	return false, nil
+}
+
 func (h *routes) revokeAll(c *context.Context) error {
 	uid, ok := userID(c)
 	if !ok {
 		return unauthenticated(c)
+	}
+	if done, err := needsFullAccess(c); done {
+		return err
 	}
 	if err := h.cfg.Store.RevokeAllForUser(c.Request.Context(), uid); err != nil {
 		return serverError(c, "revoke all access tokens", err)
@@ -281,6 +321,9 @@ func (h *routes) logoutEverywhere(c *context.Context) error {
 	uid, ok := userID(c)
 	if !ok {
 		return unauthenticated(c)
+	}
+	if done, err := needsFullAccess(c); done {
+		return err
 	}
 	ctx := c.Request.Context()
 	if h.cfg.Revoker != nil {

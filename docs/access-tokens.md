@@ -87,8 +87,14 @@ name and a token cap hit are 422, a store failure is a generic 500 JSON message 
 - **The cap** (`MaxPerUser`, default 50) counts only live tokens: revoked and expired ones do not count, so a
   user who revoked many tokens can still create new ones. The count and the create are separate steps, so
   concurrent requests can overshoot the cap by a few tokens. That is accepted.
-- **No escalation:** a request authenticated by an access token may only create tokens whose abilities it holds
-  itself (a `*` token may grant anything); otherwise 403. Session and JWT callers are not limited.
+- **No escalation.** A request authenticated by an access token is limited in three ways: (1) it may only
+  create tokens whose abilities are a subset of its own (a `*` token may grant anything), otherwise 403;
+  (2) a token it creates cannot outlive it: with `expires_in` omitted the new token expires when the creating
+  token does, and an explicit `expires_in` past that moment is a 422 on `expires_in` (a never-expiring token
+  can mint never-expiring tokens); (3) `DELETE /tokens` and `POST /logout-everywhere` need a non-token login
+  (session or JWT) or a token holding `*`, any other token gets 403 and nothing changes. Listing, creating
+  (under rules 1 and 2) and revoking single tokens of its own user work for any token. Session and JWT callers
+  are not limited. Names are trimmed and repeated abilities are dropped.
 
 ### Logout everywhere
 
@@ -104,7 +110,7 @@ session when the request has one; a JWT caller has none, so all sessions end). T
 Any store failure is a 500 JSON message, never a success body. The steps run in order, so a failure part-way
 can leave the earlier steps done. The cookie session driver cannot end sessions by user
 (`session.ErrUserSessionsUnsupported`), so with it configured the route answers 500; leave `Sessions` unset
-in that case. The same-second caveat above applies to the cut.
+in that case. **One-second window:** an old JWT issued in the same wall-clock second as the cut survives it, because "valid after" is whole seconds and the comparison is strict. The fresh token returned to a JWT caller is valid for the same reason.
 
 ## Security notes
 

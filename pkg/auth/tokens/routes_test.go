@@ -238,12 +238,12 @@ func TestCap50CountsOnlyLiveTokens(t *testing.T) {
 	if w, _ := e.do("POST", "/auth/tokens", `{"name":"x"}`, "X-User", "u2"); w.Code != 201 {
 		t.Fatalf("other user: %d", w.Code)
 	}
-	// Revoking one frees a slot.
-	_, rec := e.issue2(t)
-	_ = rec
+	// Revoking one live token frees a slot for a new one.
+	e.issue2(t)
 }
 
-// issue2 revokes one live token of u1 and creates another through the route.
+// issue2 revokes one never-expiring live token of u1 through the route, then
+// creates another through the route and expects 201.
 func (e *routeEnv) issue2(t *testing.T) (*httptest.ResponseRecorder, tokens.Record) {
 	t.Helper()
 	list, _ := e.store.ListByUser(context.Background(), "u1")
@@ -492,4 +492,127 @@ func mustJWT(t *testing.T, e *routeEnv) string {
 		t.Fatal(err)
 	}
 	return tok
+}
+
+func (e *routeEnv) issueExp(t *testing.T, abilities []string, d time.Duration) (string, tokens.Record) {
+	t.Helper()
+	var exp time.Time
+	if d > 0 {
+		exp = time.Now().Add(d)
+	}
+	plain, rec, err := tokens.NewIssuer(e.store).Create(context.Background(), "u1", "p", abilities, exp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plain, rec
+}
+
+func TestTokenCannotOutliveItsParent(t *testing.T) {
+	e := newRouteEnv(t, nil)
+	parent, prec := e.issueExp(t, []string{"read"}, time.Hour)
+	h := []string{"Authorization", "Bearer " + parent}
+
+	// Omitted expires_in is clamped to the parent's expiry.
+	w, m := e.do("POST", "/auth/tokens", `{"name":"x","abilities":["read"]}`, h...)
+	if w.Code != 201 {
+		t.Fatalf("omitted: %d %s", w.Code, w.Body)
+	}
+	id, _, _ := tokens.SplitToken(m["token"].(string))
+	child, _, _ := e.store.FindByID(context.Background(), id)
+	if child.ExpiresAt == nil || child.ExpiresAt.After(*prec.ExpiresAt) {
+		t.Fatalf("child expiry %v parent %v", child.ExpiresAt, prec.ExpiresAt)
+	}
+	// An explicit later expiry is a 422 on expires_in.
+	w, m = e.do("POST", "/auth/tokens", `{"name":"x","abilities":["read"],"expires_in":7200}`, h...)
+	errs, _ := m["errors"].(map[string]any)
+	if w.Code != 422 || errs["expires_in"] == nil {
+		t.Fatalf("later: %d %s", w.Code, w.Body)
+	}
+	// An earlier one is fine.
+	if w, _ := e.do("POST", "/auth/tokens", `{"name":"x","abilities":["read"],"expires_in":600}`, h...); w.Code != 201 {
+		t.Fatalf("earlier: %d %s", w.Code, w.Body)
+	}
+	// A never-expiring parent can mint never-expiring tokens.
+	forever, _ := e.issueExp(t, []string{"read"}, 0)
+	w, m = e.do("POST", "/auth/tokens", `{"name":"x","abilities":["read"]}`, "Authorization", "Bearer "+forever)
+	at, _ := m["access_token"].(map[string]any)
+	if w.Code != 201 || at["expires_at"] != nil {
+		t.Fatalf("forever parent: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestBulkRoutesNeedFullAccessToken(t *testing.T) {
+	e := newRouteEnv(t, nil)
+	limited, lrec := e.issueExp(t, []string{"read"}, 0)
+	empty, _ := e.issueExp(t, nil, 0)
+	victim, _ := e.issueExp(t, []string{"x"}, 0)
+	for _, tok := range []string{limited, empty} {
+		h := []string{"Authorization", "Bearer " + tok}
+		for _, rc := range [][2]string{{"DELETE", "/auth/tokens"}, {"POST", "/auth/logout-everywhere"}} {
+			if w, m := e.do(rc[0], rc[1], "", h...); w.Code != 403 || m["message"] == nil {
+				t.Fatalf("%s %s: %d %s", rc[0], rc[1], w.Code, w.Body)
+			}
+		}
+	}
+	if len(e.revoke.users) != 0 {
+		t.Fatal("RevokeUser ran for a limited token")
+	}
+	if w, _ := e.do("GET", "/auth/tokens", "", "Authorization", "Bearer "+victim); w.Code != 200 {
+		t.Fatalf("a token was revoked: %d", w.Code)
+	}
+	// Single-token management stays open to any token of the same user.
+	if w, _ := e.do("DELETE", "/auth/tokens/"+lrec.ID, "", "Authorization", "Bearer "+limited); w.Code != 200 {
+		t.Fatalf("revoke own: %d", w.Code)
+	}
+	star, _ := e.issueExp(t, []string{"*"}, 0)
+	if w, _ := e.do("DELETE", "/auth/tokens", "", "Authorization", "Bearer "+star); w.Code != 200 {
+		t.Fatalf("star delete-all: %d", w.Code)
+	}
+	star2, _ := e.issueExp(t, []string{"*"}, 0)
+	if w, _ := e.do("POST", "/auth/logout-everywhere", "", "Authorization", "Bearer "+star2); w.Code != 200 {
+		t.Fatalf("star logout-everywhere: %d", w.Code)
+	}
+}
+
+func TestCreateInputHandling(t *testing.T) {
+	e := newRouteEnv(t, nil)
+	h := []string{"X-User", "u1"}
+	if w, _ := e.do("POST", "/auth/tokens", `{"name":"   "}`, h...); w.Code != 422 {
+		t.Fatalf("blank name: %d", w.Code)
+	}
+	if w, _ := e.do("POST", "/auth/tokens", `{"name":"x","abilities":[""]}`, h...); w.Code != 422 {
+		t.Fatalf("empty ability: %d", w.Code)
+	}
+	if w, _ := e.do("POST", "/auth/tokens", `{"name":`, h...); w.Code != 400 {
+		t.Fatalf("malformed: %d", w.Code)
+	}
+	if w, _ := e.do("POST", "/auth/tokens", `{"name":"x","expires_in":1.5}`, h...); w.Code != 400 {
+		t.Fatalf("fractional: %d", w.Code)
+	}
+	w, m := e.do("POST", "/auth/tokens", `{"name":"  padded  ","abilities":["b","a","b","a"]}`, h...)
+	at, _ := m["access_token"].(map[string]any)
+	if w.Code != 201 || at["name"] != "padded" || fmt.Sprint(at["abilities"]) != "[b a]" {
+		t.Fatalf("trim/dedupe: %d %s", w.Code, w.Body)
+	}
+}
+
+// Revoking is idempotent: the owner revoking the same token twice gets 200
+// both times (Store.Revoke reports true for an already revoked own token).
+func TestRevokeSameTokenTwice(t *testing.T) {
+	e := newRouteEnv(t, nil)
+	_, rec := e.issue(t, "u1", nil)
+	for i := 0; i < 2; i++ {
+		if w, _ := e.do("DELETE", "/auth/tokens/"+rec.ID, "", "X-User", "u1"); w.Code != 200 {
+			t.Fatalf("attempt %d: %d", i, w.Code)
+		}
+	}
+}
+
+func TestQuoteTruncatesOnRuneBoundary(t *testing.T) {
+	e := newRouteEnv(t, func(c *tokens.RouteConfig) { c.AllowedAbilities = []string{"read"} })
+	long := strings.Repeat("é", 30) // 60 bytes
+	w, _ := e.do("POST", "/auth/tokens", `{"name":"x","abilities":["`+long+`"]}`, "X-User", "u1")
+	if w.Code != 422 || !json.Valid(w.Body.Bytes()) || strings.Contains(w.Body.String(), "\ufffd") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
 }
