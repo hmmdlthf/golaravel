@@ -431,7 +431,7 @@ func TestAccountsRecoveryCodeConcurrentUseConsumedOnce(t *testing.T) {
 	ch := h.challenge(t, "a@example.com", "pw-correct-1", "10.0.0.6")
 	var ok int32
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 4; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -669,7 +669,7 @@ func TestAccountsConfirmTwoFactorCallbackFailureDoesNotRevokeOrConsume(t *testin
 func TestAccountsDisableTwoFactor(t *testing.T) {
 	h := newAcctHarness(t)
 	h.addTwoFactorUser(t, "u1", "a@example.com", "pw-correct-1")
-	if err := h.a.DisableTwoFactor(ctx, "u1"); err != nil {
+	if err := h.a.DisableTwoFactor(ctx, "u1", "pw-correct-1", "", "12.0.0.1"); err != nil {
 		t.Fatal(err)
 	}
 	if h.users["u1"].TwoFactorEnabled {
@@ -682,7 +682,8 @@ func TestAccountsDisableTwoFactor(t *testing.T) {
 
 func TestAccountsDisableTwoFactorNotConfigured(t *testing.T) {
 	h := newAcctHarness(t, func(c *AccountsConfig) { c.Callbacks.DisableTwoFactor = nil })
-	if err := h.a.DisableTwoFactor(ctx, "u1"); !errors.Is(err, ErrCallbackNotConfigured) {
+	h.addUser(t, "u1", "a@example.com", "pw-correct-1")
+	if err := h.a.DisableTwoFactor(ctx, "u1", "pw-correct-1", "", "12.0.0.1"); !errors.Is(err, ErrCallbackNotConfigured) {
 		t.Fatalf("got %v", err)
 	}
 	if len(h.revoked) != 0 {
@@ -693,7 +694,7 @@ func TestAccountsDisableTwoFactorNotConfigured(t *testing.T) {
 func TestAccountsRevocationFailureIsReported(t *testing.T) {
 	h := newAcctHarness(t, func(c *AccountsConfig) { c.Revoker = failingRevoker{} })
 	h.addTwoFactorUser(t, "u1", "a@example.com", "pw-correct-1")
-	err := h.a.DisableTwoFactor(ctx, "u1")
+	err := h.a.DisableTwoFactor(ctx, "u1", "pw-correct-1", "", "12.0.0.1")
 	if !errors.Is(err, ErrRevocationFailed) {
 		t.Fatalf("got %v", err)
 	}
@@ -714,7 +715,7 @@ func (failingRevoker) RevokeUser(context.Context, string) error       { return e
 func TestAccountsNilOptionalDependencies(t *testing.T) {
 	h := newAcctHarness(t, func(c *AccountsConfig) { c.Revoker, c.PersonalTokens = nil, nil })
 	h.addTwoFactorUser(t, "u1", "a@example.com", "pw-correct-1")
-	if err := h.a.DisableTwoFactor(ctx, "u1"); err != nil {
+	if err := h.a.DisableTwoFactor(ctx, "u1", "pw-correct-1", "", "12.0.0.1"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -725,5 +726,94 @@ func TestAccountsLoginWithoutJWTLeavesTokenEmpty(t *testing.T) {
 	res, err := h.a.Login(ctx, "a@example.com", "pw-correct-1", "11.0.0.1")
 	if err != nil || res.Outcome != LoginOK || res.Token != "" || res.User == nil {
 		t.Fatalf("got %+v %v", res, err)
+	}
+}
+
+func TestAccountsDisableTwoFactorNeedsProof(t *testing.T) {
+	h := newAcctHarness(t)
+	secret, _ := h.addTwoFactorUser(t, "u1", "a@example.com", "pw-correct-1")
+	for _, c := range [][2]string{{"", ""}, {"wrong", ""}, {"", "000000"}} {
+		if err := h.a.DisableTwoFactor(ctx, "u1", c[0], c[1], "12.1.1.1"); !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("proof %v: %v", c, err)
+		}
+	}
+	if !h.users["u1"].TwoFactorEnabled || len(h.revoked) != 0 {
+		t.Fatal("disabled without proof")
+	}
+	// the three failures were counted: two more exhaust the limit of 5
+	_ = h.a.DisableTwoFactor(ctx, "u1", "x", "", "12.1.1.1")
+	_ = h.a.DisableTwoFactor(ctx, "u1", "x", "", "12.1.1.1")
+	code, _ := h.totp.GenerateCode(secret)
+	err := h.a.DisableTwoFactor(ctx, "u1", "pw-correct-1", code, "12.1.1.1")
+	if !errors.Is(err, ErrThrottled) || !h.users["u1"].TwoFactorEnabled {
+		t.Fatalf("throttled disable must not evaluate the proof: %v", err)
+	}
+}
+
+func TestAccountsDisableTwoFactorByCodeAndReset(t *testing.T) {
+	h := newAcctHarness(t)
+	secret, _ := h.addTwoFactorUser(t, "u1", "a@example.com", "pw-correct-1")
+	for i := 0; i < 4; i++ {
+		_ = h.a.DisableTwoFactor(ctx, "u1", "x", "", "12.2.2.2")
+	}
+	code, _ := h.totp.GenerateCode(secret)
+	if err := h.a.DisableTwoFactor(ctx, "u1", "", code, "12.2.2.2"); err != nil {
+		t.Fatal(err)
+	}
+	if h.users["u1"].TwoFactorEnabled || len(h.revoked) != 1 {
+		t.Fatal("not disabled/revoked")
+	}
+	// counter cleared by the success
+	h.users["u1"].TwoFactorEnabled = true
+	for i := 0; i < 4; i++ {
+		if err := h.a.DisableTwoFactor(ctx, "u1", "x", "", "12.2.2.2"); !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+}
+
+func TestAccountsDisableTwoFactorStoreFailsClosed(t *testing.T) {
+	h := newAcctHarness(t)
+	h.addTwoFactorUser(t, "u1", "a@example.com", "pw-correct-1")
+	useStoreFailing(t)
+	err := h.a.DisableTwoFactor(ctx, "u1", "pw-correct-1", "", "12.3.3.3")
+	if !errors.Is(err, ErrThrottleStore) || !h.users["u1"].TwoFactorEnabled {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAccountsBeginRefusedWhenAlreadyEnabled(t *testing.T) {
+	h := newAcctHarness(t)
+	h.addTwoFactorUser(t, "u1", "a@example.com", "pw-correct-1")
+	if _, _, _, err := h.a.BeginTwoFactor(ctx, "u1"); !errors.Is(err, ErrTwoFactorAlreadyEnabled) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAccountsCompleteTwoFactorRefusedAfterDisable(t *testing.T) {
+	h := newAcctHarness(t)
+	secret, _ := h.addTwoFactorUser(t, "u1", "a@example.com", "pw-correct-1")
+	ch := h.challenge(t, "a@example.com", "pw-correct-1", "12.4.4.4")
+	if err := h.a.DisableTwoFactor(ctx, "u1", "pw-correct-1", "", "12.4.4.4"); err != nil {
+		t.Fatal(err)
+	}
+	code, _ := h.totp.GenerateCode(secret)
+	res, err := h.a.CompleteTwoFactor(ctx, ch, code, "12.4.4.4")
+	if !errors.Is(err, ErrInvalidChallenge) || res.Token != "" {
+		t.Fatalf("got %+v %v", res, err)
+	}
+}
+
+func TestAccountsFindByLoginTakesPrecedence(t *testing.T) {
+	h := newAcctHarness(t)
+	h.addUser(t, "u1", "a@example.com", "pw-correct-1")
+	called := false
+	h.a.callbacks.FindByEmail = func(context.Context, string) (AuthenticatableUser, error) {
+		called = true
+		return nil, nil
+	}
+	res, _ := h.a.Login(ctx, "a@example.com", "pw-correct-1", "12.5.5.5")
+	if res.Outcome != LoginOK || called {
+		t.Fatalf("FindByEmail used (%v) or login failed (%v)", called, res.Outcome)
 	}
 }

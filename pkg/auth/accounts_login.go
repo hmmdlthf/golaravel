@@ -136,6 +136,12 @@ func (a *Accounts) success(user AuthenticatableUser) (LoginResult, error) {
 // persisted the consumption. ip is unused by the default limits (the key is
 // the user id) and kept for limiter options.
 //
+// A code that is not a valid TOTP code is retried as a recovery code, so a
+// mistyped TOTP code costs one recovery-code lookup (no extra throttle hit).
+// The replay map, the per-user recovery lock and the pending-setup map are
+// in-process only: with several instances, make UpdateRecoveryCodes a
+// compare-and-swap on the stored codes so one code cannot be consumed twice.
+//
 // Failures: ErrInvalidChallenge, ErrInvalidCode, *ThrottledError, and
 // faults; the result's Outcome is LoginBadCredentials or LoginThrottled.
 func (a *Accounts) CompleteTwoFactor(ctx context.Context, challenge, code, ip string) (LoginResult, error) {
@@ -153,6 +159,9 @@ func (a *Accounts) CompleteTwoFactor(ctx context.Context, challenge, code, ip st
 	user, err := a.callbacks.FindByID(ctx, userID)
 	if err != nil || isNilUser(user) {
 		return bad, ErrInvalidChallenge
+	}
+	if !user.IsTwoFactorEnabled() || user.GetTwoFactorSecret() == "" {
+		return bad, ErrInvalidChallenge // 2FA was turned off since the challenge
 	}
 	ok, retry, terr := a.throttle.Check("2fa", userID, ip)
 	if !ok {
@@ -209,7 +218,23 @@ func (a *Accounts) consumeRecoveryCode(ctx context.Context, userID, code string)
 // for a QR code and 8 plain recovery codes to show once. Nothing is stored
 // on the user yet. The setup waits (in this process's memory, 15 minutes)
 // for ConfirmTwoFactor; calling Begin again replaces it.
+//
+// It refuses with ErrTwoFactorAlreadyEnabled when 2FA is already on (stricter
+// than WorkflowController, which allows it): replacing a secret needs
+// DisableTwoFactor, with proof, first. The transport must still authenticate
+// the caller. After ConfirmTwoFactor the transport must issue a fresh
+// token or session, since the user's older ones are revoked.
 func (a *Accounts) BeginTwoFactor(ctx context.Context, userID string) (secret, uri string, recovery []string, err error) {
+	if a.callbacks.FindByID == nil {
+		return "", "", nil, ErrLookupNotConfigured
+	}
+	u, err := a.callbacks.FindByID(ctx, userID)
+	if err != nil || isNilUser(u) {
+		return "", "", nil, ErrUserNotFound
+	}
+	if u.IsTwoFactorEnabled() {
+		return "", "", nil, ErrTwoFactorAlreadyEnabled
+	}
 	secret, err = a.totp.GenerateSecret()
 	if err != nil {
 		return "", "", nil, fmt.Errorf("auth: generate 2FA secret: %w", err)
@@ -234,7 +259,9 @@ func (a *Accounts) BeginTwoFactor(ctx context.Context, userID string) (secret, u
 // a valid TOTP code for its secret (ErrInvalidCode otherwise, ErrNoPendingTwoFactor
 // without a live setup). It stores the secret and the hashes of the recovery
 // codes shown at Begin through EnableTwoFactor, then ends the user's older
-// JWTs, personal access tokens and sessions.
+// JWTs, personal access tokens and sessions (the caller's own included: the
+// transport must issue a fresh token or session). ErrRevocationFailed means
+// the change was applied but revocation failed.
 func (a *Accounts) ConfirmTwoFactor(ctx context.Context, userID, code string) error {
 	a.pendingMu.Lock()
 	p, ok := a.pending[userID]
@@ -261,11 +288,38 @@ func (a *Accounts) ConfirmTwoFactor(ctx context.Context, userID, code string) er
 	return a.revokeCredentials(ctx, userID)
 }
 
-// DisableTwoFactor turns 2FA off and ends the user's older JWTs, personal
-// access tokens and sessions. Proving the caller may do it (password, a
-// current code, or confirm.Require) is the transport's job: this method
-// takes no proof.
-func (a *Accounts) DisableTwoFactor(ctx context.Context, userID string) error {
+// DisableTwoFactor turns 2FA off for a user who proves it is them: the
+// current password, or a current TOTP code (same combinations as
+// WorkflowController). The attempt is counted on the "2fa" throttle before
+// the proof is evaluated (a throttled attempt returns *ThrottledError
+// without looking at it), and the counter is reset on success. A wrong or
+// missing proof returns ErrInvalidCode, the same for every cause; a limiter
+// failure denies. On success it ends the user's older JWTs, personal access
+// tokens and sessions, the caller's own included: the transport must issue
+// a fresh token or session. ErrRevocationFailed means the change was applied
+// but revocation failed.
+func (a *Accounts) DisableTwoFactor(ctx context.Context, userID, password, code, ip string) error {
+	if a.callbacks.FindByID == nil {
+		return ErrLookupNotConfigured
+	}
+	user, err := a.callbacks.FindByID(ctx, userID)
+	if err != nil || isNilUser(user) {
+		return ErrUserNotFound
+	}
+	ok, retry, terr := a.throttle.Check("2fa", userID, ip)
+	if !ok {
+		_, err := throttleResult(retry, terr)
+		return err
+	}
+	confirmed := password != "" && checkPasswordConstantTime(user, password)
+	if !confirmed && code != "" {
+		matched, step := a.totp.VerifyCodeStep(user.GetTwoFactorSecret(), code)
+		confirmed = matched && a.replay.accept(userID, step)
+	}
+	if !confirmed {
+		return ErrInvalidCode
+	}
+	a.throttle.Reset("2fa", userID, ip)
 	if a.callbacks.DisableTwoFactor == nil {
 		return fmt.Errorf("%w: DisableTwoFactor", ErrCallbackNotConfigured)
 	}

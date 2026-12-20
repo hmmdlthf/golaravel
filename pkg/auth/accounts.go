@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"sync"
 	"time"
@@ -29,6 +30,10 @@ var (
 	// ConfirmTwoFactor return for a wrong, already used or replayed code.
 	// ErrNoPendingTwoFactor: ConfirmTwoFactor without a live BeginTwoFactor.
 	ErrNoPendingTwoFactor = errors.New("auth: no two-factor setup in progress")
+	// ErrTwoFactorAlreadyEnabled: BeginTwoFactor on a user who has 2FA on.
+	ErrTwoFactorAlreadyEnabled = errors.New("auth: two-factor authentication is already enabled")
+	// ErrUserNotFound: the user id does not resolve.
+	ErrUserNotFound = errors.New("auth: user not found")
 	// ErrLookupNotConfigured: the callback that finds users is not set.
 	ErrLookupNotConfigured = errors.New("auth: user lookup not configured")
 	// ErrCallbackNotConfigured: a callback needed to do the change safely is
@@ -86,7 +91,8 @@ type AccountsConfig struct {
 
 // Accounts owns the decisions of login and two-factor authentication
 // without any HTTP: callers pass plain values and switch on typed results.
-// WorkflowController keeps its own copy of this logic until it is rewritten
+// The replay map, per-user recovery lock and pending 2FA setups are in
+// process memory only. WorkflowController keeps its own copy of this logic until it is rewritten
 // on top of Accounts.
 type Accounts struct {
 	callbacks WorkflowCallbacks
@@ -156,6 +162,8 @@ func NewAccounts(cfg AccountsConfig) *Accounts {
 	}
 	if secret != "" {
 		a.challenge = NewTwoFactorChallengeBroker(secret)
+	} else {
+		slog.Warn("auth: Accounts has no JWT secret or ChallengeSecret; two-factor logins will fail")
 	}
 	return a
 }
