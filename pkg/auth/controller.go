@@ -48,6 +48,11 @@ func (u *SimpleWorkflowUser) IsEmailVerified() bool     { return u.EmailVerified
 
 // WorkflowCallbacks defines user persistence hooks for Ent ORM or custom databases.
 type WorkflowCallbacks struct {
+	// FindByLogin finds a user by the login identifier the user typed
+	// (an email by default, a name for panels). Optional: auth.Accounts
+	// falls back to FindByEmail when it is nil. WorkflowController does not
+	// use it yet.
+	FindByLogin         func(ctx context.Context, identifier string) (AuthenticatableUser, error)
 	FindByEmail         func(ctx context.Context, email string) (AuthenticatableUser, error)
 	FindByID            func(ctx context.Context, id string) (AuthenticatableUser, error)
 	CreateUser          func(ctx context.Context, email, passwordHash, name string) (AuthenticatableUser, error)
