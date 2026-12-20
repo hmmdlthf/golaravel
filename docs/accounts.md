@@ -14,6 +14,7 @@ map the result to JSON), and HTML transports call the same service:
 ```go
 ctrl := auth.NewWorkflowController(cfg)
 accounts := ctrl.Accounts() // the service the JSON routes use
+jwt := ctrl.JWT()           // the manager that issues and verifies its tokens
 
 // or build one for an HTML transport:
 accounts := auth.NewAccounts(auth.AccountsConfig{
@@ -108,6 +109,17 @@ claims, and `WorkflowController` does the same after confirming or disabling 2FA
 same user minted in that second, which is not the caller's, can still work for up to that second. Revocation
 is opt-in: with no `Revoker` JWTs stay stateless and revoke nothing.
 
+Revocation is only read where a `JWTManager` was told to check it: call `jwt.RevokedUsingErr(revocations.Check)`
+on every manager that verifies tokens (the controller's, `ctrl.JWT()`, already does; see
+[Access tokens](./access-tokens.md)), or the revocations written here are never read by your own guards.
+
+Known limitation: an impersonating session (see [Impersonation](./impersonation.md)) is indexed under the
+target user's id, so revoking the admin's credentials does not end an in-flight impersonating session.
+
+Recommendation: gate two-factor enable/confirm and token creation with `confirm.Require`
+([Password confirmation](./password-confirmation.md)); a stolen JWT could otherwise start them without the
+password.
+
 `ErrRevocationFailed` does not undo the change. The controller answers `500` with a message saying so, logs
 it, and never answers a quiet `200`.
 
@@ -120,8 +132,9 @@ their own action:
   transport issues one with the JWT manager. `WorkflowController` puts it in the answer as `"token"`.
 - Session callers (a session guard in front of the handler): after `DestroyUserSessions` the transport calls
   `auth.Login(c, user)` to start a **new** session. The controller does this and sets no `"token"`.
-- A caller on a personal access token passes no JWT claims; that token is revoked, so the answer carries a
-  JWT and `"access_token_revoked": true` (when `WorkflowConfig.PersonalTokens` is set).
+- A caller on a personal access token passes no JWT claims; that token is revoked and **no JWT is minted**
+  for it (a token limited to some abilities must not become a full login). The answer carries only
+  `"access_token_revoked": true`; the caller logs in again.
 
 ## What runs in process memory
 

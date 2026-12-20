@@ -238,9 +238,10 @@ func (a *Accounts) FinishPasswordReset(ctx context.Context, email, token, newPas
 // The caller stays logged in through the returned token: a fresh JWT issued
 // after the cut (empty with no JWT manager; then the transport must start a
 // new session, as DestroyUserSessions also ended the caller's). A caller who
-// used a personal access token passes nil claims and gets the same fresh JWT;
-// the transport must tell them that the access token they used no longer
-// works.
+// used a personal access token passes nil claims; the transport must NOT hand
+// them the returned JWT (an ability-limited token must not become a full
+// login) and must tell them that the access token they used no longer works,
+// so they log in again.
 //
 // Errors: *InvalidInputError, ErrUserNotFound, ErrInvalidCredentials (wrong
 // current password), *ThrottledError / ErrThrottleStore, and

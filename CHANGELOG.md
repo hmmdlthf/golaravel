@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   personal access tokens and sessions when a credential changes (`ErrRevocationFailed` when that fails
   after the change was applied). `ConfirmTwoFactorWithRecovery` also returns the stored recovery codes.
   `WorkflowController.Accounts()` exposes the service. See `docs/accounts.md`.
+- **`pkg/auth`**: `WorkflowController.JWT()` returns the controller's `JWTManager`. Revocation only takes
+  effect on managers that called `RevokedUsingErr(revocations.Check)`; documented.
 - **`pkg/auth` `Throttle`** (`NewThrottle`, `WithIPLimit`, `ErrThrottleStore`): one place for the login,
   two-factor and reset-email limits (same defaults and variables as before), counted atomically before the
   check, reset on success, fail closed when the limiter store fails.
@@ -67,6 +69,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tokens are revoked when a Revoker or access tokens are configured).
 
 ### Security
+
+- **`pkg/auth`**: credential-change handlers (2FA confirm and disable, change-password) no longer mint a JWT
+  for a caller on a personal access token; the answer is `access_token_revoked: true` and the caller logs in
+  again. Before, an ability-limited token could walk away with a full 24 hour JWT.
+- **`pkg/auth/tokens`**: 401 and 403 answers of `Require`, the routes and logout-everywhere now carry
+  `Content-Type: application/json` (they were `text/plain`). `POST /auth/logout-everywhere` ends sessions
+  first (a session failure changes nothing) and skips a driver that cannot end sessions by user.
+- Recommendation: gate two-factor enable/confirm and token creation with `confirm.Require`.
 
 - **`pkg/auth`**: the rate limiter fails closed. If the rate-limit store errors, login, the 2FA challenge,
   2FA disable and the reset-email request answer `503` instead of letting the attempt through.

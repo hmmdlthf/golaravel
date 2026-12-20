@@ -429,7 +429,7 @@ func TestAdapterConfirmAndDisableReissueJWT(t *testing.T) {
 	}
 }
 
-// A caller on a personal access token passes no JWT claims: they get a JWT
+// A caller on a personal access token passes no JWT claims: they get no JWT
 // and are told their access token no longer works.
 type fakePAT struct{}
 
@@ -448,8 +448,8 @@ func TestAdapterChangePasswordTellsAccessTokenCallers(t *testing.T) {
 		t.Fatalf("change: %d %s", rec.Code, rec.Body.String())
 	}
 	b := decode(t, rec)
-	if b["access_token_revoked"] != true || b["token"] == "" {
-		t.Fatalf("body: %v", b)
+	if b["access_token_revoked"] != true || b["token"] != nil {
+		t.Fatalf("an access-token caller gets no JWT: %v", b)
 	}
 }
 

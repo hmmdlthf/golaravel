@@ -21,6 +21,16 @@ ctrl := auth.NewWorkflowController(auth.WorkflowConfig{
   time. If the store errors, the token is rejected (fail closed) and the error goes to the `onError` hook.
 - `WorkflowController.Logout` revokes the caller's `jti` until its own expiry. Without a `Revoker` it only
   answers the message and revokes nothing (as before). A failed revoke answers 500, never "logged out".
+- **Every `JWTManager` that verifies tokens must call `RevokedUsingErr(revocations.Check)`.** The controller
+  does it for its own manager (`ctrl.JWT()` returns it). A manager you build yourself for `auth.BearerGuardFunc`,
+  `RouteConfig.JWT` or `BearerGuard` does not, so revocations would be written but never read by that guard:
+
+  ```go
+  jwt := auth.NewJWTManager(secret, 24*time.Hour)
+  jwt.RevokedUsingErr(revocations.Check) // without this the guards below accept revoked tokens
+  guard := auth.BearerGuardFunc(jwt, users) // or tokens.RouteConfig{JWT: jwt, ...}
+  // or reuse the controller's: jwt := ctrl.JWT()
+  ```
 - `JWTManager.RevokedUsingErr(fn)` is the lower-level hook (`RevokedUsing` stays as it is).
 - Call `PruneExpired` on the store now and then (a scheduled job) to delete rows whose token has expired.
 - **Granularity:** "valid after" is whole seconds and the check is strict, so a token issued in the **same
@@ -82,6 +92,9 @@ confirmCfg := confirm.Config{
         if t := tokens.Current(c); t != nil {
             return t.ID // tokens.Record.ID
         }
+        if cl := auth.Claims(c); cl != nil {
+            return cl.Jti // JWT caller
+        }
         return "" // session caller: only the session stamp counts
     },
 }
@@ -116,19 +129,19 @@ name and a token cap hit are 422, a store failure is a generic 500 JSON message 
 
 ### Logout everywhere
 
-`POST /auth/logout-everywhere` calls `Revoker.RevokeUser` (every JWT issued before now), revokes all of the
-user's access tokens, and ends the user's other sessions (`Sessions.DestroyUserSessions`, keeping the current
-session when the request has one; a JWT caller has none, so all sessions end). Then:
+`POST /auth/logout-everywhere` first ends the user's other sessions (`Sessions.DestroyUserSessions`, keeping
+the current session when the request has one; a JWT caller has none, so all sessions end), then calls
+`Revoker.RevokeUser` (every JWT issued before now) and revokes all of the user's access tokens. Then:
 
 - **JWT caller:** the response carries a fresh `token`, issued after the cut.
 - **Session caller:** the current session stays.
 - **Access-token caller:** the token itself is revoked too, and the response says
   `"revoked_current_token": true`; there is no fresh token.
 
-Any store failure is a 500 JSON message, never a success body. The steps run in order, so a failure part-way
-can leave the earlier steps done. The cookie session driver cannot end sessions by user
-(`session.ErrUserSessionsUnsupported`), so with it configured the route answers 500; leave `Sessions` unset
-in that case. **One-second window:** an old JWT issued in the same wall-clock second as the cut survives it, because "valid after" is whole seconds and the comparison is strict. The fresh token returned to a JWT caller is valid for the same reason.
+Any store failure is a 500 JSON message, never a success body. Sessions run first, so a session failure
+changes nothing; a later failure can leave earlier steps done. A session driver that cannot end sessions by
+user (the cookie driver, `session.ErrUserSessionsUnsupported`) is skipped, as `auth.Accounts` does, and the
+rest is still revoked. **One-second window:** an old JWT issued in the same wall-clock second as the cut survives it, because "valid after" is whole seconds and the comparison is strict. The fresh token returned to a JWT caller is valid for the same reason.
 
 ## Security notes
 

@@ -16,8 +16,8 @@ import (
 // listed (kept only until the token's own expiry) or when it was issued
 // strictly before the user's "valid after" time.
 type RevocationStore interface {
-	// RevokeToken lists a jti until expires. Listing one already listed, or
-	// one whose expiry has passed, is a no-op.
+	// RevokeToken lists a jti until expires. Listing one already listed keeps
+	// the later expiry; one whose expiry has passed is a no-op.
 	RevokeToken(ctx context.Context, jti string, expires time.Time) error
 	// RevokeUserBefore sets the user's valid-after time (whole seconds).
 	RevokeUserBefore(ctx context.Context, userID string, t time.Time) error
@@ -121,7 +121,11 @@ func (r *Revocations) RevokeClaims(ctx context.Context, c *auth.JWTClaims) error
 	if c == nil || c.Jti == "" {
 		return errors.New("tokens: token has no jti to revoke")
 	}
-	return r.store.RevokeToken(ctx, c.Jti, time.Unix(c.Exp, 0))
+	err := r.store.RevokeToken(ctx, c.Jti, time.Unix(c.Exp, 0))
+	if err != nil {
+		r.onError(err)
+	}
+	return err
 }
 
 // RevokeUser rejects every token issued to the user before now (whole

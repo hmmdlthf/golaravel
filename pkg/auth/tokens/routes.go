@@ -1,6 +1,7 @@
 package tokens
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -116,7 +117,7 @@ func userID(c *context.Context) (string, bool) {
 }
 
 func unauthenticated(c *context.Context) error {
-	c.AbortWithStatus(http.StatusUnauthorized)
+	c.Abort()
 	return message(c, http.StatusUnauthorized, "Unauthenticated")
 }
 
@@ -288,7 +289,7 @@ func (h *routes) revoke(c *context.Context) error {
 // token. It returns true when it has answered.
 func needsFullAccess(c *context.Context) (bool, error) {
 	if cur := Current(c); cur != nil && !contains(cur.Abilities, "*") {
-		c.AbortWithStatus(http.StatusForbidden)
+		c.Abort()
 		return true, message(c, http.StatusForbidden, "This route needs a full-access login or an access token with the * ability.")
 	}
 	return false, nil
@@ -315,8 +316,8 @@ func (h *routes) revokeAll(c *context.Context) error {
 // every access token and every other session. The caller keeps working: a JWT
 // caller gets a fresh JWT, a session caller keeps its session, an access-token
 // caller loses the token (it is a credential too) and is told so. Any failure
-// is a 500 and never a success body, though earlier steps may already have
-// taken effect.
+// is a 500 and never a success body. Sessions are ended first, so that
+// failure changes nothing; a failure of a later step may leave earlier ones done.
 func (h *routes) logoutEverywhere(c *context.Context) error {
 	uid, ok := userID(c)
 	if !ok {
@@ -326,6 +327,17 @@ func (h *routes) logoutEverywhere(c *context.Context) error {
 		return err
 	}
 	ctx := c.Request.Context()
+	// Sessions first: a failure here changes nothing. A driver that cannot
+	// list sessions by user is skipped, as auth.Accounts does.
+	if h.cfg.Sessions != nil {
+		var except []string
+		if s := session.FromContext(c); s != nil && s.ID() != "" {
+			except = append(except, s.ID())
+		}
+		if err := h.cfg.Sessions.DestroyUserSessions(uid, except...); err != nil && !errors.Is(err, session.ErrUserSessionsUnsupported) {
+			return serverError(c, "end sessions", err)
+		}
+	}
 	if h.cfg.Revoker != nil {
 		if err := h.cfg.Revoker.RevokeUser(ctx, uid); err != nil {
 			return serverError(c, "revoke user JWTs", err)
@@ -333,15 +345,6 @@ func (h *routes) logoutEverywhere(c *context.Context) error {
 	}
 	if err := h.cfg.Store.RevokeAllForUser(ctx, uid); err != nil {
 		return serverError(c, "revoke all access tokens", err)
-	}
-	if h.cfg.Sessions != nil {
-		var except []string
-		if s := session.FromContext(c); s != nil && s.ID() != "" {
-			except = append(except, s.ID())
-		}
-		if err := h.cfg.Sessions.DestroyUserSessions(uid, except...); err != nil {
-			return serverError(c, "end sessions", err)
-		}
 	}
 	resp := map[string]any{"message": "Logged out everywhere."}
 	switch {

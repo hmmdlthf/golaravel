@@ -36,11 +36,20 @@ cfg.Binding = func(c *context.Context) string {
     if t := tokens.Current(c); t != nil {
         return t.ID
     }
+    if cl := auth.Claims(c); cl != nil {
+        return cl.Jti // JWT caller; without this a JWT caller always gets ""
+    }
     return ""
 }
 ```
 
 When `Binding` returns `""` (a session caller) only the session stamp counts.
+
+## Gate the escalation routes
+
+A stolen JWT can start two-factor setup (`two-factor/enable`, `confirm`) or mint access tokens
+(`POST /auth/tokens`) without the password. Apps should put `confirm.Require` in front of those routes (for
+`WorkflowController` mount them behind your own group, as for `tokens.RouteConfig.Confirm`).
 
 ## Wiring rules
 

@@ -48,8 +48,8 @@ func (u *SimpleWorkflowUser) IsEmailVerified() bool      { return u.EmailVerifie
 type WorkflowCallbacks struct {
 	// FindByLogin finds a user by the login identifier the user typed
 	// (an email by default, a name for panels). Optional: auth.Accounts
-	// falls back to FindByEmail when it is nil. WorkflowController's login
-	// uses it when set (the request field is still called "email").
+	// falls back to FindByEmail when it is nil. Accounts.Login uses it for
+	// non-email logins; the JSON login route still requires an email.
 	FindByLogin         func(ctx context.Context, identifier string) (AuthenticatableUser, error)
 	FindByEmail         func(ctx context.Context, email string) (AuthenticatableUser, error)
 	FindByID            func(ctx context.Context, id string) (AuthenticatableUser, error)
@@ -100,7 +100,7 @@ type WorkflowConfig struct {
 	// store failure answers 503 (fail closed).
 	Throttle *Throttle
 	// PersonalTokens, when set, has its tokens revoked when a credential
-	// changes (pkg/auth/tokens.Service implements it).
+	// changes (any store with this method, such as a pkg/auth/tokens.Store).
 	PersonalTokens interface {
 		RevokeAllForUser(ctx context.Context, userID string) error
 	}
@@ -148,6 +148,11 @@ func NewWorkflowController(cfg WorkflowConfig) *WorkflowController {
 // Accounts returns the service the controller delegates to, so other
 // transports (HTML pages, CLI) can share its throttling and state.
 func (ctrl *WorkflowController) Accounts() *Accounts { return ctrl.accounts }
+
+// JWT returns the manager that issues and verifies the controller's tokens.
+// Other guards that verify these tokens must use it, or a manager with the
+// same secret on which RevokedUsingErr(revocations.Check) was called.
+func (ctrl *WorkflowController) JWT() *JWTManager { return ctrl.jwt }
 
 // RegisterRoutes registers the pre-packaged authentication workflow routes on a router group.
 func (ctrl *WorkflowController) RegisterRoutes(r router.RouteRegistrar, prefix ...string) {
@@ -350,6 +355,11 @@ func (ctrl *WorkflowController) reissue(c *gcontext.Context, userID string) (str
 		}
 		return "", Login(c, u)
 	}
+	if Claims(c) == nil {
+		// An access-token caller: no JWT is minted for it (a token limited
+		// to some abilities must not turn into a full login).
+		return "", nil
+	}
 	if claims := Claims(c); claims != nil && ctrl.revoker != nil {
 		if err := ctrl.revoker.RevokeClaims(c.Context(), claims); err != nil {
 			return "", errors.Join(ErrRevocationFailed, err)
@@ -543,17 +553,18 @@ func (ctrl *WorkflowController) TwoFactorConfirm(c *gcontext.Context) error {
 	return c.JSON(http.StatusOK, body)
 }
 
-// addFresh puts the reissued bearer token in body. A caller that came with
-// neither a JWT nor a session used a personal access token: it is told
-// that one was revoked.
+// addFresh puts the reissued bearer token in body. A caller with neither a
+// JWT nor a session used a personal access token: it gets no token, only
+// "access_token_revoked": true, and must log in again.
 func (ctrl *WorkflowController) addFresh(c *gcontext.Context, body map[string]any, token string) {
 	if isSessionCaller(c) {
 		return
 	}
-	body["token"] = token
-	if Claims(c) == nil && ctrl.personalTokens {
+	if Claims(c) == nil {
 		body["access_token_revoked"] = true
+		return
 	}
+	body["token"] = token
 }
 
 // TwoFactorDisable turns off 2FA for the authenticated user.
@@ -725,6 +736,7 @@ func (ctrl *WorkflowController) VerifyEmail(c *gcontext.Context) error {
 func (ctrl *WorkflowController) Logout(c *gcontext.Context) error {
 	if ctrl.revoker != nil {
 		if err := ctrl.revoker.RevokeClaims(c.Request.Context(), Claims(c)); err != nil {
+			slog.Error("auth: logout could not revoke the token", "error", err)
 			return c.JSON(http.StatusInternalServerError, map[string]string{
 				"message": "Could not log out; please try again.",
 			})

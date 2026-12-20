@@ -110,11 +110,11 @@ func Can(c *context.Context, ability string) bool {
 func Require(ability string) context.HandlerFunc {
 	return func(c *context.Context) error {
 		if auth.User(c) == nil {
-			c.AbortWithStatus(http.StatusUnauthorized)
+			c.Abort()
 			return c.JSON(http.StatusUnauthorized, map[string]string{"message": "Unauthenticated"})
 		}
 		if !Can(c, ability) {
-			c.AbortWithStatus(http.StatusForbidden)
+			c.Abort()
 			return c.JSON(http.StatusForbidden, map[string]string{"message": "This access token lacks the required ability"})
 		}
 		return c.Next()

@@ -19,7 +19,8 @@ default:
 - The query carries `s` (subject), `exp` (unix seconds), your params and `sig` (HMAC-SHA256).
 - The **purpose** is mixed into the key but is not in the URL, so a link made for one purpose never verifies
   for another. A wrong purpose looks the same as tampering (`ErrBadSignature`, also matching `ErrPurpose`).
-- Changing, adding or reordering a parameter breaks the signature. A repeated `s`, `exp` or `sig` is
+- Changing or adding a parameter, or reordering the values of a repeated parameter, breaks the signature;
+  the order of different keys does not matter (keys are sorted). A repeated `s`, `exp` or `sig` is
   `ErrMalformed`.
 - **Rotation:** `signed.New(newKey, oldKey)` signs with the first and verifies with all.
 - **Single use:** `s.WithUsed(signed.NewMemoryUsed())` makes the second successful `Verify` return `ErrUsed`.

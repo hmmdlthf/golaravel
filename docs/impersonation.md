@@ -34,6 +34,12 @@ web.POST("/impersonate-leave", func(c *context.Context) error {
 
 // Routes that change credentials:
 web.POST("/password", impersonate.BlockWhileImpersonating(), changePassword)
+
+// The turnkey credential routes (change-password, two-factor enable/confirm/disable, ...) and the token
+// routes (create, delete, logout-everywhere) behave the same way behind a guarded group:
+block := app.Router.Group("", impersonate.BlockWhileImpersonating())
+ctrl.RegisterRoutes(block, "/auth")                 // *auth.WorkflowController
+tokens.RegisterRoutes(block, tokensCfg, "/auth")    // tokens.RouteConfig
 ```
 
 `impersonate.ImpersonatorID(c)` returns the admin's id while impersonating (use it for a banner), else `""`.
@@ -62,6 +68,10 @@ web.POST("/password", impersonate.BlockWhileImpersonating(), changePassword)
 - Put `BlockWhileImpersonating()` on password, two-factor and email-change routes. It answers non-GET/HEAD/OPTIONS
   requests with `403 {"message": "..."}` while impersonating.
 - Audit through `OnChange`.
+- **Known limitation:** an impersonating session is indexed under the TARGET user's id. Revoking the ADMIN's
+  credentials (password change or reset, logout-everywhere) therefore does not end an in-flight impersonating
+  session, and `Leave` restores the admin afterwards. Ending such sessions on an admin credential change is a
+  follow-up.
 
 ## What was not verified
 
