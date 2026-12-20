@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`pkg/auth` `Accounts`** (`NewAccounts`, `AccountsConfig`): the login, two-factor, registration, password
+  reset, password change and email verification decisions without HTTP, with typed outcomes (`LoginOutcome`)
+  and errors, shared by the JSON `WorkflowController` and server-rendered pages. Ends the user's older JWTs,
+  personal access tokens and sessions when a credential changes (`ErrRevocationFailed` when that fails
+  after the change was applied). `ConfirmTwoFactorWithRecovery` also returns the stored recovery codes.
+  `WorkflowController.Accounts()` exposes the service. See `docs/accounts.md`.
+- **`pkg/auth` `Throttle`** (`NewThrottle`, `WithIPLimit`, `ErrThrottleStore`): one place for the login,
+  two-factor and reset-email limits (same defaults and variables as before), counted atomically before the
+  check, reset on success, fail closed when the limiter store fails.
+- **`pkg/auth` `WorkflowController`**: `POST /auth/change-password` (`current_password`, `password`);
+  `WorkflowConfig.Throttle`, `PersonalTokens` and `Sessions`; `WorkflowCallbacks.FindByLogin`. The 2FA
+  confirm, 2FA disable and change-password answers carry a fresh `token`; callers behind a session guard get a
+  new session instead.
 - **`pkg/auth/confirm`**: password confirmation (`Confirm`, `Require`, `RegisterRoute`) for sessions and for JWT or
   access-token clients via a bound, expiring proof in `X-Password-Confirmation`; every attempt is throttled per
   user until a correct password resets it. `Require` can gate the token bulk routes via `RouteConfig.Confirm`
@@ -29,12 +42,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`pkg/auth`**: `WorkflowController` is now a thin adapter over `Accounts`; routes, JSON shapes and status
+  codes are unchanged for legitimate flows. The duplicated login, 2FA, reset and verification code and the
+  helpers only it used are removed (nothing exported is removed).
 - **`pkg/auth`**: `WorkflowController.Logout` revokes the caller's JWT when `WorkflowConfig.Revoker` is set; with
-  none it behaves as before.
+  none it behaves as before (revocation is opt-in: without a store logout revokes nothing).
 - **`pkg/auth`**: `EmailVerificationBroker` signs new verification links with `signed` under the purpose
   `verify-email`. The URL keeps its `id`, `hash`, `expires` and `signature` parameters and the public methods
-  are unchanged. Links emailed before the upgrade still verify through the legacy check, which is deprecated
-  and will be removed no earlier than the next major version.
+  are unchanged. Links emailed before the upgrade still verify through the legacy check. With an empty secret
+  the legacy check is refused (an empty HMAC key is forgeable).
+- **`pkg/auth`**: password reset finish answers the same `422` for a wrong token, an unknown address and a
+  vanished user (it answered `404 User not found` for the last). Verification links answer one `403` for every
+  invalid case; extra or repeated query parameters, or a changed email address, invalidate a link. 2FA confirm
+  uses the secret issued by enable (kept in process memory for 15 minutes); the recovery codes shown at enable
+  are the ones stored. Missing callbacks (`CreateUser`, `UpdatePassword`, `EnableTwoFactor`,
+  `MarkEmailVerified`) answer `500` instead of pretending success.
+
+### Security
+
+- **`pkg/auth`**: the rate limiter fails closed. If the rate-limit store errors, login, the 2FA challenge,
+  2FA disable and the reset-email request answer `503` instead of letting the attempt through.
+- **`pkg/auth`**: every guess is counted before it is checked (atomic `Hit`), and a successful login resets
+  the login counter.
+- **`pkg/auth`**: `POST /auth/two-factor/enable` answers `409` while 2FA is on (`ErrTwoFactorAlreadyEnabled`);
+  replacing a secret needs the password or a current code first. Disabling needs the password or a current
+  code; recovery codes do not count.
+- **`pkg/auth`**: changing a password, resetting it, or enabling or disabling 2FA ends the user's older JWTs,
+  personal access tokens and sessions, the caller's own included, then issues the caller a fresh token or
+  session. If ending them fails the answer is a `500` saying the change was applied.
+- **`pkg/auth`**: password reset no longer reveals whether an address has an account (see Changed).
+
+### Deprecated
+
+- **`pkg/auth`**: the legacy HMAC email verification link signature (`id|hash|expires`), still accepted so
+  links emailed before the upgrade verify. It will be removed no earlier than the next major version.
 
 ---
 

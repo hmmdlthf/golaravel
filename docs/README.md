@@ -77,6 +77,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
     - JWT revocation, personal access tokens and logout everywhere (`pkg/auth/tokens`; see **[Access tokens](./access-tokens.md)**)
     - Sign in as another user, session only (`pkg/auth/impersonate`; see **[Impersonation](./impersonation.md)**)
     - Password confirmation for sessions and tokens (`pkg/auth/confirm`; see **[Password confirmation](./password-confirmation.md)**)
+    - Login, two-factor, reset and verification logic shared by JSON and HTML transports (`auth.Accounts`; see **[Accounts](./accounts.md)**)
 
 12. **[Socialite & OAuth2 Multi-Provider Authentication (PRD §4.2)](./socialite-oauth.md)**
     - Multi-Provider Drivers (GitHub, Google, Discord, Generic OAuth2/OIDC)
