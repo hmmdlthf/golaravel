@@ -355,3 +355,15 @@ if err == nil && res.Matches(user.Email) {
   sign-in screen offers only those.
 - `MemoryStore` serves a single process. With several instances, use `CacheStore` over Redis or the SQL
   cache.
+
+## Signed links and email verification
+
+`EmailVerificationBroker` signs verification links with `pkg/auth/signed` (purpose `verify-email`). The URL
+still carries `id`, `hash`, `expires` and `signature`, so handlers that read those parameters keep working.
+`VerifySignature` checks the expiry first, then the new signature, then the deprecated legacy signature, so
+links emailed before the upgrade stay valid until they expire. The email is hashed exactly as given: an
+upper-case or padded address, or a link with a changed parameter, fails the signature (it does not panic).
+For links of your own, see [Signed URLs](./signed-urls.md).
+
+**Not verified:** gofilament and gopos were not re-tested against the new links; only this repository's tests
+ran. SQL stores are not involved here, so MySQL and Postgres do not apply.

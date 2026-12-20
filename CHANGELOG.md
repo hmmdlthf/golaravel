@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`pkg/auth/signed`**: tamper-proof, expiring links (`Signer`, `Sign`, `URL`, `Verify`, `SignDetached`,
+  `VerifyDetached`), purpose-bound, with key rotation and optional single use (`WithUsed`). See
+  `docs/signed-urls.md`.
+
+### Changed
+
+- **`pkg/auth`**: `EmailVerificationBroker` signs new verification links with `signed` under the purpose
+  `verify-email`. The URL keeps its `id`, `hash`, `expires` and `signature` parameters and the public methods
+  are unchanged. Links emailed before the upgrade still verify through the legacy check, which is deprecated
+  and will be removed no earlier than the next major version.
+
 ---
 
 ## [v1.43.0] - 2026-12-14

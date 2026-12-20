@@ -73,6 +73,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
     - Password Hashing (Argon2id & Bcrypt)
     - Authorization Gates & Policies
     - Built-in Middlewares (CSRF, CORS, RateLimiter, SecureHeaders)
+    - Signed, expiring links (`pkg/auth/signed`; see **[Signed URLs](./signed-urls.md)**)
 
 12. **[Socialite & OAuth2 Multi-Provider Authentication (PRD §4.2)](./socialite-oauth.md)**
     - Multi-Provider Drivers (GitHub, Google, Discord, Generic OAuth2/OIDC)
