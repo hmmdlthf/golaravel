@@ -142,6 +142,8 @@ ctrl.RegisterRoutes(app.Router, "/auth")
 
 To make JWTs revocable, add personal access tokens and mount token routes, see [Access tokens](./access-tokens.md).
 
+For admins signing in as another user on a session, see [Impersonation](./impersonation.md).
+
 ---
 
 ## 5. Authorization Gates & Policies

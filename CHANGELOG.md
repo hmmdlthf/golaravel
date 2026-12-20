@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   access tokens (`Issuer`, `Store` memory and SQL, `Guard`, `Current`, `Can`, `Require`) with abilities, and
   optional routes (`RegisterRoutes`: list, create, revoke one, revoke all, `POST /auth/logout-everywhere`)
   with a per-user cap of live tokens (default 50). See `docs/access-tokens.md`.
+- **`pkg/auth/impersonate`**: session-only "sign in as" (`Manager.Start`, `Leave`, `ImpersonatorID`,
+  `BlockWhileImpersonating`): no nesting, no self, `Can` required, session id regenerated, `OnChange` for audit.
+  See `docs/impersonation.md`.
 
 ### Changed
 
