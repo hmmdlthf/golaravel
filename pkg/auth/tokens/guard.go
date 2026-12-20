@@ -2,6 +2,7 @@ package tokens
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -48,6 +49,11 @@ func Guard(s Store, p auth.UserProvider) auth.GuardFunc {
 		ctx := c.Request.Context()
 		rec, hash, err := s.FindByID(ctx, id)
 		if err != nil {
+			if !errors.Is(err, ErrNotFound) {
+				// A broken store is an operator problem, not a bad token. The
+				// id and secret are never logged.
+				log.Printf("tokens: access token lookup failed: %v", err)
+			}
 			hash = dummyHash
 		}
 		match := VerifySecret(secret, hash)
@@ -59,7 +65,11 @@ func Guard(s Store, p auth.UserProvider) auth.GuardFunc {
 			return nil, ErrInvalidToken
 		}
 		user, err := p.FindByID(rec.UserID)
-		if err != nil || user == nil {
+		if err != nil {
+			log.Printf("tokens: access token user lookup failed: %v", err)
+			return nil, ErrInvalidToken
+		}
+		if user == nil {
 			return nil, ErrInvalidToken
 		}
 		_ = s.Touch(ctx, rec.ID, now) // best-effort; never fails the request

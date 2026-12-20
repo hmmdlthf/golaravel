@@ -1,9 +1,14 @@
 package tokens_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -203,5 +208,60 @@ func TestWildcard(t *testing.T) {
 	}
 	if tokens.Can(gctx.NewContext(), "x") != true {
 		t.Fatal("non-token login must pass")
+	}
+}
+
+// errStoreFind fails FindByID with a non-ErrNotFound error.
+type errStoreFind struct {
+	tokens.Store
+	err error
+}
+
+func (e errStoreFind) FindByID(context.Context, string) (tokens.Record, string, error) {
+	return tokens.Record{}, "", e.err
+}
+
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return &buf
+}
+
+func TestGuardLogsStoreErrorsWithoutSecret(t *testing.T) {
+	s := tokens.NewMemoryStore()
+	plain, rec := issue(t, s, nil, time.Time{})
+	_, secret, _ := tokens.SplitToken(plain)
+
+	buf := captureLog(t)
+	bad := errStoreFind{Store: s, err: errors.New("connection refused")}
+	w, c := run("Bearer "+plain, auth.MultiGuard(tokens.Guard(bad, provider())), ok)
+	if w.Code != 401 || auth.User(c) != nil {
+		t.Fatalf("store error must reject: %d", w.Code)
+	}
+	if _, err := tokens.Guard(bad, provider())(c); !errors.Is(err, tokens.ErrInvalidToken) {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(buf.String(), "connection refused") {
+		t.Fatalf("store error not logged: %q", buf.String())
+	}
+	if strings.Contains(buf.String(), secret) || strings.Contains(buf.String(), rec.ID) {
+		t.Fatalf("log leaks the id or secret: %q", buf.String())
+	}
+
+	// An unknown id (ErrNotFound) is normal and not logged.
+	buf.Reset()
+	run("Bearer nope|"+secret, auth.MultiGuard(tokens.Guard(s, provider())), ok)
+	if buf.Len() != 0 {
+		t.Fatalf("ErrNotFound logged: %q", buf.String())
+	}
+
+	// A failing user provider is logged too.
+	buf.Reset()
+	failing := auth.UserProviderFunc(func(string) (auth.Authenticatable, error) { return nil, errors.New("users db down") })
+	w, _ = run("Bearer "+plain, auth.MultiGuard(tokens.Guard(s, failing)), ok)
+	if w.Code != 401 || !strings.Contains(buf.String(), "users db down") || strings.Contains(buf.String(), secret) {
+		t.Fatalf("provider error: %d %q", w.Code, buf.String())
 	}
 }

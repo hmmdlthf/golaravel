@@ -138,6 +138,9 @@ ctrl.RegisterRoutes(app.Router, "/auth")
 | `/auth/forgot-password` | `POST` | Generates reset token and dispatches reset notification |
 | `/auth/reset-password` | `POST` | Validates reset token and updates password |
 | `/auth/verify-email` | `GET` | Validates HMAC signature and marks email as verified |
+| `/auth/logout` | `POST` | Answers the logout message; with `WorkflowConfig.Revoker` set it also revokes the caller's JWT (a failed revoke is a 500). Without one it revokes nothing. |
+
+To make JWTs revocable, add personal access tokens and mount token routes, see [Access tokens](./access-tokens.md).
 
 ---
 
@@ -367,3 +370,14 @@ For links of your own, see [Signed URLs](./signed-urls.md).
 
 **Not verified:** gofilament and gopos were not re-tested against the new links; only this repository's tests
 ran. SQL stores are not involved here, so MySQL and Postgres do not apply.
+
+## Revocation and access tokens
+
+With a `Revoker` (`tokens.NewRevocations(store, nil)`) set on `WorkflowConfig`, every verified JWT is checked
+against the revocation store, `Logout` revokes the caller's token, and a store error rejects the token (fail
+closed). With none, JWTs stay stateless and logout revokes nothing. Personal access tokens, the `/auth/tokens`
+routes and `POST /auth/logout-everywhere` are described in [Access tokens](./access-tokens.md), including the
+whole-second granularity of "valid after" (a token issued in the same second as the cut survives it).
+
+**Not verified:** MySQL and Postgres were not executed for the SQL stores, and gofilament and the apps were not
+re-tested.

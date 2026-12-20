@@ -14,9 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pkg/auth/signed`**: tamper-proof, expiring links (`Signer`, `Sign`, `URL`, `Verify`, `SignDetached`,
   `VerifyDetached`), purpose-bound, with key rotation and optional single use (`WithUsed`). See
   `docs/signed-urls.md`.
+- **`pkg/auth/tokens`**: JWT revocation (`Revocations`, memory and SQL `RevocationStore`) behind the new
+  `auth.Revoker` interface and `JWTManager.RevokedUsingErr` (a failing check rejects the token). Personal
+  access tokens (`Issuer`, `Store` memory and SQL, `Guard`, `Current`, `Can`, `Require`) with abilities, and
+  optional routes (`RegisterRoutes`: list, create, revoke one, revoke all, `POST /auth/logout-everywhere`)
+  with a per-user cap of live tokens (default 50). See `docs/access-tokens.md`.
 
 ### Changed
 
+- **`pkg/auth`**: `WorkflowController.Logout` revokes the caller's JWT when `WorkflowConfig.Revoker` is set; with
+  none it behaves as before.
 - **`pkg/auth`**: `EmailVerificationBroker` signs new verification links with `signed` under the purpose
   `verify-email`. The URL keeps its `id`, `hash`, `expires` and `signature` parameters and the public methods
   are unchanged. Links emailed before the upgrade still verify through the legacy check, which is deprecated
