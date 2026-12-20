@@ -87,3 +87,27 @@ func signRaw(m *JWTManager, claims string) string {
 	c := base64.RawURLEncoding.EncodeToString([]byte(claims))
 	return h + "." + c + "." + base64.RawURLEncoding.EncodeToString(m.sign(h+"."+c))
 }
+
+func TestRevokedUsingErr(t *testing.T) {
+	var verdict bool
+	var ferr error
+	m := NewJWTManager("secret-secret-secret", time.Hour).RevokedUsingErr(func(c *JWTClaims) (bool, error) { return verdict, ferr })
+	tok, _ := m.GenerateToken("1")
+	if _, err := m.VerifyToken(tok); err != nil {
+		t.Fatalf("clean: %v", err)
+	}
+	verdict = true
+	if _, err := m.VerifyToken(tok); !errors.Is(err, ErrTokenRevoked) {
+		t.Fatalf("revoked: %v", err)
+	}
+	verdict, ferr = false, errors.New("store down")
+	if _, err := m.VerifyToken(tok); !errors.Is(err, ErrTokenRevoked) {
+		t.Fatalf("error must fail closed: %v", err)
+	}
+	// The legacy hook still works alongside.
+	m2 := NewJWTManager("secret-secret-secret", time.Hour).RevokedUsing(func(*JWTClaims) bool { return true })
+	tok2, _ := m2.GenerateToken("1")
+	if _, err := m2.VerifyToken(tok2); !errors.Is(err, ErrTokenRevoked) {
+		t.Fatalf("legacy: %v", err)
+	}
+}
