@@ -47,6 +47,9 @@ var (
 	ErrBadPassword = errors.New("confirm: wrong password")
 	// ErrThrottled means too many wrong passwords; try again later.
 	ErrThrottled = errors.New("confirm: too many attempts")
+	// ErrUnavailable means the throttle store failed; the attempt is denied
+	// (fail closed) and the password is not checked.
+	ErrUnavailable = errors.New("confirm: throttle unavailable")
 	// ErrNoSession means Confirm was called without session middleware.
 	ErrNoSession = errors.New("confirm: no session")
 )
@@ -108,11 +111,16 @@ func verify(user auth.Authenticatable, password string, check Checker) (retry ti
 		return 0, ErrBadPassword
 	}
 	key := userKey(user.GetAuthIdentifier())
-	if res, e := ratelimit.Status(key, auth.LoginAttempts, auth.LoginWindow); e == nil && !res.Allowed {
+	// Record the attempt first (atomic) and decide from its result, so
+	// parallel guesses cannot all pass a separate check.
+	res, e := ratelimit.Hit(key, auth.LoginAttempts, auth.LoginWindow)
+	if e != nil {
+		return 0, ErrUnavailable
+	}
+	if !res.Allowed {
 		return res.RetryAfter, ErrThrottled
 	}
 	if !check(user, password) {
-		_, _ = ratelimit.Hit(key, auth.LoginAttempts, auth.LoginWindow)
 		return 0, ErrBadPassword
 	}
 	_ = ratelimit.Reset(key)
@@ -139,7 +147,9 @@ func formatProof(exp time.Time, sig string) string {
 	return strconv.FormatInt(exp.Unix(), 10) + "." + sig
 }
 
-func (cfg Config) validProof(proof, binding string) bool {
+func subject(binding, userID string) string { return binding + "|" + userID }
+
+func (cfg Config) validProof(proof, binding, userID string) bool {
 	if cfg.Signer == nil || binding == "" || proof == "" {
 		return false
 	}
@@ -152,7 +162,7 @@ func (cfg Config) validProof(proof, binding string) bool {
 		return false
 	}
 	exp := time.Unix(secs, 0)
-	if !cfg.Signer.VerifyDetached(purpose, binding, exp, nil, proof[i+1:]) {
+	if !cfg.Signer.VerifyDetached(purpose, subject(binding, userID), exp, nil, proof[i+1:]) {
 		return false
 	}
 	return !cfg.now().After(exp)
@@ -163,7 +173,8 @@ func (cfg Config) sessionFresh(c *context.Context) bool {
 	if sess == nil || !sess.Has(sessionStamp) {
 		return false
 	}
-	if u := auth.User(c); u != nil && sess.GetString(sessionStampID) != u.GetAuthIdentifier() {
+	u := auth.User(c)
+	if u == nil || sess.GetString(sessionStampID) != u.GetAuthIdentifier() {
 		return false
 	}
 	at := time.Unix(int64(sess.GetInt(sessionStamp)), 0)
@@ -180,7 +191,7 @@ func Require(cfg Config) context.HandlerFunc {
 		if cfg.sessionFresh(c) {
 			return c.Next()
 		}
-		if b := cfg.binding(c); b != "" && cfg.validProof(c.Header(ProofHeader), b) {
+		if u, b := auth.User(c), cfg.binding(c); u != nil && b != "" && cfg.validProof(c.Header(ProofHeader), b, u.GetAuthIdentifier()) {
 			return c.Next()
 		}
 		if cfg.RedirectTo != "" && strings.Contains(c.Header("Accept"), "text/html") {
@@ -217,8 +228,11 @@ func RegisterRoute(r router.RouteRegistrar, cfg Config, check Checker, prefix ..
 		if err := c.BindJSON(&req); err != nil || req.Password == "" {
 			return c.JSON(422, map[string]any{"message": "The password field is required."})
 		}
-		retry, err := verify(auth.User(c), req.Password, check)
+		user := auth.User(c)
+		retry, err := verify(user, req.Password, check)
 		switch {
+		case errors.Is(err, ErrUnavailable):
+			return c.JSON(503, map[string]any{"message": "Password confirmation is temporarily unavailable."})
 		case errors.Is(err, ErrThrottled):
 			secs := int(math.Ceil(retry.Seconds()))
 			if secs < 1 {
@@ -235,7 +249,7 @@ func RegisterRoute(r router.RouteRegistrar, cfg Config, check Checker, prefix ..
 		}
 		w := cfg.window()
 		exp := cfg.now().Add(w)
-		sig := cfg.Signer.SignDetached(purpose, binding, exp, nil)
+		sig := cfg.Signer.SignDetached(purpose, subject(binding, user.GetAuthIdentifier()), exp, nil)
 		return c.JSON(200, map[string]any{
 			"confirmation": formatProof(exp, sig),
 			"expires_in":   int(w.Seconds()),

@@ -42,9 +42,15 @@ cfg.Binding = func(c *context.Context) string {
 
 When `Binding` returns `""` (a session caller) only the session stamp counts.
 
+## Wiring rules
+
+- `Require` must sit behind your auth guard. A request with no authenticated user is never treated as confirmed: it gets `423`, not `401`.
+- `Binding` must be unique per credential. The user id is also mixed into the signed subject, so a proof cannot move between users even if a binding were shared.
+- Flush the session on logout so a stamp does not outlive the sign-in.
+
 ## Brute-force limits
 
-Wrong passwords, in `Confirm` and on the route, count per user id against `auth.LoginAttempts` per `auth.LoginWindow` (5 per minute by default, the same variables as login). Over the limit `Confirm` returns `ErrThrottled` even for the right password, and the route answers `429` with `Retry-After`. A correct password clears the counter. The counter lives in the configured `ratelimit` store, so use a shared store across instances. The password is never logged or echoed.
+Wrong passwords, in `Confirm` and on the route, count per user id against `auth.LoginAttempts` per `auth.LoginWindow` (5 per minute by default, the same variables as login). Over the limit `Confirm` returns `ErrThrottled` even for the right password, and the route answers `429` with `Retry-After`. Every attempt is recorded first through the store's atomic `Hit`, and the decision comes from that result, so parallel guesses cannot exceed the limit. If the store fails, the attempt is denied without checking the password (`ErrUnavailable`; the route answers `503`). A correct password clears the counter. The counter lives in the configured `ratelimit` store, so use a shared store across instances. The password is never logged or echoed.
 
 ## What was not verified
 

@@ -2,9 +2,12 @@ package confirm
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -244,7 +247,7 @@ func TestProofWithEmptyBindingRejected(t *testing.T) {
 	s := signed.New([]byte("k"))
 	// Forge a proof whose subject is "".
 	exp := time.Now().Add(10 * time.Minute)
-	sig := s.SignDetached(purpose, "", exp, nil)
+	sig := s.SignDetached(purpose, subject("", "1"), exp, nil)
 	forged := formatProof(exp, sig)
 	a := newApp() // session caller: no jti
 	w := a.do("GET", map[string]string{ProofHeader: forged}, asUser("1"), Require(Config{Signer: s}), ok)
@@ -277,5 +280,73 @@ func TestRouteWrongPasswordThrottled(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "secret") {
 		t.Fatal("password echoed")
+	}
+}
+
+func TestStampWithNoUserIsNotFresh(t *testing.T) {
+	ratelimit.Clear()
+	a := newApp()
+	a.do("POST", nil, asUser("1"), confirmH("secret"))
+	w := a.do("GET", nil, Require(Config{}), ok) // no user
+	if w.Code != 423 {
+		t.Fatalf("stamp honoured without a user: %d", w.Code)
+	}
+}
+
+func TestProofNotTransferableBetweenUsers(t *testing.T) {
+	ratelimit.Clear()
+	cfg := Config{Signer: signed.New([]byte("k")), Guard: guardAs("A", "shared")}
+	proof := issue(t, cfg, "shared")
+	a := newApp()
+	w := a.do("GET", map[string]string{ProofHeader: proof}, asUser("B"), withJti("shared"), Require(Config{Signer: cfg.Signer}), ok)
+	if w.Code != 423 {
+		t.Fatalf("user B accepted A's proof: %d", w.Code)
+	}
+}
+
+func TestConcurrentGuessesBounded(t *testing.T) {
+	ratelimit.SetStore(ratelimit.NewMemoryStore())
+	var calls int32
+	check := func(auth.Authenticatable, string) bool { atomic.AddInt32(&calls, 1); return false }
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = verify(&auth.SimpleUser{ID: "c"}, "x", check)
+		}()
+	}
+	wg.Wait()
+	if got := atomic.LoadInt32(&calls); int(got) > auth.LoginAttempts {
+		t.Fatalf("%d password checks, limit %d", got, auth.LoginAttempts)
+	}
+}
+
+type failStore struct{ ratelimit.Store }
+
+func (failStore) Hit(string, int, time.Duration) (ratelimit.Result, error) {
+	return ratelimit.Result{}, errors.New("down")
+}
+
+func TestStoreErrorFailsClosed(t *testing.T) {
+	old := ratelimit.GetStore()
+	ratelimit.SetStore(failStore{old})
+	defer ratelimit.SetStore(old)
+	var calls int32
+	check := func(auth.Authenticatable, string) bool { atomic.AddInt32(&calls, 1); return true }
+	a := newApp()
+	w := a.do("POST", nil, asUser("1"), func(c *context.Context) error {
+		if err := Confirm(c, auth.User(c), "x", check); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("err = %v", err)
+		}
+		return c.JSON(200, nil)
+	})
+	_ = w
+	cfg := Config{Signer: signed.New([]byte("k")), Guard: guardAs("1", "j")}
+	if w := post(routeApp(cfg), "x", nil); w.Code != 503 {
+		t.Fatalf("route status %d, want 503", w.Code)
+	}
+	if atomic.LoadInt32(&calls) != 0 {
+		t.Fatal("checker called while store down")
 	}
 }
