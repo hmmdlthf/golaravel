@@ -148,9 +148,25 @@ The JSON routes, bodies and status codes are unchanged for legitimate flows. Del
 - `POST /auth/two-factor/enable` while 2FA is on answers `409`; disable it with proof first.
 - The reset finish answers the same `422` for a wrong token, an unknown address and a vanished user (it used
   to answer `404 User not found` for the last, which revealed who has an account).
-- `GET /auth/verify-email`: every invalid link is one `403`; a link with an extra or repeated query
-  parameter, or whose user changed address, no longer verifies. A missing `MarkEmailVerified` callback or its
-  error is a `500` (it used to be ignored).
+- `GET /auth/verify-email`: every invalid link is one `403`. Unknown extra parameters (`utm_*`, click
+  tracking) are ignored (the signature covers `id`, `hash` and `expires`), but a repeated or missing one of the
+  four known parameters, or a link for a user who changed address, does not verify. A missing
+  `MarkEmailVerified` callback or its error is a `500` (it used to be ignored). An `AppURL` with a query keeps
+  it and the path is appended to the URL's path. An empty `SecretKey` cannot sign links: the verification
+  mail request answers `500` (`ErrVerificationNotConfigured`).
+- Clients must adopt the `token` returned by 2FA confirm/disable and change-password (older tokens are
+  revoked when a Revoker or access tokens are configured).
+- The challenge endpoint answers `401 "Two-factor challenge token expired or invalid"` also when the user is
+  gone or 2FA was turned off since. The `code` field falls back to a recovery code (trimmed), and the 2FA
+  counter resets on success.
+- Enable needs `FindByID` (`500` without it). Disable refuses a code proof when the stored secret is empty
+  (only the password can prove it then).
+- Missing callbacks now answer `500` where they used to pretend success: `CreateUser` (register),
+  `UpdatePassword` (reset), `EnableTwoFactor` (confirm), `DisableTwoFactor`, `MarkEmailVerified`, and
+  `FindByID`/`FindByEmail`. Forgot-password with neither `FindByEmail` nor `FindByLogin` is a `500` (it used
+  to mail any address).
+- When revoking fails during 2FA confirm, the `500` body includes `recovery_codes`: 2FA is already on and
+  they are the only copy.
 - Confirming 2FA uses the secret `enable` issued (kept by `Accounts`); the `secret` field of the request is
   still required but ignored. A client that generated its own secret is refused.
 - Recovery codes shown at enable are the ones stored and shown again at confirm (it used to generate a new

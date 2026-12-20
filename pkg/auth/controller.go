@@ -75,7 +75,8 @@ type WorkflowController struct {
 	// personalTokens is true when Accounts revokes personal access tokens on
 	// a credential change (WorkflowConfig.PersonalTokens set).
 	personalTokens bool
-	// passwordResets is the broker Accounts uses (same store).
+	// passwordResets is the broker Accounts uses (same store); kept because
+	// an existing test reads ctrl.passwordResets.
 	passwordResets *PasswordResetBroker
 }
 

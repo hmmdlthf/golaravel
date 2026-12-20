@@ -53,10 +53,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the legacy check is refused (an empty HMAC key is forgeable).
 - **`pkg/auth`**: password reset finish answers the same `422` for a wrong token, an unknown address and a
   vanished user (it answered `404 User not found` for the last). Verification links answer one `403` for every
-  invalid case; extra or repeated query parameters, or a changed email address, invalidate a link. 2FA confirm
+  invalid case; extra tracking parameters are ignored, but a repeated known parameter or a changed email
+  address invalidates a link, and an `AppURL` with a query now yields a valid link. 2FA confirm
   uses the secret issued by enable (kept in process memory for 15 minutes); the recovery codes shown at enable
   are the ones stored. Missing callbacks (`CreateUser`, `UpdatePassword`, `EnableTwoFactor`,
-  `MarkEmailVerified`) answer `500` instead of pretending success.
+  `MarkEmailVerified`) answer `500` instead of pretending success; forgot-password with no lookup callback
+  is a `500` (it used to mail any address); an empty `SecretKey` makes the verification mail a `500`.
+  Enable needs `FindByID`. The challenge endpoint answers `401 "Two-factor challenge token expired or
+  invalid"` when the user is gone or 2FA was turned off, its `code` falls back to a recovery code (trimmed)
+  and a success resets the 2FA counter. Disable refuses a code proof when the stored secret is empty. On a
+  revocation failure during 2FA confirm the `500` body includes `recovery_codes`.
+- **`pkg/auth`**: clients must adopt the `token` returned by 2FA confirm/disable and change-password (older
+  tokens are revoked when a Revoker or access tokens are configured).
 
 ### Security
 

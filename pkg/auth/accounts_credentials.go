@@ -297,7 +297,18 @@ func (a *Accounts) ChangePassword(ctx context.Context, userID, current, next str
 }
 
 // verifyBaseURL is where verification links point (the controller's route).
-func (a *Accounts) verifyBaseURL() string { return a.appURL + "/auth/verify-email" }
+// An AppURL that already has a query keeps it; the path is appended to the
+// URL's path, not to its query.
+func (a *Accounts) verifyBaseURL() string {
+	u, err := url.Parse(a.appURL)
+	if err != nil {
+		return a.appURL + "/auth/verify-email"
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/auth/verify-email"
+	u.RawPath = ""
+	u.Fragment = ""
+	return u.String()
+}
 
 // SendVerification emails a signed verification link (24 hours) to the
 // user's current address. The link keeps the query names id, hash, expires
@@ -326,10 +337,13 @@ func (a *Accounts) SendVerification(ctx context.Context, userID string) error {
 // verifyParams are the only query names a verification link may carry.
 var verifyParams = [...]string{"id", "hash", "expires", "signature"}
 
+// Unknown extra parameters (utm_*, click tracking) are ignored: the signature
+// covers only id, hash and expires.
+//
 // Verify checks an emailed verification link (a full URL or just its query)
 // and marks the user's email verified. Every failure to prove the link is
-// exactly ErrEmailVerificationInvalid: malformed, an extra or repeated
-// parameter, unknown user, a hash that is not the user's current address,
+// exactly ErrEmailVerificationInvalid: malformed, a repeated or missing
+// one of the four parameters, unknown user, a hash that is not the user's current address,
 // a bad or expired signature (current or legacy format). A link therefore
 // stops working when the user's email changes. A link may be clicked again;
 // an already verified user is left alone.
@@ -351,7 +365,7 @@ func (a *Accounts) Verify(ctx context.Context, rawURL string) error {
 		raw = raw[i+1:]
 	}
 	q, err := url.ParseQuery(raw)
-	if err != nil || len(q) != len(verifyParams) {
+	if err != nil {
 		return ErrEmailVerificationInvalid
 	}
 	for _, k := range verifyParams {

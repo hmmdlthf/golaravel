@@ -274,28 +274,40 @@ func (a *Accounts) ConfirmTwoFactor(ctx context.Context, userID, code string) er
 // applied: without them the user could not use their recovery codes). They
 // are kept in process memory only until the setup is confirmed or expires.
 func (a *Accounts) ConfirmTwoFactorWithRecovery(ctx context.Context, userID, code string) ([]string, error) {
-	a.pendingMu.Lock()
-	p, ok := a.pending[userID]
-	if ok && time.Now().After(p.expires) {
-		delete(a.pending, userID)
-		ok = false
-	}
-	a.pendingMu.Unlock()
-	if !ok {
-		return nil, ErrNoPendingTwoFactor
-	}
-	if !a.totp.VerifyCode(p.secret, code) {
-		return nil, ErrInvalidCode
-	}
 	if a.callbacks.EnableTwoFactor == nil {
 		return nil, fmt.Errorf("%w: EnableTwoFactor", ErrCallbackNotConfigured)
 	}
-	if err := a.callbacks.EnableTwoFactor(ctx, userID, p.secret, p.hashed); err != nil {
-		return nil, fmt.Errorf("auth: enable two-factor: %w", err)
-	}
+	// The entry is taken out under the lock before the callback runs, so two
+	// concurrent confirms cannot both enable.
+	now := time.Now()
 	a.pendingMu.Lock()
+	for id, q := range a.pending {
+		if now.After(q.expires) {
+			delete(a.pending, id)
+		}
+	}
+	p, ok := a.pending[userID]
+	if !ok {
+		a.pendingMu.Unlock()
+		return nil, ErrNoPendingTwoFactor
+	}
+	if !a.totp.VerifyCode(p.secret, code) {
+		a.pendingMu.Unlock()
+		return nil, ErrInvalidCode
+	}
 	delete(a.pending, userID)
 	a.pendingMu.Unlock()
+
+	if err := a.callbacks.EnableTwoFactor(ctx, userID, p.secret, p.hashed); err != nil {
+		// Not terminal: put the setup back (unless a new Begin replaced it).
+		a.pendingMu.Lock()
+		if _, exists := a.pending[userID]; !exists && time.Now().Before(p.expires) {
+			a.pending[userID] = p
+		}
+		a.pendingMu.Unlock()
+		return nil, fmt.Errorf("auth: enable two-factor: %w", err)
+	}
+	// The plain codes now live only in this return value.
 	return p.plain, a.revokeCredentials(ctx, userID)
 }
 

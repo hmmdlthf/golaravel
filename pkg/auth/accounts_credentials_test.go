@@ -787,7 +787,6 @@ func TestAccountsVerifyRejectsBadLinksUniformly(t *testing.T) {
 	cases := map[string]string{
 		"tampered signature": with(func(c url.Values) { c.Set("signature", strings.Repeat("0", 64)) }),
 		"other user id":      with(func(c url.Values) { c.Set("id", "u2") }),
-		"extra parameter":    with(func(c url.Values) { c.Set("utm", "x") }),
 		"duplicate id":       good + "&id=u1",
 		"hash swapped":       with(func(c url.Values) { c.Set("hash", emailHashHex("b@example.com")) }),
 		"upper-case id":      with(func(c url.Values) { c.Set("id", "U1") }),
