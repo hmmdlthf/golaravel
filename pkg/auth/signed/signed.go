@@ -231,7 +231,8 @@ func (s *Signer) URL(base, purpose, subject string, ttl time.Duration, params ur
 }
 
 // looksLikeURL reports whether the text before a '?' is a URL prefix (scheme,
-// host or path) rather than the start of a bare query string.
+// host or path) rather than the start of a bare query string. Handlers should
+// pass either the full URL or r.URL.RawQuery consistently.
 func looksLikeURL(prefix string) bool {
 	if prefix == "" || prefix[0] == '/' || strings.Contains(prefix, "://") {
 		return true
@@ -285,7 +286,8 @@ func (s *Signer) Verify(rawURLOrQuery, purpose string) (*Claims, error) {
 		return nil, ErrExpired
 	}
 	if s.used != nil {
-		first, err := s.used.Use(sig, exp)
+		// hex decoding accepts either case; key the store on one form.
+		first, err := s.used.Use(strings.ToLower(sig), exp)
 		if err != nil {
 			return nil, fmt.Errorf("signed: used store: %w", err)
 		}

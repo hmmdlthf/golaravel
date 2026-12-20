@@ -351,3 +351,27 @@ func TestSingleUseStoreErrorFailsClosed(t *testing.T) {
 		t.Fatal("a store failure is not ErrUsed")
 	}
 }
+
+func TestSingleUseIgnoresSignatureCase(t *testing.T) {
+	s := newTest(key1).WithUsed(NewMemoryUsed())
+	q := s.Sign("p", "u", time.Hour, nil)
+	if _, err := s.Verify(q, "p"); err != nil {
+		t.Fatalf("first use: %v", err)
+	}
+	v, _ := url.ParseQuery(q)
+	v.Set("sig", strings.ToUpper(v.Get("sig")))
+	if _, err := s.Verify(v.Encode(), "p"); !errors.Is(err, ErrUsed) {
+		t.Fatalf("upper-cased sig replay: err = %v, want ErrUsed", err)
+	}
+}
+
+// A prefix before '?' that has no '=' or '&' in its first segment is treated as
+// a URL and dropped, so junk like "x/y?" in front of a signed query still
+// verifies. Callers should pass the full URL or r.URL.RawQuery consistently.
+func TestVerifyJunkPrefixIsTreatedAsURL(t *testing.T) {
+	s := newTest(key1)
+	q := s.Sign("p", "u", time.Hour, nil)
+	if _, err := s.Verify("x/y?"+q, "p"); err != nil {
+		t.Fatalf("junk prefix: %v", err)
+	}
+}
