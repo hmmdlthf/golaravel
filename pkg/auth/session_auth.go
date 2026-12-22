@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/session"
 )
 
 // Session login for server-rendered sites, like Laravel's web guard. It

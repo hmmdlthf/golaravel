@@ -9,7 +9,7 @@ GoLaravel includes pluggable multi-guard authentication (JWT Bearer tokens, HTTP
 GoLaravel supports both **Argon2id** and **Bcrypt** with automatic algorithm detection and constant-time verification:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/hash"
+import "github.com/hmmdlthf/golaravel/pkg/hash"
 
 // Hash a password (defaults to Bcrypt with cost 10)
 hashed, err := hash.Make("secretPassword123")
@@ -56,7 +56,7 @@ GoLaravel includes a full RFC 6238 compliant TOTP engine compatible with Google 
 
 ### Setup and Code Verification:
 ```go
-import "github.com/golaravel/golaravel/pkg/auth"
+import "github.com/hmmdlthf/golaravel/pkg/auth"
 
 totp := auth.NewTOTPManager(auth.TOTPOptions{
     Issuer: "MyGoLaravelApp",
@@ -196,7 +196,7 @@ artisan make:policy InvoicePolicy
 ## 6. Built-in Security Middlewares
 
 ```go
-import "github.com/golaravel/golaravel/pkg/middleware"
+import "github.com/hmmdlthf/golaravel/pkg/middleware"
 
 // Global recovery from panics (prevents crashes, logs stack trace, returns 500)
 app.Use(middleware.Recovery())

@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/auth/tokens"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/hash"
-	"github.com/golaravel/golaravel/pkg/ratelimit"
-	"github.com/golaravel/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth/tokens"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/hash"
+	"github.com/hmmdlthf/golaravel/pkg/ratelimit"
+	"github.com/hmmdlthf/golaravel/pkg/session"
 )
 
 const (

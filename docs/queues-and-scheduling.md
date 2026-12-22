@@ -19,7 +19,7 @@ package jobs
 import (
 	"context"
 	"log/slog"
-	"github.com/golaravel/golaravel/pkg/mail"
+	"github.com/hmmdlthf/golaravel/pkg/mail"
 )
 
 type SendWelcomeEmailJob struct {
@@ -45,7 +45,7 @@ func (j *SendWelcomeEmailJob) Handle(ctx context.Context) error {
 Dispatch jobs from any handler or service:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/queue"
+import "github.com/hmmdlthf/golaravel/pkg/queue"
 
 func RegisterHandler(c *golaravel.Context) error {
 	// ... create user ...
@@ -77,7 +77,7 @@ artisan queue:work
 Replace external crontab files with a fluent Go scheduler:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/schedule"
+import "github.com/hmmdlthf/golaravel/pkg/schedule"
 
 // Schedule tasks with expressive intervals:
 schedule.Call(func(ctx context.Context) error {

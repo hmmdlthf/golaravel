@@ -5,7 +5,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/schema/field"
 
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // Note is a tenant-scoped entity.

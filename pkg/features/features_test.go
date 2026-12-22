@@ -9,9 +9,9 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/features"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/features"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 type defs struct {

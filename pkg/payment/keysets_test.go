@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/payment"
-	"github.com/golaravel/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/session"
 )
 
 // fakeDriver records the settings each gateway was built with. Its keys

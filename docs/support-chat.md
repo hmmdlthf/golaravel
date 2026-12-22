@@ -28,13 +28,13 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	"github.com/golaravel/golaravel/pkg/ai/anthropic"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/storage"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/ai/anthropic"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/storage"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 func main() {

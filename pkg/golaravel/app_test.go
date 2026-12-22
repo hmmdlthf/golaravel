@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/golaravel/golaravel/pkg/container"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/container"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 type UserPayload struct {

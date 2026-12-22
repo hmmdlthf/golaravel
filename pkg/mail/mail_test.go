@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/a-h/templ"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/mail"
-	"github.com/golaravel/golaravel/pkg/queue"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/mail"
+	"github.com/hmmdlthf/golaravel/pkg/queue"
 )
 
 type WelcomeMailable struct {

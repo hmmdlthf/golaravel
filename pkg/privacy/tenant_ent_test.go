@@ -8,10 +8,10 @@ import (
 	"entgo.io/ent"
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/pkg/privacy"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/enttest"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/note"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/enttest"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/note"
 )
 
 // Regression: TenantSQLInterceptor used to assert the query to an interface

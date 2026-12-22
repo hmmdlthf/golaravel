@@ -15,7 +15,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
 )
 
 // testAuth reads "Bearer <user>:<scope,scope>[:<tenant>]".

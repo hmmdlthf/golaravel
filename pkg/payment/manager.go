@@ -14,8 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/events"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/events"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // Encrypter protects secret settings at rest. session.Encrypter fits.

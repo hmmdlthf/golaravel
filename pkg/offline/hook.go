@@ -7,7 +7,7 @@ import (
 
 	"entgo.io/ent"
 
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // ChangeHook records writes made outside sync (admin panel, jobs, other

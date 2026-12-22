@@ -18,12 +18,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/container"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/middleware"
-	"github.com/golaravel/golaravel/pkg/router"
-	"github.com/golaravel/golaravel/pkg/storage"
-	gltest "github.com/golaravel/golaravel/pkg/testing"
+	"github.com/hmmdlthf/golaravel/pkg/container"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/middleware"
+	"github.com/hmmdlthf/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/storage"
+	gltest "github.com/hmmdlthf/golaravel/pkg/testing"
 )
 
 // ServiceProvider defines the lifecycle contract for modular framework packages.

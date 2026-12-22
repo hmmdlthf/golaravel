@@ -35,8 +35,8 @@ Mount all telemetry endpoints (`/metrics`, `/health`, `/livez`, `/readyz`) direc
 package main
 
 import (
-    "github.com/golaravel/golaravel"
-    "github.com/golaravel/golaravel/pkg/telemetry"
+    "github.com/hmmdlthf/golaravel"
+    "github.com/hmmdlthf/golaravel/pkg/telemetry"
 )
 
 func main() {
@@ -71,7 +71,7 @@ This immediately provides:
 Use the top-level facade or package functions:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/telemetry"
+import "github.com/hmmdlthf/golaravel/pkg/telemetry"
 
 var (
     // Counter: monotonically increasing

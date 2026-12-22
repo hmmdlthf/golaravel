@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // ErrUnavailable is returned by Plan when planning cannot run: no provider,

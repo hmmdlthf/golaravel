@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // captureLog points the default slog logger at a buffer for the test.

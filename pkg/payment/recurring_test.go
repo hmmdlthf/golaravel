@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
 )
 
 // saveCard runs the test gateway's preapproval page and returns the method.

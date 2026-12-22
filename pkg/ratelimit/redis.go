@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/redis"
+	"github.com/hmmdlthf/golaravel/pkg/redis"
 )
 
 // RedisConfig holds connection parameters for the Redis rate limit backend.

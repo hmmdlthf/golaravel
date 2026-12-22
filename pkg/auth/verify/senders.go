@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/mail"
-	"github.com/golaravel/golaravel/pkg/notification"
+	"github.com/hmmdlthf/golaravel/pkg/mail"
+	"github.com/hmmdlthf/golaravel/pkg/notification"
 )
 
 // The senders below connect the broker to golaravel's mail driver and

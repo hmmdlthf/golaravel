@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent"
 )
 
 // The ProductFunc type is an adapter to allow the use of ordinary

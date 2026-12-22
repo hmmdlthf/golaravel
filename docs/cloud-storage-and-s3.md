@@ -51,7 +51,7 @@ AWS_URL=https://cdn.example.com    # Optional public CDN domain prefix
 ### 1. Default Disk & Named Disks
 
 ```go
-import "github.com/golaravel/golaravel"
+import "github.com/hmmdlthf/golaravel"
 
 // Operates on default disk (FILESYSTEM_DISK)
 err := golaravel.Storage.Put("invoices/inv_101.pdf", pdfBytes)
@@ -369,5 +369,5 @@ Output:
 === RUN   TestStorage_DiskManager_And_Uploads
 --- PASS: TestStorage_DiskManager_And_Uploads (0.00s)
 PASS
-ok  	github.com/golaravel/golaravel/pkg/storage	0.007s
+ok  	github.com/hmmdlthf/golaravel/pkg/storage	0.007s
 ```

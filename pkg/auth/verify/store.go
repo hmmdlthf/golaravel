@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/goccy/go-json"
-	"github.com/golaravel/golaravel/pkg/cache"
+	"github.com/hmmdlthf/golaravel/pkg/cache"
 )
 
 // Store keeps live challenges and the counters behind the attempt and send

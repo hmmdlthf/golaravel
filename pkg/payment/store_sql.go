@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 // SQLStore keeps gateways, payments and their history in three tables

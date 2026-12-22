@@ -7,7 +7,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
-	"github.com/golaravel/golaravel/example/app/predicate"
+	"github.com/hmmdlthf/golaravel/example/app/predicate"
 )
 
 // ID filters vertices based on their ID field.

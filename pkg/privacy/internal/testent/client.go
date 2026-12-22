@@ -9,12 +9,12 @@ import (
 	"log"
 	"reflect"
 
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/migrate"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/migrate"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/note"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/note"
 )
 
 // Client is the client that holds all ent builders.

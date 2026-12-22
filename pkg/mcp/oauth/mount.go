@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/mcp"
-	"github.com/golaravel/golaravel/pkg/router"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/mcp"
+	"github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 // Mount serves the authorization server and the connector's discovery on

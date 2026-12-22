@@ -9,7 +9,7 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/note"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/note"
 )
 
 // NoteCreate is the builder for creating a Note entity.

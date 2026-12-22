@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/goccy/go-json"
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // GitHubProvider implements OAuth2 authentication for GitHub.

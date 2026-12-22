@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // Tenancy

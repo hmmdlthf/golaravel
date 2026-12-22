@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/payment"
-	"github.com/golaravel/golaravel/pkg/payment/payhere"
-	"github.com/golaravel/golaravel/pkg/payment/stripe"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/payment/payhere"
+	"github.com/hmmdlthf/golaravel/pkg/payment/stripe"
 )
 
 var subReq = payment.SubscriptionRequest{Reference: "PLAN-PRO", Amount: 150000, Currency: "LKR",

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/schedule"
+	"github.com/hmmdlthf/golaravel/pkg/schedule"
 )
 
 type mockJob struct {

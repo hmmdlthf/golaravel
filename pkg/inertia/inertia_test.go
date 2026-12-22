@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 func TestInertia_FullPageVisit(t *testing.T) {

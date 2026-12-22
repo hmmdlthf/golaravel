@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/offline"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/offline"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 func TestHLC(t *testing.T) {

@@ -11,7 +11,7 @@ Create a struct representing the expected input and implement the `validation.Fo
 ```go
 package requests
 
-import "github.com/golaravel/golaravel/pkg/validation"
+import "github.com/hmmdlthf/golaravel/pkg/validation"
 
 type StoreUserRequest struct {
 	Name                 string `json:"name"`

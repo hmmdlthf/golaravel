@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
 )
 
 // fakeGuide is a Guide that records its calls.

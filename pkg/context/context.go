@@ -17,8 +17,8 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/goccy/go-json"
-	"github.com/golaravel/golaravel/pkg/container"
-	"github.com/golaravel/golaravel/pkg/storage"
+	"github.com/hmmdlthf/golaravel/pkg/container"
+	"github.com/hmmdlthf/golaravel/pkg/storage"
 )
 
 // MaxParams defines the maximum number of route parameters supported without heap allocation.

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/mcp/oauth"
+	"github.com/hmmdlthf/golaravel/pkg/mcp/oauth"
 )
 
 // Run checks st, which must start empty.

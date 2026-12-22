@@ -12,7 +12,7 @@ Routes are registered directly on the `Engine`:
 package main
 
 import (
-	"github.com/golaravel/golaravel"
+	"github.com/hmmdlthf/golaravel"
 )
 
 func main() {
@@ -201,7 +201,7 @@ package handlers
 
 import (
 	"net/http"
-	"github.com/golaravel/golaravel"
+	"github.com/hmmdlthf/golaravel"
 )
 
 type UserController struct {

@@ -12,7 +12,7 @@ import (
 	"image/png"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/imaging"
+	"github.com/hmmdlthf/golaravel/pkg/imaging"
 )
 
 // picture is w×h with a red top-left pixel and blue elsewhere.

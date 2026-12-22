@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	"github.com/golaravel/golaravel/pkg/requests"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/requests"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // RunFeatureFromChatToDone walks one feature request through the whole path

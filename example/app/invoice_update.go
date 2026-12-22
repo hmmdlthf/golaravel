@@ -11,10 +11,10 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/example/app/invoice"
-	"github.com/golaravel/golaravel/example/app/lineitem"
-	"github.com/golaravel/golaravel/example/app/predicate"
-	"github.com/golaravel/golaravel/example/app/user"
+	"github.com/hmmdlthf/golaravel/example/app/invoice"
+	"github.com/hmmdlthf/golaravel/example/app/lineitem"
+	"github.com/hmmdlthf/golaravel/example/app/predicate"
+	"github.com/hmmdlthf/golaravel/example/app/user"
 )
 
 // InvoiceUpdate is the builder for updating Invoice entities.

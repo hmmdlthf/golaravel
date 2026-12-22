@@ -3,8 +3,8 @@
 package testent
 
 import (
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/note"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/schema"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/note"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/schema"
 )
 
 // The init function reads all schema descriptors with runtime code

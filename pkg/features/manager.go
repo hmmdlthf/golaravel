@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/cache"
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/events"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/cache"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/events"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // ExecQuerier runs SQL. *sql.DB, *sql.Tx, and Ent clients generated with

@@ -14,10 +14,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/queue"
-	"github.com/golaravel/golaravel/pkg/router"
-	"github.com/golaravel/golaravel/pkg/schedule"
-	"github.com/golaravel/golaravel/pkg/telemetry"
+	"github.com/hmmdlthf/golaravel/pkg/queue"
+	"github.com/hmmdlthf/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/schedule"
+	"github.com/hmmdlthf/golaravel/pkg/telemetry"
 )
 
 // Version is the current version of GoLaravel and Artisan CLI.
@@ -413,8 +413,8 @@ templ %sEmail(name string) {
 import (
 	"context"
 
-	"github.com/golaravel/golaravel/app/views/mailviews"
-	"github.com/golaravel/golaravel/pkg/mail"
+	"github.com/hmmdlthf/golaravel/app/views/mailviews"
+	"github.com/hmmdlthf/golaravel/pkg/mail"
 )
 
 // %sMail represents the transactional email for %s.
@@ -446,7 +446,7 @@ func (m *%sMail) Build(ctx context.Context) (*mail.Message, error) {
 import (
 	"context"
 
-	"github.com/golaravel/golaravel/pkg/mail"
+	"github.com/hmmdlthf/golaravel/pkg/mail"
 )
 
 // %sMail represents the transactional email for %s.
@@ -499,7 +499,7 @@ func makePolicy(args []string) error {
 	content := fmt.Sprintf(`package policies
 
 import (
-	"github.com/golaravel/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
 )
 
 type %s struct{}
@@ -544,9 +544,9 @@ func makeNotification(args []string) error {
 import (
 	"fmt"
 
-	"github.com/golaravel/golaravel/pkg/broadcast"
-	"github.com/golaravel/golaravel/pkg/mail"
-	"github.com/golaravel/golaravel/pkg/notification"
+	"github.com/hmmdlthf/golaravel/pkg/broadcast"
+	"github.com/hmmdlthf/golaravel/pkg/mail"
+	"github.com/hmmdlthf/golaravel/pkg/notification"
 )
 
 // %s delivers multi-channel alerts (mail, database, broadcast, slack, sms).
@@ -618,9 +618,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/container"
-	"github.com/golaravel/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/container"
+	"github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 // RegisterAuthWorkflows scaffolds and mounts turnkey auth, password reset, and TOTP 2FA endpoints.
@@ -680,10 +680,10 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/auth/oauth"
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth/oauth"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 // {{NAME}}OAuthController handles "Sign in with {{NAME}}".
@@ -789,7 +789,7 @@ func makeScope(args []string) error {
 import (
 	"context"
 
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // %s enforces custom query constraints before execution.
@@ -1079,7 +1079,7 @@ func makeController(args []string) error {
 import (
 	"net/http"
 
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 type %s struct{}
@@ -1131,7 +1131,7 @@ func makeMiddleware(args []string) error {
 	content := fmt.Sprintf(`package middleware
 
 import (
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // %s middleware.
@@ -1173,9 +1173,9 @@ func makeLimiter(args []string) error {
 	content := fmt.Sprintf(`package limiters
 
 import (
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/ratelimit"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/ratelimit"
 )
 
 // Register%sLimiter registers the "%s" named sliding-window rate limiter.

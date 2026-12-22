@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: the module path is now `github.com/hmmdlthf/golaravel`.** The old path,
+  `github.com/golaravel/golaravel`, was never published, so `go install` and `go get` could not find it.
+  To upgrade an app, replace the old path with the new one in every import, remove the `replace` line for the
+  old path from `go.mod`, and run `go get github.com/hmmdlthf/golaravel@latest`. Packages the app uses that
+  import the old path must move first. Apps that stay on v1.44.0 or earlier keep working with their `replace` line.
+
+### Fixed
+
+- **`artisan new`**: projects build outside a checkout of the framework. `go.mod` requires the release
+  `artisan` was installed from instead of `../`, and `main.go` no longer has unused imports. Run `go mod tidy` after
+  `artisan generate`.
+
 ---
 
 ## [v1.44.0] - 2026-12-22

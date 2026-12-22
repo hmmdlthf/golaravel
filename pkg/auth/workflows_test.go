@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth/signed"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/hash"
+	"github.com/hmmdlthf/golaravel/pkg/auth/signed"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/hash"
 )
 
 func TestWorkflows_Brokers(t *testing.T) {

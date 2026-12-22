@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // jobLease is how long a claimed job is reserved for one worker.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	glhttp "github.com/golaravel/golaravel/pkg/http"
+	glhttp "github.com/hmmdlthf/golaravel/pkg/http"
 )
 
 func TestHttpClient_RealHttpServer(t *testing.T) {

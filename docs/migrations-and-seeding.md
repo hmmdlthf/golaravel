@@ -169,7 +169,7 @@ import (
 	"log/slog"
 
 	"github.com/myproject/app"
-	"github.com/golaravel/golaravel/pkg/hash"
+	"github.com/hmmdlthf/golaravel/pkg/hash"
 )
 
 type UserSeeder struct{}
@@ -202,7 +202,7 @@ package seeders
 
 import (
 	"context"
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 type DatabaseSeeder struct{}

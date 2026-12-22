@@ -22,9 +22,9 @@ Register named limiters during application bootstrap (for example in `app/limite
 
 ```go
 import (
-    "github.com/golaravel/golaravel/pkg/auth"
-    "github.com/golaravel/golaravel/pkg/context"
-    "github.com/golaravel/golaravel/pkg/ratelimit"
+    "github.com/hmmdlthf/golaravel/pkg/auth"
+    "github.com/hmmdlthf/golaravel/pkg/context"
+    "github.com/hmmdlthf/golaravel/pkg/ratelimit"
 )
 
 func init() {
@@ -179,7 +179,7 @@ if loginSuccessful {
 For multi-node cloud deployments (e.g. Kubernetes with multiple replica pods), switch storage from `MemoryStore` to `RedisStore`. It uses Redis sorted sets (`ZSET`) via Go's built-in socket RESP engine without third-party dependencies:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/ratelimit"
+import "github.com/hmmdlthf/golaravel/pkg/ratelimit"
 
 // Automatically connects to REDIS_HOST:REDIS_PORT with password and prefix
 redisStore, err := ratelimit.NewRedisStore(ratelimit.DefaultRedisConfig())
@@ -206,9 +206,9 @@ Creates `app/limiters/api_limiter.go` pre-configured with tiered user logic:
 package limiters
 
 import (
-    "github.com/golaravel/golaravel/pkg/auth"
-    "github.com/golaravel/golaravel/pkg/context"
-    "github.com/golaravel/golaravel/pkg/ratelimit"
+    "github.com/hmmdlthf/golaravel/pkg/auth"
+    "github.com/hmmdlthf/golaravel/pkg/context"
+    "github.com/hmmdlthf/golaravel/pkg/ratelimit"
 )
 
 func RegisterApiLimiter() {

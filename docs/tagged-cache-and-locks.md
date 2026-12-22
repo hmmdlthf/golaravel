@@ -11,7 +11,7 @@ The global `Cache` facade provides fluent methods for storing and retrieving val
 ```go
 import (
 	"time"
-	"github.com/golaravel/golaravel"
+	"github.com/hmmdlthf/golaravel"
 )
 
 // 1. Storing items:

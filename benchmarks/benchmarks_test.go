@@ -12,9 +12,9 @@ import (
 
 	"github.com/a-h/templ"
 	gojson "github.com/goccy/go-json"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/router"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 type BenchUser struct {

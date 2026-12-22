@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 func TestRequestBodiesAreCapped(t *testing.T) {

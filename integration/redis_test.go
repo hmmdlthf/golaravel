@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/queue"
-	"github.com/golaravel/golaravel/pkg/ratelimit"
-	"github.com/golaravel/golaravel/pkg/redis"
+	"github.com/hmmdlthf/golaravel/pkg/queue"
+	"github.com/hmmdlthf/golaravel/pkg/ratelimit"
+	"github.com/hmmdlthf/golaravel/pkg/redis"
 )
 
 func TestRedisClient(t *testing.T) {

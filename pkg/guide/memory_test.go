@@ -3,8 +3,8 @@ package guide_test
 import (
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/guide"
-	"github.com/golaravel/golaravel/pkg/guide/guidetest"
+	"github.com/hmmdlthf/golaravel/pkg/guide"
+	"github.com/hmmdlthf/golaravel/pkg/guide/guidetest"
 )
 
 func TestMemoryStoreContract(t *testing.T) {

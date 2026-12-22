@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/golaravel/golaravel/pkg/auth"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/privacy"
-	"github.com/golaravel/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 // DeviceHeader carries the device id on every request after registration

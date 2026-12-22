@@ -10,7 +10,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/example/app/sale"
+	"github.com/hmmdlthf/golaravel/example/app/sale"
 )
 
 // Sale is the model entity for the Sale schema.

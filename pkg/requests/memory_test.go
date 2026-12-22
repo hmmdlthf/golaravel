@@ -3,8 +3,8 @@ package requests_test
 import (
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/requests"
-	"github.com/golaravel/golaravel/pkg/requests/requeststest"
+	"github.com/hmmdlthf/golaravel/pkg/requests"
+	"github.com/hmmdlthf/golaravel/pkg/requests/requeststest"
 )
 
 func TestMemoryStoreContract(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/note"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/predicate"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/note"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/predicate"
 )
 
 const (

@@ -1,6 +1,6 @@
 package schema
 
-import offline "github.com/golaravel/golaravel/pkg/offline/schema"
+import offline "github.com/hmmdlthf/golaravel/pkg/offline/schema"
 
 // The offline sync engine's tables, managed by Ent (and Atlas) like the
 // rest of the schema. Engine.Migrate can create them instead.

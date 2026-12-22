@@ -8,8 +8,8 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/example/app/invoice"
-	"github.com/golaravel/golaravel/example/app/lineitem"
+	"github.com/hmmdlthf/golaravel/example/app/invoice"
+	"github.com/hmmdlthf/golaravel/example/app/lineitem"
 )
 
 // LineItem is the model entity for the LineItem schema.

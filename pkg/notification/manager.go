@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/golaravel/golaravel/pkg/broadcast"
-	"github.com/golaravel/golaravel/pkg/queue"
+	"github.com/hmmdlthf/golaravel/pkg/broadcast"
+	"github.com/hmmdlthf/golaravel/pkg/queue"
 )
 
 // Manager coordinates multi-channel notification dispatching.

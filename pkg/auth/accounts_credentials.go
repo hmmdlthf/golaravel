@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/hash"
-	"github.com/golaravel/golaravel/pkg/validation"
+	"github.com/hmmdlthf/golaravel/pkg/hash"
+	"github.com/hmmdlthf/golaravel/pkg/validation"
 )
 
 // Errors of the credential flows. Compare with errors.Is.

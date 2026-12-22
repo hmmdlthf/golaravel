@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/broadcast"
-	"github.com/golaravel/golaravel/pkg/mail"
-	"github.com/golaravel/golaravel/pkg/notification"
+	"github.com/hmmdlthf/golaravel/pkg/broadcast"
+	"github.com/hmmdlthf/golaravel/pkg/mail"
+	"github.com/hmmdlthf/golaravel/pkg/notification"
 )
 
 type TestUser struct {

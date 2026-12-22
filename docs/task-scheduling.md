@@ -12,7 +12,7 @@ Register tasks in your application lifecycle (for example in `main.go` or an `ap
 ```go
 import (
     "context"
-    "github.com/golaravel/golaravel/pkg/schedule"
+    "github.com/hmmdlthf/golaravel/pkg/schedule"
 )
 
 schedule.Call(func(ctx context.Context) error {

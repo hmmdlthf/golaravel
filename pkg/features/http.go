@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // Middleware installs the request memo (WithMemo), so a request loads its

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 // SQLResetTokenStore keeps password reset token hashes in a database table

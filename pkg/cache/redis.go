@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/redis"
+	"github.com/hmmdlthf/golaravel/pkg/redis"
 )
 
 // RedisOptions configures NewRedisStore.

@@ -11,12 +11,12 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/offline"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testapp"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/syncledger"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/offline"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testapp"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/syncledger"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 type env struct {

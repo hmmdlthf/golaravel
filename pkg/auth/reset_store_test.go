@@ -10,8 +10,8 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/pkg/cache"
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/cache"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 func TestPasswordResetTokensSurviveAcrossBrokers(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
 )
 
 // ErrEmptyMessage is returned when a user message has no text.

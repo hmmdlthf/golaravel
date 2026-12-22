@@ -1,11 +1,11 @@
-module github.com/golaravel/golaravel/integration
+module github.com/hmmdlthf/golaravel/integration
 
 go 1.26.0
 
 require (
 	ariga.io/atlas v0.31.1-0.20250212144724-069be8033e83
 	github.com/go-sql-driver/mysql v1.10.1
-	github.com/golaravel/golaravel v0.0.0
+	github.com/hmmdlthf/golaravel v0.0.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mattn/go-sqlite3 v1.14.52
 	modernc.org/sqlite v1.62.0
@@ -47,4 +47,4 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 )
 
-replace github.com/golaravel/golaravel => ../
+replace github.com/hmmdlthf/golaravel => ../

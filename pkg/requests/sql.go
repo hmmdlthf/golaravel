@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // SQLStore keeps the request queue in SQL (SQLite, MySQL, Postgres).

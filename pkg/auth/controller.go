@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"time"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/router"
-	"github.com/golaravel/golaravel/pkg/session"
-	"github.com/golaravel/golaravel/pkg/validation"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/validation"
 )
 
 // AuthenticatableUser extends Authenticatable with fields required for turnkey auth workflows.

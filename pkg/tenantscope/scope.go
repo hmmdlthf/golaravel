@@ -12,7 +12,7 @@ package tenantscope
 import (
 	"context"
 
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 type key struct{ pkg string }

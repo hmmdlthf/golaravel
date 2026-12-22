@@ -1,8 +1,8 @@
 package mcp
 
 import (
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/router"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 // Mount serves srv at path on a GoLaravel router or group: POST for

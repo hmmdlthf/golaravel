@@ -1,6 +1,6 @@
 package translation
 
-import "github.com/golaravel/golaravel/pkg/context"
+import "github.com/hmmdlthf/golaravel/pkg/context"
 
 func init() {
 	context.SetTranslator(defaultTranslator)

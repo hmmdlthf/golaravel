@@ -9,8 +9,8 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/example/app/invoice"
-	"github.com/golaravel/golaravel/example/app/user"
+	"github.com/hmmdlthf/golaravel/example/app/invoice"
+	"github.com/hmmdlthf/golaravel/example/app/user"
 )
 
 // Invoice is the model entity for the Invoice schema.

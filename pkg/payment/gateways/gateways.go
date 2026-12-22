@@ -10,15 +10,15 @@
 package gateways
 
 import (
-	"github.com/golaravel/golaravel/pkg/container"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/payment"
-	"github.com/golaravel/golaravel/pkg/payment/onepay"
-	"github.com/golaravel/golaravel/pkg/payment/payhere"
-	"github.com/golaravel/golaravel/pkg/payment/paypal"
-	"github.com/golaravel/golaravel/pkg/payment/stripe"
-	"github.com/golaravel/golaravel/pkg/payment/tabby"
-	"github.com/golaravel/golaravel/pkg/payment/tamara"
+	"github.com/hmmdlthf/golaravel/pkg/container"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/payment/onepay"
+	"github.com/hmmdlthf/golaravel/pkg/payment/payhere"
+	"github.com/hmmdlthf/golaravel/pkg/payment/paypal"
+	"github.com/hmmdlthf/golaravel/pkg/payment/stripe"
+	"github.com/hmmdlthf/golaravel/pkg/payment/tabby"
+	"github.com/hmmdlthf/golaravel/pkg/payment/tamara"
 )
 
 // Defaults returns the built-in drivers.

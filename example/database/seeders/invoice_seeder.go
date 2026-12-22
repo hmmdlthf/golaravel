@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/golaravel/golaravel/example/app"
-	"github.com/golaravel/golaravel/example/app/user"
+	"github.com/hmmdlthf/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/example/app/user"
 )
 
 // InvoiceSeeder seeds sample enterprise invoices with multi-line items.

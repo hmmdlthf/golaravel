@@ -12,7 +12,7 @@ import (
 // against real Ent code.
 func TestMakeSyncable_MatchesExample(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module github.com/golaravel/golaravel/example\n\ngo 1.26\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module github.com/hmmdlthf/golaravel/example\n\ngo 1.26\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{

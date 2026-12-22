@@ -9,7 +9,7 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/example/app/synctenant"
+	"github.com/hmmdlthf/golaravel/example/app/synctenant"
 )
 
 // SyncTenantCreate is the builder for creating a SyncTenant entity.

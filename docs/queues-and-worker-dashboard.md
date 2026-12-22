@@ -159,7 +159,7 @@ Jobs can be dispatched using the top-level `golaravel.Queue` facade or the `pkg/
 
 ### 1. Immediate Dispatch
 ```go
-import "github.com/golaravel/golaravel"
+import "github.com/hmmdlthf/golaravel"
 
 // Dispatched to default queue
 err := golaravel.Queue.Push(&jobs.SendWelcomeEmailJob{
@@ -202,7 +202,7 @@ Drivers are automatically configured based on standard environment variables:
 ### Manual Driver Switching in Code
 
 ```go
-import "github.com/golaravel/golaravel/pkg/queue"
+import "github.com/hmmdlthf/golaravel/pkg/queue"
 
 // Switch to Redis driver manually
 driver, err := queue.NewRedisDriver(queue.RedisConfig{
@@ -239,8 +239,8 @@ Mount the dashboard routes to your application router:
 package main
 
 import (
-    "github.com/golaravel/golaravel"
-    "github.com/golaravel/golaravel/pkg/queue"
+    "github.com/hmmdlthf/golaravel"
+    "github.com/hmmdlthf/golaravel/pkg/queue"
 )
 
 func main() {

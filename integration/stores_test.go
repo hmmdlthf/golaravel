@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/cache"
-	"github.com/golaravel/golaravel/pkg/session"
-	"github.com/golaravel/golaravel/pkg/validation"
+	"github.com/hmmdlthf/golaravel/pkg/cache"
+	"github.com/hmmdlthf/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/validation"
 )
 
 // --- Sessions ---------------------------------------------------------

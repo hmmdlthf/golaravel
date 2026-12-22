@@ -3,9 +3,9 @@ package guide_test
 import (
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/guide"
-	"github.com/golaravel/golaravel/pkg/guide/guidetest"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/guide"
+	"github.com/hmmdlthf/golaravel/pkg/guide/guidetest"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // TestChatToWalk goes from a chat message to a finished walk through the real

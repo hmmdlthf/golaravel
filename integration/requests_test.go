@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/requests"
-	"github.com/golaravel/golaravel/pkg/requests/requeststest"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/requests"
+	"github.com/hmmdlthf/golaravel/pkg/requests/requeststest"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // TestRequestsSQLStore runs the request queue's store contract on every SQL

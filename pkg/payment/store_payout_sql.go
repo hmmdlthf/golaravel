@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 // Payout tables, created by SQLStore.Migrate next to the payment tables:

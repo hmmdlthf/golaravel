@@ -25,9 +25,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/artisan"
-	"github.com/golaravel/golaravel/pkg/imaging"
-	"github.com/golaravel/golaravel/pkg/storage"
+	"github.com/hmmdlthf/golaravel/pkg/artisan"
+	"github.com/hmmdlthf/golaravel/pkg/imaging"
+	"github.com/hmmdlthf/golaravel/pkg/storage"
 )
 
 // Image is a stored image an app uses: its original's path on Disk and the

@@ -9,9 +9,9 @@ import (
 
 	"github.com/goccy/go-json"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	"github.com/golaravel/golaravel/pkg/ai/anthropic"
-	glhttp "github.com/golaravel/golaravel/pkg/http"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/ai/anthropic"
+	glhttp "github.com/hmmdlthf/golaravel/pkg/http"
 )
 
 func TestCompleteMapsTextAndToolUse(t *testing.T) {

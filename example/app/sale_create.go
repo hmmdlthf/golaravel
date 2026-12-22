@@ -10,7 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/example/app/sale"
+	"github.com/hmmdlthf/golaravel/example/app/sale"
 )
 
 // SaleCreate is the builder for creating a Sale entity.

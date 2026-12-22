@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"context"
-	"github.com/golaravel/golaravel/pkg/auth/tokens"
-	"github.com/golaravel/golaravel/pkg/auth/tokens/tokenstest"
+	"github.com/hmmdlthf/golaravel/pkg/auth/tokens"
+	"github.com/hmmdlthf/golaravel/pkg/auth/tokens/tokenstest"
 )
 
 func TestAccessTokensStore(t *testing.T) {

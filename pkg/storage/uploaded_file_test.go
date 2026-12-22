@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/storage"
-	gltest "github.com/golaravel/golaravel/pkg/testing"
+	"github.com/hmmdlthf/golaravel/pkg/storage"
+	gltest "github.com/hmmdlthf/golaravel/pkg/testing"
 )
 
 func TestUploadedFileDetails(t *testing.T) {

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	"github.com/golaravel/golaravel/pkg/ai/anthropic"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/ai/anthropic"
 )
 
 // TestLive calls the real Anthropic API. It is skipped unless both

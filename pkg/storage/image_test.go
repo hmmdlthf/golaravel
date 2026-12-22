@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/imaging"
-	"github.com/golaravel/golaravel/pkg/storage"
+	"github.com/hmmdlthf/golaravel/pkg/imaging"
+	"github.com/hmmdlthf/golaravel/pkg/storage"
 )
 
 func photo(t *testing.T, w, h int) []byte {

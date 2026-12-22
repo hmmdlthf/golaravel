@@ -63,7 +63,7 @@ templ Home(name string) {
 GoLaravel provides built-in component helpers matching Blade directives:
 
 ```templ
-import "github.com/golaravel/golaravel/pkg/view"
+import "github.com/hmmdlthf/golaravel/pkg/view"
 
 templ CreateUserForm(csrfToken string) {
 	<form action="/users" method="POST">

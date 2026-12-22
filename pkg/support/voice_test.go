@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	glhttp "github.com/golaravel/golaravel/pkg/http"
-	"github.com/golaravel/golaravel/pkg/storage"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	glhttp "github.com/hmmdlthf/golaravel/pkg/http"
+	"github.com/hmmdlthf/golaravel/pkg/storage"
 )
 
 type stubSpeech struct {

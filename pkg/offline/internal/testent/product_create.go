@@ -10,7 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/product"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/product"
 )
 
 // ProductCreate is the builder for creating a Product entity.

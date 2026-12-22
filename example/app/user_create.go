@@ -10,8 +10,8 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/example/app/invoice"
-	"github.com/golaravel/golaravel/example/app/user"
+	"github.com/hmmdlthf/golaravel/example/app/invoice"
+	"github.com/hmmdlthf/golaravel/example/app/user"
 )
 
 // UserCreate is the builder for creating a User entity.

@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/golaravel/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
 )
 
 // Payouts through the PayPal Payouts API: money goes to a PayPal account

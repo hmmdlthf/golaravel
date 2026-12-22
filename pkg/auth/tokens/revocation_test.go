@@ -8,9 +8,9 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/pkg/auth/tokens"
-	"github.com/golaravel/golaravel/pkg/auth/tokens/tokenstest"
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/auth/tokens"
+	"github.com/hmmdlthf/golaravel/pkg/auth/tokens/tokenstest"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 func TestMemoryRevocationContract(t *testing.T) {

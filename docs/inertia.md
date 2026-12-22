@@ -12,9 +12,9 @@ Initialize the Inertia adapter and configure it on the application context:
 package main
 
 import (
-	"github.com/golaravel/golaravel"
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/inertia"
+	"github.com/hmmdlthf/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/inertia"
 )
 
 func main() {

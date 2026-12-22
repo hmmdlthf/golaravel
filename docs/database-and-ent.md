@@ -129,7 +129,7 @@ return tx.Commit()
 GoLaravel tunes the underlying database connection pool for extreme concurrency:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/database"
+import "github.com/hmmdlthf/golaravel/pkg/database"
 
 db, err := database.OpenDB(database.Config{
 	Driver:          "postgres",

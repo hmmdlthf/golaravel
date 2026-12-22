@@ -11,7 +11,7 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import (
 	"fmt"
-	"github.com/golaravel/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/example/app"
 )
 
 // PublicInvoiceView renders the public, customer-facing invoice.

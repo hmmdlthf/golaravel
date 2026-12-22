@@ -16,7 +16,7 @@ package schema
 
 import (
 	"entgo.io/ent"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 type Invoice struct {
@@ -32,7 +32,7 @@ func (Invoice) Mixin() []ent.Mixin {
 
 ### Registering Soft Delete Scopes & Hooks on Ent Client:
 ```go
-import "github.com/golaravel/golaravel/pkg/privacy"
+import "github.com/hmmdlthf/golaravel/pkg/privacy"
 
 // Apply global query filter to exclude soft-deleted records:
 client.Invoice.Intercept(privacy.SoftDeleteScope[*InvoiceQuery](
@@ -112,7 +112,7 @@ client.Invoice.Use(privacy.TenantMutationHook("tenant_id"))
 GoLaravel provides a flexible, modular middleware that resolves the active tenant ID from headers, subdomains, route parameters, or JWT claims:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/privacy"
+import "github.com/hmmdlthf/golaravel/pkg/privacy"
 
 // Multi-tenant middleware with priority fallback:
 tenantMw := privacy.TenantMiddleware(

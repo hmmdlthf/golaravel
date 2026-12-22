@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/mcp/oauth"
-	"github.com/golaravel/golaravel/pkg/mcp/oauth/oauthtest"
+	"github.com/hmmdlthf/golaravel/pkg/mcp/oauth"
+	"github.com/hmmdlthf/golaravel/pkg/mcp/oauth/oauthtest"
 )
 
 func TestMCPOAuthStore(t *testing.T) {

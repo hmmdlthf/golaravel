@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/queue"
+	"github.com/hmmdlthf/golaravel/pkg/queue"
 )
 
 // Mailable represents an email definition that can build a Message.

@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth/signed"
-	"github.com/golaravel/golaravel/pkg/cache"
-	"github.com/golaravel/golaravel/pkg/mail"
-	"github.com/golaravel/golaravel/pkg/notification"
+	"github.com/hmmdlthf/golaravel/pkg/auth/signed"
+	"github.com/hmmdlthf/golaravel/pkg/cache"
+	"github.com/hmmdlthf/golaravel/pkg/mail"
+	"github.com/hmmdlthf/golaravel/pkg/notification"
 )
 
 var (

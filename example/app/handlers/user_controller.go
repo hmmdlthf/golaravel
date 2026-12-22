@@ -3,11 +3,11 @@ package handlers
 import (
 	"net/http"
 
-	"github.com/golaravel/golaravel/example/app"
-	"github.com/golaravel/golaravel/example/app/views"
-	"github.com/golaravel/golaravel/pkg/container"
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/view"
+	"github.com/hmmdlthf/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/example/app/views"
+	"github.com/hmmdlthf/golaravel/pkg/container"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/view"
 )
 
 // UserController handles HTTP requests for users.

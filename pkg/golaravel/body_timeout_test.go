@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/middleware"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/middleware"
 )
 
 // slowPost sends headers and part of a body, then stalls.

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 	_ "github.com/mattn/go-sqlite3"
 )
 

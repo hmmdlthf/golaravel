@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/middleware"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/middleware"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 func renderPage(t *testing.T, p PageProps) string {

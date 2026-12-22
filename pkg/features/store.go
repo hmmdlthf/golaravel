@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // backend stores tenant values. sqlStore is the real one; memStore backs

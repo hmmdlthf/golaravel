@@ -13,7 +13,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	_ "github.com/mattn/go-sqlite3"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 func openSessionTestDB(t *testing.T) *sql.DB {

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/requests"
+	"github.com/hmmdlthf/golaravel/pkg/requests"
 )
 
 func mustTime(t *testing.T, s string) time.Time {
