@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.44.0] - 2026-12-22
+
 ### Added
 
 - **`pkg/auth` `Accounts`** (`NewAccounts`, `AccountsConfig`): the login, two-factor, registration, password
@@ -77,7 +81,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Content-Type: application/json` (they were `text/plain`). `POST /auth/logout-everywhere` ends sessions
   first (a session failure changes nothing) and skips a driver that cannot end sessions by user.
 - Recommendation: gate two-factor enable/confirm and token creation with `confirm.Require`.
-
 - **`pkg/auth`**: the rate limiter fails closed. If the rate-limit store errors, login, the 2FA challenge,
   2FA disable and the reset-email request answer `503` instead of letting the attempt through.
 - **`pkg/auth`**: every guess is counted before it is checked (atomic `Hit`), and a successful login resets
@@ -94,6 +97,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`pkg/auth`**: the legacy HMAC email verification link signature (`id|hash|expires`), still accepted so
   links emailed before the upgrade verify. It will be removed no earlier than the next major version.
+
+### Upgrade notes
+
+- No exported name is removed or changes signature, and nothing in the database has to change. The new SQL
+  stores (`tokens.NewSQLStore`, `tokens.NewSQLRevocationStore`) are optional; run their `Migrate` if you use them.
+- Apps that mount `WorkflowController`: set the callbacks for every route you serve and a non-empty
+  `SecretKey`. A missing one now answers `500` where it used to look like success.
+- Clients must handle `503` when the rate-limit store is down, `409` from two-factor enable while 2FA is on,
+  and store the `token` returned by 2FA confirm, 2FA disable and change-password.
+- Ending older credentials is opt-in: set `WorkflowConfig.Revoker`, `PersonalTokens` and `Sessions`. Call
+  `RevokedUsingErr(revocations.Check)` on every other `JWTManager` that verifies tokens.
+- Several instances: see "What runs in process memory" in `docs/accounts.md` before relying on 2FA setup and
+  one-time codes across instances.
 
 ---
 
