@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v1.45.0] - 2026-12-22
+
 ### Changed
 
 - **Breaking: the module path is now `github.com/hmmdlthf/golaravel`.** The old path,
