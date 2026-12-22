@@ -1,6 +1,6 @@
 # Getting Started & Installation 🚀
 
-GoLaravel requires Go 1.22+ and optionally Templ and Flutter depending on your chosen presentation stack.
+GoLaravel requires Go 1.26+ and optionally Templ and Flutter depending on your chosen presentation stack.
 
 ---
 
@@ -9,7 +9,7 @@ GoLaravel requires Go 1.22+ and optionally Templ and Flutter depending on your c
 ### Go
 Verify your Go installation:
 ```bash
-go version # Should be >= 1.22
+go version # Should be >= 1.26
 ```
 
 ### Templ CLI (Compiled Blade Engine)
@@ -32,7 +32,7 @@ The Artisan CLI provides code generation, project scaffolding, and lifecycle too
 
 Install globally to your `$GOPATH/bin`:
 ```bash
-go install github.com/golaravel/golaravel/cmd/artisan@latest
+go install github.com/hmmdlthf/golaravel/cmd/artisan@latest
 ```
 Ensure your Go bin directory is in your system `PATH`:
 ```bash
@@ -94,10 +94,13 @@ cd my-saas-app
 # 2. Run code generators for Ent models and Templ views
 artisan generate
 
-# 3. Build Flutter Web assets (if using Flutter or Hybrid)
+# 3. Download dependencies
+go mod tidy
+
+# 4. Build Flutter Web assets (if using Flutter or Hybrid)
 artisan flutter:build
 
-# 4. Start the server
+# 5. Start the server
 go run main.go
 # Or with Artisan:
 artisan serve

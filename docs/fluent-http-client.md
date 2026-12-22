@@ -25,7 +25,7 @@ It eliminates verbose `net/http` boilerplate and brings automatic JSON serializa
 ### 1. Basic Requests & JSON Deserialization
 
 ```go
-import "github.com/golaravel/golaravel"
+import "github.com/hmmdlthf/golaravel"
 
 // Simple GET
 resp, err := golaravel.Http.Get("https://jsonplaceholder.typicode.com/posts/1")

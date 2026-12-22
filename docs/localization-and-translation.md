@@ -74,7 +74,7 @@ Enables direct string lookups without group prefixes:
 Use `golaravel.Trans` or `translation.Trans`:
 
 ```go
-import "github.com/golaravel/golaravel"
+import "github.com/hmmdlthf/golaravel"
 
 // Basic lookup
 msg := golaravel.Trans("auth.failed")
@@ -171,7 +171,7 @@ Templ views compile to pure Go code, allowing direct method calls on `*context.C
 ```templ
 package views
 
-import "github.com/golaravel/golaravel/pkg/context"
+import "github.com/hmmdlthf/golaravel/pkg/context"
 
 templ Layout(c *context.Context) {
     <!DOCTYPE html>
@@ -278,8 +278,8 @@ package main
 
 import (
     "embed"
-    "github.com/golaravel/golaravel"
-    "github.com/golaravel/golaravel/pkg/translation"
+    "github.com/hmmdlthf/golaravel"
+    "github.com/hmmdlthf/golaravel/pkg/translation"
 )
 
 //go:embed lang/*

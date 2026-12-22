@@ -11,8 +11,8 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 func newSQLiteStore(t *testing.T) (*SQLStore, *sql.DB) {

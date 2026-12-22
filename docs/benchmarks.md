@@ -48,7 +48,7 @@ Micro-benchmarks measuring isolated operations in nanoseconds:
 ```text
 goos: linux
 goarch: amd64
-pkg: github.com/golaravel/golaravel/benchmarks
+pkg: github.com/hmmdlthf/golaravel/benchmarks
 cpu: 12th Gen Intel(R) Core(TM) i7-12700
 
 BenchmarkRouter_ZeroAlloc_Matching-16      36,900,116    27.92 ns/op      0 B/op    0 allocs/op

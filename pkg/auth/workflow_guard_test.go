@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/hash"
-	"github.com/golaravel/golaravel/pkg/notification"
-	"github.com/golaravel/golaravel/pkg/ratelimit"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/hash"
+	"github.com/hmmdlthf/golaravel/pkg/notification"
+	"github.com/hmmdlthf/golaravel/pkg/ratelimit"
 )
 
 type guardFixture struct {

@@ -21,9 +21,9 @@ import (
     "context"
     "fmt"
 
-    "github.com/golaravel/golaravel/app"
-    "github.com/golaravel/golaravel/pkg/database/factory"
-    "github.com/golaravel/golaravel/pkg/hash"
+    "github.com/hmmdlthf/golaravel/app"
+    "github.com/hmmdlthf/golaravel/pkg/database/factory"
+    "github.com/hmmdlthf/golaravel/pkg/hash"
 )
 
 type UserDef struct {
@@ -139,7 +139,7 @@ invoiceFactory := factories.InvoiceFactory().
 GoLaravel includes a comprehensive, zero-dependency Faker engine (`factory.Faker`) with dozens of data generators:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/database/factory"
+import "github.com/hmmdlthf/golaravel/pkg/database/factory"
 
 f := factory.NewFaker()
 ```
@@ -206,7 +206,7 @@ package seeders
 
 import (
     "context"
-    "github.com/golaravel/golaravel/database/factories"
+    "github.com/hmmdlthf/golaravel/database/factories"
 )
 
 type DatabaseSeeder struct{}

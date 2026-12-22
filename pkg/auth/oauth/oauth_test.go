@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/goccy/go-json"
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/session"
 )
 
 func TestBaseProvider_AuthURL(t *testing.T) {

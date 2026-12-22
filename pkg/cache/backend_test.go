@@ -12,9 +12,9 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/redis"
-	"github.com/golaravel/golaravel/pkg/redis/redistest"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/redis"
+	"github.com/hmmdlthf/golaravel/pkg/redis/redistest"
 )
 
 // sharedStores returns two Stores sharing one backend (two app instances).

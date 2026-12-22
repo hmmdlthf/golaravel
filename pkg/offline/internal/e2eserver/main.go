@@ -20,15 +20,15 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/pkg/auth"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/features"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/offline"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testapp"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/features"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/offline"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testapp"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 func main() {

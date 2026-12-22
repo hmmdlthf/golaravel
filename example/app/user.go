@@ -9,7 +9,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/example/app/user"
+	"github.com/hmmdlthf/golaravel/example/app/user"
 )
 
 // User is the model entity for the User schema.

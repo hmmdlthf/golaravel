@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/payment"
-	"github.com/golaravel/golaravel/pkg/payment/paymenttest"
-	"github.com/golaravel/golaravel/pkg/payment/paypal"
-	"github.com/golaravel/golaravel/pkg/payment/stripe"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/payment/paymenttest"
+	"github.com/hmmdlthf/golaravel/pkg/payment/paypal"
+	"github.com/hmmdlthf/golaravel/pkg/payment/stripe"
 )
 
 // Every built-in driver that pays out passes the payout suite.

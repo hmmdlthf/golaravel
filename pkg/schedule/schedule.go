@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/queue"
+	"github.com/hmmdlthf/golaravel/pkg/queue"
 )
 
 var defaultScheduler = NewScheduler()

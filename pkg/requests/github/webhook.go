@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/golaravel/golaravel/pkg/requests"
+	"github.com/hmmdlthf/golaravel/pkg/requests"
 )
 
 // Webhook checks a webhook call and returns the issue it is about. The call

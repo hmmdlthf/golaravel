@@ -10,8 +10,8 @@ To enable stateful sessions across your web routes, register the `session.StartS
 
 ```go
 import (
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/session"
 )
 
 app := golaravel.New()
@@ -162,9 +162,9 @@ the same `SecretKey`.
 
 ```go
 import (
-    "github.com/golaravel/golaravel/pkg/database"
-    "github.com/golaravel/golaravel/pkg/redis"
-    "github.com/golaravel/golaravel/pkg/session"
+    "github.com/hmmdlthf/golaravel/pkg/database"
+    "github.com/hmmdlthf/golaravel/pkg/redis"
+    "github.com/hmmdlthf/golaravel/pkg/session"
 )
 
 // SQL (SQLite, MySQL or Postgres): create the table once.

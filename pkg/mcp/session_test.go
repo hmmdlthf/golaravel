@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/redis"
-	"github.com/golaravel/golaravel/pkg/redis/redistest"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/redis"
+	"github.com/hmmdlthf/golaravel/pkg/redis/redistest"
 )
 
 func testSessionStore(t *testing.T, st SessionStore) {

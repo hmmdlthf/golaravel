@@ -22,8 +22,8 @@ import (
 	"time"
 
 	"github.com/goccy/go-json"
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // fakeIssuer signs ID tokens with an RSA key and serves its JWKS.

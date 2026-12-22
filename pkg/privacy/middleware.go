@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // TenantResolver extracts a tenant identifier from an incoming HTTP request context.

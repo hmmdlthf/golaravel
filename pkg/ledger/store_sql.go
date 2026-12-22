@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 // SQLStore keeps the ledger in three tables (ledger_accounts,

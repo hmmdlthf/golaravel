@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/ratelimit"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/ratelimit"
 )
 
 // PasswordSignInOptions configures PasswordSignIn.

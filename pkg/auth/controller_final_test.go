@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
 )
 
 func patRoute(e *adapterEnv, path string, h func(*golaravelContext) error) {

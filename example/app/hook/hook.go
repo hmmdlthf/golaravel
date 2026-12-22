@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/golaravel/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/example/app"
 )
 
 // The InvoiceFunc type is an adapter to allow the use of ordinary

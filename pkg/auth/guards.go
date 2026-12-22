@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // GuardFunc represents an authentication strategy that attempts to extract and return

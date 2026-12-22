@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 func makeMigration(args []string) error {
@@ -106,7 +106,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/golaravel/golaravel/pkg/database/factory"
+	"github.com/hmmdlthf/golaravel/pkg/database/factory"
 )
 
 // %sDef defines the generated attributes for %s.

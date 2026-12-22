@@ -10,8 +10,8 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/predicate"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/synctenant"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/predicate"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/synctenant"
 )
 
 // SyncTenantUpdate is the builder for updating SyncTenant entities.

@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	gltest "github.com/golaravel/golaravel/pkg/testing"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	gltest "github.com/hmmdlthf/golaravel/pkg/testing"
 )
 
 func TestClient_Get_And_StatusAssertions(t *testing.T) {

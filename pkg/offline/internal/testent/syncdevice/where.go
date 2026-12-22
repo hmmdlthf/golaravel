@@ -4,7 +4,7 @@ package syncdevice
 
 import (
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/predicate"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/predicate"
 )
 
 // ID filters vertices based on their ID field.

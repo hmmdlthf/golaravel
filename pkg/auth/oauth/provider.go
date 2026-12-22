@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/goccy/go-json"
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/session"
 )
 
 // Provider defines the interface for OAuth2 authentication providers.

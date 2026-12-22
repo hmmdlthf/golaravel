@@ -7,10 +7,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/golaravel/golaravel/example/app"
-	"github.com/golaravel/golaravel/example/app/sale"
-	"github.com/golaravel/golaravel/pkg/offline"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/example/app/sale"
+	"github.com/hmmdlthf/golaravel/pkg/offline"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // Sale syncs app.Sale with offline clients:

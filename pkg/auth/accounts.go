@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth/signed"
-	"github.com/golaravel/golaravel/pkg/notification"
-	"github.com/golaravel/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/auth/signed"
+	"github.com/hmmdlthf/golaravel/pkg/notification"
+	"github.com/hmmdlthf/golaravel/pkg/session"
 )
 
 // Errors returned by Accounts. Compare with errors.Is.

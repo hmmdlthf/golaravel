@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/goccy/go-json"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/golaravel"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
 )
 
 func TestMetrics_CounterGaugeHistogram(t *testing.T) {

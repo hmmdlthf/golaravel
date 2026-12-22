@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth/tokens"
+	"github.com/hmmdlthf/golaravel/pkg/auth/tokens"
 )
 
 // AccessFactory returns a fresh, empty access-token store and a dump that

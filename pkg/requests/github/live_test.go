@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/requests"
+	"github.com/hmmdlthf/golaravel/pkg/requests"
 )
 
 // TestLive runs against the real GitHub API. It creates one issue in the

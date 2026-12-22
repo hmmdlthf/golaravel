@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 var dev = &Approver{ID: "dev", Developer: true}

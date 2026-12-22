@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent"
 )
 
 // The NoteFunc type is an adapter to allow the use of ordinary

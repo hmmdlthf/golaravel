@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/payment"
-	"github.com/golaravel/golaravel/pkg/payment/onepay"
-	"github.com/golaravel/golaravel/pkg/payment/payhere"
-	"github.com/golaravel/golaravel/pkg/payment/paymenttest"
-	"github.com/golaravel/golaravel/pkg/payment/paypal"
-	"github.com/golaravel/golaravel/pkg/payment/stripe"
-	"github.com/golaravel/golaravel/pkg/payment/tabby"
-	"github.com/golaravel/golaravel/pkg/payment/tamara"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/payment/onepay"
+	"github.com/hmmdlthf/golaravel/pkg/payment/payhere"
+	"github.com/hmmdlthf/golaravel/pkg/payment/paymenttest"
+	"github.com/hmmdlthf/golaravel/pkg/payment/paypal"
+	"github.com/hmmdlthf/golaravel/pkg/payment/stripe"
+	"github.com/hmmdlthf/golaravel/pkg/payment/tabby"
+	"github.com/hmmdlthf/golaravel/pkg/payment/tamara"
 )
 
 // Every built-in driver passes the conformance suite against a fake of its

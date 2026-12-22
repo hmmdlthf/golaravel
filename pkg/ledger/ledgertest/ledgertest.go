@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/ledger"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/ledger"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // Run checks store (empty, migrated) through a Ledger with tenancy on.

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
 )
 
 const defaultAPI = "https://api.stripe.com"

@@ -6,7 +6,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/ratelimit"
+	"github.com/hmmdlthf/golaravel/pkg/ratelimit"
 )
 
 // ErrThrottleStore is returned by Throttle.Check when the rate-limit store

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // ChannelAuthorizer decides whether the request may listen on a channel.

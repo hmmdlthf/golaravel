@@ -3,11 +3,11 @@
 package testent
 
 import (
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/product"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/schema"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/syncdevice"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/syncledger"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/synctenant"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/product"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/schema"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/syncdevice"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/syncledger"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/synctenant"
 )
 
 // The init function reads all schema descriptors with runtime code

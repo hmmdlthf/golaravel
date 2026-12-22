@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/ratelimit"
+	"github.com/hmmdlthf/golaravel/pkg/ratelimit"
 )
 
 // recStore wraps a store, records keys and can fail every call.

@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 type TestUser struct {

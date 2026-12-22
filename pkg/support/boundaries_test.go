@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
 )
 
 func toolNames(req ai.Request) string {

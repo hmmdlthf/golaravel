@@ -6,7 +6,7 @@ hero:
     GoLaravel is a full-stack web framework: a zero-allocation router, Templ
     views, the Ent ORM, queues, scheduling, auth, mail and realtime, driven by
     an Artisan CLI. Serve HTML, Inertia.js or a Flutter app from one binary.
-  install: "go install github.com/golaravel/golaravel/cmd/artisan@latest"
+  install: "go install github.com/hmmdlthf/golaravel/cmd/artisan@latest"
   primary: { label: "Get started", url: "/docs/latest/guides/installation/" }
   secondary: { label: "Read the docs", url: "/docs/latest/" }
 
@@ -46,7 +46,7 @@ quickstart:
   steps:
     - title: "Install Artisan"
       code: |
-        go install github.com/golaravel/golaravel/cmd/artisan@latest
+        go install github.com/hmmdlthf/golaravel/cmd/artisan@latest
       lang: "bash"
     - title: "Create a project"
       lang: "bash"
@@ -54,6 +54,7 @@ quickstart:
         artisan new my-app   # pick Templ, Inertia, Flutter or Hybrid
         cd my-app
         artisan generate
+        go mod tidy
         artisan serve        # http://localhost:8080
     - title: "Add routes"
       lang: "go"

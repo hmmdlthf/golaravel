@@ -5,8 +5,8 @@ import (
 	"io"
 
 	"github.com/a-h/templ"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/middleware"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/middleware"
 )
 
 // Render renders a templ component into the GoLaravel context with status code.

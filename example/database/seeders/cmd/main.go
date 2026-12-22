@@ -7,9 +7,9 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/example/app"
-	"github.com/golaravel/golaravel/example/database/seeders"
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/example/database/seeders"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 func main() {

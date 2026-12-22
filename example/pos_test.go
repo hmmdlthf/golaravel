@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/example/app"
-	"github.com/golaravel/golaravel/example/app/pos"
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/offline"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/example/app/pos"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/offline"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // The offline point of sale: a till registers, loads the products, sells

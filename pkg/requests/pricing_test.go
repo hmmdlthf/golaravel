@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 func TestParseQuote(t *testing.T) {

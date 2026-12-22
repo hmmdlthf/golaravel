@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/invoice"
-	"github.com/golaravel/golaravel/pkg/invoice/invoicetest"
+	"github.com/hmmdlthf/golaravel/pkg/invoice"
+	"github.com/hmmdlthf/golaravel/pkg/invoice/invoicetest"
 )
 
 func TestInvoiceStore(t *testing.T) {

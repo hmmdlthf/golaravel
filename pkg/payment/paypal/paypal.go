@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
 )
 
 const (

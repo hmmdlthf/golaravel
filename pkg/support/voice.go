@@ -12,7 +12,7 @@ import (
 
 	"github.com/goccy/go-json"
 
-	glhttp "github.com/golaravel/golaravel/pkg/http"
+	glhttp "github.com/hmmdlthf/golaravel/pkg/http"
 )
 
 // Errors returned by the voice flow.

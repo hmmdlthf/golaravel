@@ -10,7 +10,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/product"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/product"
 )
 
 // Product is the model entity for the Product schema.

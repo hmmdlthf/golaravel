@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/translation"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/translation"
 )
 
 func TestMessagesComeFromLangFiles(t *testing.T) {

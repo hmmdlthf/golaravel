@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/cache"
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/events"
-	"github.com/golaravel/golaravel/pkg/features"
+	"github.com/hmmdlthf/golaravel/pkg/cache"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/events"
+	"github.com/hmmdlthf/golaravel/pkg/features"
 )
 
 // countingDB counts SELECTs against tenant_settings.

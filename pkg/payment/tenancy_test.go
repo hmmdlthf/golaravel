@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/payment"
-	"github.com/golaravel/golaravel/pkg/privacy"
-	"github.com/golaravel/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/session"
 )
 
 // newTenantHarness is a harness whose manager keeps payments per tenant.

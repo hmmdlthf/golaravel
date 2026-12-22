@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 func TestNewManagerKeepsSecureDefaultsWithPartialConfig(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/note"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/note"
 )
 
 // ent aliases to avoid import conflicts in user's code.

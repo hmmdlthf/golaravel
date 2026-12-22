@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/payment"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 func TestClearTestData(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // TestSupportSQLStore runs the support chat's SQL store on every SQL backend.

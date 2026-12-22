@@ -17,7 +17,7 @@ import (
 
 	"ariga.io/atlas/sql/migrate"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 // pgDatabase creates an empty Postgres database for one test and drops it

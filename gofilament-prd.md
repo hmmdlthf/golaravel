@@ -57,7 +57,7 @@ package panels
 
 import (
     "github.com/golaravel/gofilament/pkg/filament"
-    "github.com/golaravel/golaravel/pkg/auth"
+    "github.com/hmmdlthf/golaravel/pkg/auth"
 )
 
 func AdminPanel() *filament.Panel {
@@ -123,8 +123,8 @@ import (
     "github.com/golaravel/gofilament/pkg/filament"
     "github.com/golaravel/gofilament/pkg/forms"
     "github.com/golaravel/gofilament/pkg/tables"
-    "github.com/golaravel/golaravel/example/app/ent"
-    "github.com/golaravel/golaravel/example/app/ent/user"
+    "github.com/hmmdlthf/golaravel/example/app/ent"
+    "github.com/hmmdlthf/golaravel/example/app/ent/user"
 )
 
 type UserResource struct {

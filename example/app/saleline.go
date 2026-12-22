@@ -10,7 +10,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/example/app/saleline"
+	"github.com/hmmdlthf/golaravel/example/app/saleline"
 )
 
 // SaleLine is the model entity for the SaleLine schema.

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // Throttle returns an HTTP middleware enforcing the specified named rate limiter.

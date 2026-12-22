@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/cache"
-	"github.com/golaravel/golaravel/pkg/queue"
+	"github.com/hmmdlthf/golaravel/pkg/cache"
+	"github.com/hmmdlthf/golaravel/pkg/queue"
 	"log/slog"
 )
 

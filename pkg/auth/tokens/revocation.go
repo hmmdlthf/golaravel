@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
 )
 
 // RevocationStore records revoked JWTs. A token is revoked when its jti is

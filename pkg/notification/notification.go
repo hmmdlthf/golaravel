@@ -3,8 +3,8 @@ package notification
 import (
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/broadcast"
-	"github.com/golaravel/golaravel/pkg/mail"
+	"github.com/hmmdlthf/golaravel/pkg/broadcast"
+	"github.com/hmmdlthf/golaravel/pkg/mail"
 )
 
 // Channel constants for built-in notification delivery channels.

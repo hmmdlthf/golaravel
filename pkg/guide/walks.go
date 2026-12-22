@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // Limits of this file.

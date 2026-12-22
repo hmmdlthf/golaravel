@@ -54,7 +54,7 @@ GoLaravel includes `flutter.ServeWeb()`, which:
 - Dynamically adjusts `<base href="...">` to match your mount prefix.
 
 ```go
-import "github.com/golaravel/golaravel/pkg/flutter"
+import "github.com/hmmdlthf/golaravel/pkg/flutter"
 
 // Host Flutter Web app at /app with SPA fallback
 flutter.ServeWeb(app.Router, flutter.Options{

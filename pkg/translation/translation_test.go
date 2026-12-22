@@ -8,10 +8,10 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/session"
-	"github.com/golaravel/golaravel/pkg/translation"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/session"
+	"github.com/hmmdlthf/golaravel/pkg/translation"
 )
 
 func TestInterpolate_BasicAndCasing(t *testing.T) {

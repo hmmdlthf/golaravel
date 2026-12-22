@@ -11,12 +11,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/guide"
-	"github.com/golaravel/golaravel/pkg/ratelimit"
-	"github.com/golaravel/golaravel/pkg/router"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/guide"
+	"github.com/hmmdlthf/golaravel/pkg/ratelimit"
+	"github.com/hmmdlthf/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 const (

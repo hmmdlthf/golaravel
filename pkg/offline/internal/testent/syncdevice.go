@@ -8,7 +8,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/syncdevice"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/syncdevice"
 )
 
 // SyncDevice is the model entity for the SyncDevice schema.

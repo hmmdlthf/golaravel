@@ -3,8 +3,8 @@ package gateways_test
 import (
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/payment"
-	"github.com/golaravel/golaravel/pkg/payment/gateways"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/payment/gateways"
 )
 
 // Every built-in driver tells developers how to test it.

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/example/app/predicate"
+	"github.com/hmmdlthf/golaravel/example/app/predicate"
 )
 
 // ID filters vertices based on their ID field.

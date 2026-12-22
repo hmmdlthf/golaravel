@@ -8,7 +8,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/syncledger"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/syncledger"
 )
 
 // SyncLedger is the model entity for the SyncLedger schema.

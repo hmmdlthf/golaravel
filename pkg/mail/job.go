@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/golaravel/golaravel/pkg/queue"
+	"github.com/hmmdlthf/golaravel/pkg/queue"
 )
 
 // SendQueuedMailJob encapsulates an email message for asynchronous queue execution.

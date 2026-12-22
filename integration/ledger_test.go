@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/ledger"
-	"github.com/golaravel/golaravel/pkg/ledger/ledgertest"
+	"github.com/hmmdlthf/golaravel/pkg/ledger"
+	"github.com/hmmdlthf/golaravel/pkg/ledger/ledgertest"
 )
 
 func TestLedgerStore(t *testing.T) {

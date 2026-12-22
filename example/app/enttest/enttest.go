@@ -5,12 +5,12 @@ package enttest
 import (
 	"context"
 
-	"github.com/golaravel/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/example/app"
 	// required by schema hooks.
-	_ "github.com/golaravel/golaravel/example/app/runtime"
+	_ "github.com/hmmdlthf/golaravel/example/app/runtime"
 
 	"entgo.io/ent/dialect/sql/schema"
-	"github.com/golaravel/golaravel/example/app/migrate"
+	"github.com/hmmdlthf/golaravel/example/app/migrate"
 )
 
 type (

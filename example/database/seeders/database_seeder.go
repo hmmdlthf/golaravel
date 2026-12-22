@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 // DatabaseSeeder orchestrates the entire database seeding workflow.

@@ -3,7 +3,7 @@ package requests
 import (
 	"strings"
 
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // noticeTexts holds the requester notices, by key and then language. Every

@@ -45,9 +45,9 @@ package main
 import (
     "net/http"
 
-    "github.com/golaravel/golaravel"
-    "github.com/golaravel/golaravel/pkg/auth/oauth"
-    "github.com/golaravel/golaravel/pkg/context"
+    "github.com/hmmdlthf/golaravel"
+    "github.com/hmmdlthf/golaravel/pkg/auth/oauth"
+    "github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 func main() {
@@ -168,7 +168,7 @@ app.Get("/auth/google/redirect", func(c *context.Context) error {
 Connect to GitLab, Keycloak, Auth0, Okta, or internal corporate identity providers using `GenericOAuth2Provider`:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/auth/oauth"
+import "github.com/hmmdlthf/golaravel/pkg/auth/oauth"
 
 func init() {
     oauth.Register("gitlab", func(cfg oauth.Config) oauth.Provider {
@@ -224,9 +224,9 @@ import (
     "fmt"
     "net/http"
 
-    "github.com/golaravel/golaravel/pkg/auth/oauth"
-    "github.com/golaravel/golaravel/pkg/context"
-    "github.com/golaravel/golaravel/pkg/router"
+    "github.com/hmmdlthf/golaravel/pkg/auth/oauth"
+    "github.com/hmmdlthf/golaravel/pkg/context"
+    "github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 type GitHubOAuthController struct{}

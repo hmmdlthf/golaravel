@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/auth/tokens"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth/tokens"
 )
 
 // Factory returns a fresh, empty store and a prune function that removes

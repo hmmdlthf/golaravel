@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 // store reads and writes the sync tables. Every method takes the

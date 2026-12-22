@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 // SQLBudget is a Budget kept in SQL (SQLite, MySQL, Postgres), shared by

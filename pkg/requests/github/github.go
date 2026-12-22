@@ -20,8 +20,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	glhttp "github.com/golaravel/golaravel/pkg/http"
-	"github.com/golaravel/golaravel/pkg/requests"
+	glhttp "github.com/hmmdlthf/golaravel/pkg/http"
+	"github.com/hmmdlthf/golaravel/pkg/requests"
 )
 
 const (

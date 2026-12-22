@@ -24,8 +24,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/payment"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // Provider fakes a payment provider for one driver.

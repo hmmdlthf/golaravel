@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/redis"
-	"github.com/golaravel/golaravel/pkg/redis/redistest"
+	"github.com/hmmdlthf/golaravel/pkg/redis"
+	"github.com/hmmdlthf/golaravel/pkg/redis/redistest"
 )
 
 func TestClientBasics(t *testing.T) {

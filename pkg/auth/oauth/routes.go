@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 // CallbackHandler is invoked when the OAuth2 provider redirects back with a verified User profile.

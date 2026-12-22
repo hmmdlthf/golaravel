@@ -5,12 +5,12 @@ package enttest
 import (
 	"context"
 
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent"
 	// required by schema hooks.
-	_ "github.com/golaravel/golaravel/pkg/privacy/internal/testent/runtime"
+	_ "github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/runtime"
 
 	"entgo.io/ent/dialect/sql/schema"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/migrate"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/migrate"
 )
 
 type (

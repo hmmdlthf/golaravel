@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // matchReply is a provider reply that calls same_request with the given match.

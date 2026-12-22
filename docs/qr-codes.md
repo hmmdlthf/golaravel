@@ -6,7 +6,7 @@ size, small, safe to inline), as PNG, or as `data:` URIs for an `<img>` or a
 JSON response.
 
 ```go
-import "github.com/golaravel/golaravel/pkg/qrcode"
+import "github.com/hmmdlthf/golaravel/pkg/qrcode"
 
 svg, err := qrcode.SVG("https://example.com/r/ABC123")          // <svg …>
 uri, err := qrcode.DataURI(link, qrcode.Size(200))                // data:image/svg+xml;base64,…

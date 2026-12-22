@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/auth/tokens"
-	gctx "github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth/tokens"
+	gctx "github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 func provider() auth.UserProvider {

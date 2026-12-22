@@ -30,7 +30,7 @@ package main_test
 
 import (
     "testing"
-    "github.com/golaravel/golaravel"
+    "github.com/hmmdlthf/golaravel"
 )
 
 func TestUserEndpoint(t *testing.T) {

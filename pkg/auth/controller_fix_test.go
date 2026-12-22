@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
 )
 
 func verifyLink(t *testing.T, e *adapterEnv, base string) url.Values {

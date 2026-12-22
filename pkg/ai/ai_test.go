@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
 )
 
 func TestRegistry(t *testing.T) {

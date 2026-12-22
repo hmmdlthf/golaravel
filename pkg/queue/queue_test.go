@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/goccy/go-json"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/golaravel"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
 )
 
 // Sample Jobs for Testing

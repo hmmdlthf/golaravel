@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golaravel/golaravel"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/events"
-	"github.com/golaravel/golaravel/pkg/features"
-	"github.com/golaravel/golaravel/pkg/inertia"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/events"
+	"github.com/hmmdlthf/golaravel/pkg/features"
+	"github.com/hmmdlthf/golaravel/pkg/inertia"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 func ok(c *gcontext.Context) error { return c.String(http.StatusOK, "ok") }

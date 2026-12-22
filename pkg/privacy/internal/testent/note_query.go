@@ -11,8 +11,8 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/note"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/predicate"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/note"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/predicate"
 )
 
 // NoteQuery is the builder for querying Note entities.

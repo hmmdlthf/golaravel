@@ -50,7 +50,7 @@ Either let Ent manage them, by embedding the schemas so Atlas migrations include
 // app/schema/sync.go
 package schema
 
-import offline "github.com/golaravel/golaravel/pkg/offline/schema"
+import offline "github.com/hmmdlthf/golaravel/pkg/offline/schema"
 
 type (
 	SyncLedger struct{ offline.SyncLedger }

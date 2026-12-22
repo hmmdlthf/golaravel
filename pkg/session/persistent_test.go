@@ -10,10 +10,10 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/redis"
-	"github.com/golaravel/golaravel/pkg/redis/redistest"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/redis"
+	"github.com/hmmdlthf/golaravel/pkg/redis/redistest"
 )
 
 func newSQLDriver(t *testing.T) (*SQLDriver, *sql.DB) {

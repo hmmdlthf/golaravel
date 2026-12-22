@@ -11,8 +11,8 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/predicate"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/product"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/predicate"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/product"
 )
 
 // ProductUpdate is the builder for updating Product entities.

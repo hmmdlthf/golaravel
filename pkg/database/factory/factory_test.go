@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/database/factory"
+	"github.com/hmmdlthf/golaravel/pkg/database/factory"
 )
 
 type UserDef struct {

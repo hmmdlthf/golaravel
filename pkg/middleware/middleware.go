@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/ratelimit"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/ratelimit"
 )
 
 // Recovery returns a middleware that recovers from any panics and writes a 500 response.

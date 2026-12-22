@@ -7,17 +7,17 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/golaravel/golaravel/example/app"
-	"github.com/golaravel/golaravel/example/app/invoice"
-	"github.com/golaravel/golaravel/example/app/notifications"
-	"github.com/golaravel/golaravel/example/app/user"
-	"github.com/golaravel/golaravel/example/app/views"
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/container"
-	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/hash"
-	"github.com/golaravel/golaravel/pkg/notification"
-	"github.com/golaravel/golaravel/pkg/validation"
+	"github.com/hmmdlthf/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/example/app/invoice"
+	"github.com/hmmdlthf/golaravel/example/app/notifications"
+	"github.com/hmmdlthf/golaravel/example/app/user"
+	"github.com/hmmdlthf/golaravel/example/app/views"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/container"
+	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/hash"
+	"github.com/hmmdlthf/golaravel/pkg/notification"
+	"github.com/hmmdlthf/golaravel/pkg/validation"
 )
 
 // InvoiceController handles invoice operations and public invoice rendering.

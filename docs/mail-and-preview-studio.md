@@ -22,7 +22,7 @@ package mail
 
 import (
     "context"
-    "github.com/golaravel/golaravel/pkg/mail"
+    "github.com/hmmdlthf/golaravel/pkg/mail"
 )
 
 type WelcomeMail struct {
@@ -88,7 +88,7 @@ func (m *InvoiceMail) Build(ctx context.Context) (*mail.Message, error) {
 Send mailables synchronously or offload them to background queue workers (`pkg/queue`) without blocking HTTP requests:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/mail"
+import "github.com/hmmdlthf/golaravel/pkg/mail"
 
 // 1. Synchronous delivery
 err := mail.To("customer@example.com").

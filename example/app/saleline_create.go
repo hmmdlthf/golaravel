@@ -10,7 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/example/app/saleline"
+	"github.com/hmmdlthf/golaravel/example/app/saleline"
 )
 
 // SaleLineCreate is the builder for creating a SaleLine entity.

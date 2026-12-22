@@ -10,7 +10,7 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // SessionInit runs once, right after a Session's transaction begins. Use it to

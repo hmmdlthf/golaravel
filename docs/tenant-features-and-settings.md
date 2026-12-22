@@ -25,7 +25,7 @@ Declare features once, as package-level variables:
 // app/features/features.go
 package features
 
-import "github.com/golaravel/golaravel/pkg/features"
+import "github.com/hmmdlthf/golaravel/pkg/features"
 
 var (
 	RecurringInvoices = features.Bool("invoices.recurring", false).
@@ -83,7 +83,7 @@ If Ent or Atlas manages your migrations, embed the schema instead of calling `Mi
 
 ```go
 // ent/schema/tenant_setting.go
-type TenantSetting struct{ schema.TenantSetting } // github.com/golaravel/golaravel/pkg/features/schema
+type TenantSetting struct{ schema.TenantSetting } // github.com/hmmdlthf/golaravel/pkg/features/schema
 ```
 
 ---

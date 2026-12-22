@@ -1,11 +1,11 @@
-module github.com/golaravel/golaravel/benchmarks/servers
+module github.com/hmmdlthf/golaravel/benchmarks/servers
 
 go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.10.0
 	github.com/gofiber/fiber/v2 v2.52.5
-	github.com/golaravel/golaravel v0.0.0
+	github.com/hmmdlthf/golaravel v0.0.0
 )
 
 require (
@@ -50,4 +50,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/golaravel/golaravel => ../../
+replace github.com/hmmdlthf/golaravel => ../../

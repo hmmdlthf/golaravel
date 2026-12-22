@@ -6,10 +6,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/offline"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/product"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/offline"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/product"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // Wire attaches tenant scoping and the sync change hook to the client.

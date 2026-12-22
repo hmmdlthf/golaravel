@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/redis"
+	"github.com/hmmdlthf/golaravel/pkg/redis"
 )
 
 // RedisSessions keeps sessions in Redis, so every app instance sees them

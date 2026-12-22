@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 // Store keeps the latest Rates snapshot.

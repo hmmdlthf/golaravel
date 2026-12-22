@@ -1,6 +1,6 @@
 package requests
 
-import "github.com/golaravel/golaravel/pkg/support"
+import "github.com/hmmdlthf/golaravel/pkg/support"
 
 type move struct{ from, to State }
 

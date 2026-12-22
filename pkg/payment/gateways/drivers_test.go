@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/payment"
-	"github.com/golaravel/golaravel/pkg/payment/gateways"
-	"github.com/golaravel/golaravel/pkg/payment/onepay"
-	"github.com/golaravel/golaravel/pkg/payment/payhere"
-	"github.com/golaravel/golaravel/pkg/payment/stripe"
-	"github.com/golaravel/golaravel/pkg/payment/tamara"
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/payment/gateways"
+	"github.com/hmmdlthf/golaravel/pkg/payment/onepay"
+	"github.com/hmmdlthf/golaravel/pkg/payment/payhere"
+	"github.com/hmmdlthf/golaravel/pkg/payment/stripe"
+	"github.com/hmmdlthf/golaravel/pkg/payment/tamara"
 )
 
 // fakeAPI records requests and answers from a route table.

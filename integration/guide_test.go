@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/guide"
-	"github.com/golaravel/golaravel/pkg/guide/guidetest"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/guide"
+	"github.com/hmmdlthf/golaravel/pkg/guide/guidetest"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // TestGuideSQLStore runs the guide walk store's contract on every SQL

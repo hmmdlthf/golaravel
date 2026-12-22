@@ -6,7 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
+
+	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
 )
 
 // ProjectConfig holds answers from the interactive project creation wizard.
@@ -110,6 +114,30 @@ func RunNew(args []string) error {
 	return scaffoldProject(cfg)
 }
 
+// frameworkModule is the framework's own module path.
+const frameworkModule = "github.com/hmmdlthf/golaravel"
+
+// cliVersion is the module version this binary was built from, which
+// `go install <module>/cmd/artisan@version` records.
+func cliVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok || info.Main.Path != frameworkModule {
+		return ""
+	}
+	return info.Main.Version
+}
+
+// frameworkRequirement is the go.mod line that pins a new project to the
+// release its artisan came from. It is empty when artisan was built from a
+// checkout: that version may not be published, so `go mod tidy` adds the
+// latest release instead.
+func frameworkRequirement(version string) string {
+	if !semver.IsValid(version) || semver.Build(version) != "" || module.IsPseudoVersion(version) {
+		return ""
+	}
+	return "\t" + frameworkModule + " " + version + "\n"
+}
+
 func scaffoldProject(cfg *ProjectConfig) error {
 	baseDir := cfg.Name
 	fmt.Printf("\n\033[34m==>\033[0m Scaffolding GoLaravel project in \033[1;37m./%s\033[0m...\n", baseDir)
@@ -126,13 +154,10 @@ go 1.26
 require (
 	github.com/a-h/templ v0.3.1100
 	github.com/goccy/go-json v0.12.0
-	github.com/golaravel/golaravel v0.0.0
-	github.com/mattn/go-sqlite3 v1.14.52
+%s	github.com/mattn/go-sqlite3 v1.14.52
 	entgo.io/ent v0.14.3
 )
-
-replace github.com/golaravel/golaravel => ../
-`, cfg.Name)
+`, cfg.Name, frameworkRequirement(cliVersion()))
 	_ = os.WriteFile(filepath.Join(baseDir, "go.mod"), []byte(goModContent), 0644)
 
 	// 2. Create app/schema/user.go
@@ -303,6 +328,7 @@ func (s *DatabaseSeeder) Seed(ctx context.Context, client any) error {
 	fmt.Println("\nTo get started:")
 	fmt.Printf("  cd %s\n", cfg.Name)
 	fmt.Println("  artisan generate   # Rebuild Ent ORM models & Templ views")
+	fmt.Println("  go mod tidy        # Download dependencies")
 	if cfg.Stack == "flutter" || cfg.Stack == "hybrid" {
 		fmt.Println("  artisan flutter:build # Compile Flutter Web assets (or run flutter run in client/)")
 	}
@@ -496,7 +522,6 @@ func generateMainGo(baseDir string, cfg *ProjectConfig) error {
 	content := fmt.Sprintf(`package main
 
 import (
-	"context"
 	"log"
 	"log/slog"
 	"net/http"
@@ -504,11 +529,10 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/golaravel/golaravel/pkg/container"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/flutter"
-	"github.com/golaravel/golaravel/pkg/golaravel"
-	"github.com/golaravel/golaravel/pkg/middleware"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/flutter"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/middleware"
 	"%s/app/views"
 )
 

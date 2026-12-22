@@ -11,8 +11,8 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/golaravel/golaravel/example/app/predicate"
-	"github.com/golaravel/golaravel/example/app/saleline"
+	"github.com/hmmdlthf/golaravel/example/app/predicate"
+	"github.com/hmmdlthf/golaravel/example/app/saleline"
 )
 
 // SaleLineQuery is the builder for querying SaleLine entities.

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	glhttp "github.com/golaravel/golaravel/pkg/http"
-	"github.com/golaravel/golaravel/pkg/requests"
+	glhttp "github.com/hmmdlthf/golaravel/pkg/http"
+	"github.com/hmmdlthf/golaravel/pkg/requests"
 )
 
 const testToken = "ghp_SECRETTOKEN123"

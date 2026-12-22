@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/ai"
-	"github.com/golaravel/golaravel/pkg/support"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/support"
 )
 
 // Pricing switches the quote walk on. It is off by default.

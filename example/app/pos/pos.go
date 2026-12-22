@@ -15,17 +15,17 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/golaravel/golaravel/example/app"
-	"github.com/golaravel/golaravel/example/app/product"
-	"github.com/golaravel/golaravel/example/app/sale"
-	"github.com/golaravel/golaravel/example/app/saleline"
-	"github.com/golaravel/golaravel/example/app/synced"
-	"github.com/golaravel/golaravel/pkg/auth"
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/database"
-	"github.com/golaravel/golaravel/pkg/offline"
-	"github.com/golaravel/golaravel/pkg/privacy"
-	"github.com/golaravel/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/example/app/product"
+	"github.com/hmmdlthf/golaravel/example/app/sale"
+	"github.com/hmmdlthf/golaravel/example/app/saleline"
+	"github.com/hmmdlthf/golaravel/example/app/synced"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/offline"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 // DemoTenant is the single tenant of the example; the login token carries

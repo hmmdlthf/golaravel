@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/ai"
+	"github.com/hmmdlthf/golaravel/pkg/ai"
 )
 
 // newTurnSvc builds a service on a memory store with a fake provider and an

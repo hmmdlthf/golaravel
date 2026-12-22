@@ -8,7 +8,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/pkg/offline/internal/testent/synctenant"
+	"github.com/hmmdlthf/golaravel/pkg/offline/internal/testent/synctenant"
 )
 
 // SyncTenant is the model entity for the SyncTenant schema.

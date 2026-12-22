@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/database"
+	"github.com/hmmdlthf/golaravel/pkg/database"
 )
 
 // SQLStore keeps personal access tokens in one table (default

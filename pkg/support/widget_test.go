@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golaravel/golaravel/pkg/middleware"
+	"github.com/hmmdlthf/golaravel/pkg/middleware"
 )
 
 func renderWidget(t *testing.T, p WidgetProps) string {

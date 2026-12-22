@@ -253,8 +253,8 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/schema/field"
 
-	offline "github.com/golaravel/golaravel/pkg/offline/schema"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	offline "github.com/hmmdlthf/golaravel/pkg/offline/schema"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // {{.Name}} is synced to offline clients. Ids are strings the clients
@@ -287,8 +287,8 @@ import (
 
 	"{{.AppImport}}"
 	"{{.AppImport}}/{{.Pkg}}"
-	"github.com/golaravel/golaravel/pkg/offline"
-	"github.com/golaravel/golaravel/pkg/privacy"
+	"github.com/hmmdlthf/golaravel/pkg/offline"
+	"github.com/hmmdlthf/golaravel/pkg/privacy"
 )
 
 // {{.Name}} syncs app.{{.Name}} with offline clients:

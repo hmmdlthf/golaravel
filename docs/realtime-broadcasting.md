@@ -18,7 +18,7 @@ GoLaravel includes a high-performance, real-time event broadcasting system suppo
 GoLaravel can automatically broadcast events whenever models are created, updated, or deleted by attaching `broadcast.EntMutationHook`:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/broadcast"
+import "github.com/hmmdlthf/golaravel/pkg/broadcast"
 
 // Attach Ent lifecycle mutation hook:
 client.Invoice.Use(broadcast.EntMutationHook("invoices"))
@@ -49,7 +49,7 @@ Payload received by clients:
 Register the WebSocket and SSE handlers on your router or route group:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/broadcast"
+import "github.com/hmmdlthf/golaravel/pkg/broadcast"
 
 api := app.Group("/api")
 
@@ -67,7 +67,7 @@ api.GET("/broadcast/sse", broadcast.SSEHandler())
 You can also broadcast custom domain events manually from any controller, job, or event listener:
 
 ```go
-import "github.com/golaravel/golaravel/pkg/broadcast"
+import "github.com/hmmdlthf/golaravel/pkg/broadcast"
 
 // Broadcast to public channel
 broadcast.Broadcast("invoices", "payment.received", map[string]any{

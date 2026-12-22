@@ -252,7 +252,7 @@ func generateRequestContent(pascalName string) string {
 	tpl := `package requests
 
 import (
-	"github.com/golaravel/golaravel/pkg/validation"
+	"github.com/hmmdlthf/golaravel/pkg/validation"
 )
 
 // Create{{PascalName}}Request validates inputs for creating a new {{PascalName}}.
@@ -317,9 +317,9 @@ import (
 	"strings"
 
 	"{{ModuleName}}/app/requests"
-{{ViewImports}}	"github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/router"
-	"github.com/golaravel/golaravel/pkg/validation"
+{{ViewImports}}	"github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/validation"
 )
 
 // {{PascalName}}Controller handles RESTful and Web CRUD operations for {{PascalName}}.
@@ -487,7 +487,7 @@ func generateViewContent(pascalName, snakeName, pluralPascal, pluralSnake, route
 
 import (
 	"fmt"
-	"github.com/golaravel/golaravel/pkg/view"
+	"github.com/hmmdlthf/golaravel/pkg/view"
 )
 
 // {{PascalName}}Index renders the directory table for {{PluralPascal}}.

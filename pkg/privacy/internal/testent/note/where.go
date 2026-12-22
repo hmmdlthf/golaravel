@@ -4,7 +4,7 @@ package note
 
 import (
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/pkg/privacy/internal/testent/predicate"
+	"github.com/hmmdlthf/golaravel/pkg/privacy/internal/testent/predicate"
 )
 
 // ID filters vertices based on their ID field.

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/hash"
+	"github.com/hmmdlthf/golaravel/pkg/hash"
 )
 
 // Workflow throttling limits. They use the configured ratelimit store, so

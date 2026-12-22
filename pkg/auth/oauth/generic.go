@@ -3,7 +3,7 @@ package oauth
 import (
 	"fmt"
 
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // GenericOAuth2Provider supports any standard OAuth2 / OpenID Connect server.

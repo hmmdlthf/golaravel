@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/guide"
+	"github.com/hmmdlthf/golaravel/pkg/guide"
 )
 
 // t0 has microsecond precision, the finest a SQL store is expected to keep.

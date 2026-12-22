@@ -11,16 +11,16 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/golaravel/golaravel/example/app/invoice"
-	"github.com/golaravel/golaravel/example/app/lineitem"
-	"github.com/golaravel/golaravel/example/app/predicate"
-	"github.com/golaravel/golaravel/example/app/product"
-	"github.com/golaravel/golaravel/example/app/sale"
-	"github.com/golaravel/golaravel/example/app/saleline"
-	"github.com/golaravel/golaravel/example/app/syncdevice"
-	"github.com/golaravel/golaravel/example/app/syncledger"
-	"github.com/golaravel/golaravel/example/app/synctenant"
-	"github.com/golaravel/golaravel/example/app/user"
+	"github.com/hmmdlthf/golaravel/example/app/invoice"
+	"github.com/hmmdlthf/golaravel/example/app/lineitem"
+	"github.com/hmmdlthf/golaravel/example/app/predicate"
+	"github.com/hmmdlthf/golaravel/example/app/product"
+	"github.com/hmmdlthf/golaravel/example/app/sale"
+	"github.com/hmmdlthf/golaravel/example/app/saleline"
+	"github.com/hmmdlthf/golaravel/example/app/syncdevice"
+	"github.com/hmmdlthf/golaravel/example/app/syncledger"
+	"github.com/hmmdlthf/golaravel/example/app/synctenant"
+	"github.com/hmmdlthf/golaravel/example/app/user"
 )
 
 const (

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/offline"
+	"github.com/hmmdlthf/golaravel/pkg/offline"
 )
 
 func TestCompaction(t *testing.T) {

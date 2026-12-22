@@ -11,8 +11,8 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import (
 	"fmt"
-	"github.com/golaravel/golaravel/example/app"
-	"github.com/golaravel/golaravel/pkg/view"
+	"github.com/hmmdlthf/golaravel/example/app"
+	"github.com/hmmdlthf/golaravel/pkg/view"
 )
 
 // UsersList renders the user directory with an add user form.

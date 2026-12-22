@@ -8,7 +8,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/golaravel/golaravel/pkg/imaging"
+	"github.com/hmmdlthf/golaravel/pkg/imaging"
 )
 
 // StoredImage is an image saved by PutImage: the original and its sizes.

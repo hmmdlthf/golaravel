@@ -28,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/tenantscope"
+	"github.com/hmmdlthf/golaravel/pkg/tenantscope"
 )
 
 var (

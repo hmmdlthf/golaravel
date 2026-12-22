@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/goccy/go-json"
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/context"
 )
 
 // AppleConfig configures Sign in with Apple. Everything comes from the Apple

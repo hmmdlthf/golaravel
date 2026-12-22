@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth"
-	"github.com/golaravel/golaravel/pkg/auth/tokens"
-	"github.com/golaravel/golaravel/pkg/golaravel"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth/tokens"
+	"github.com/hmmdlthf/golaravel/pkg/golaravel"
 )
 
 // failingRevocationStore fails every revoke; checks pass.

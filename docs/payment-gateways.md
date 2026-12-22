@@ -34,11 +34,11 @@ Built-in drivers:
 import (
     "database/sql"
 
-    "github.com/golaravel/golaravel/pkg/database"
-    "github.com/golaravel/golaravel/pkg/middleware"
-    "github.com/golaravel/golaravel/pkg/payment"
-    "github.com/golaravel/golaravel/pkg/payment/gateways"
-    "github.com/golaravel/golaravel/pkg/session"
+    "github.com/hmmdlthf/golaravel/pkg/database"
+    "github.com/hmmdlthf/golaravel/pkg/middleware"
+    "github.com/hmmdlthf/golaravel/pkg/payment"
+    "github.com/hmmdlthf/golaravel/pkg/payment/gateways"
+    "github.com/hmmdlthf/golaravel/pkg/session"
 )
 
 store, _ := payment.NewSQLStore(db, database.SQLite) // or payment.NewMemoryStore()

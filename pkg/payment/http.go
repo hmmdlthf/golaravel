@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	gcontext "github.com/golaravel/golaravel/pkg/context"
-	"github.com/golaravel/golaravel/pkg/router"
+	gcontext "github.com/hmmdlthf/golaravel/pkg/context"
+	"github.com/hmmdlthf/golaravel/pkg/router"
 )
 
 // maxWebhookBody caps notification bodies; gateways send a few KB.

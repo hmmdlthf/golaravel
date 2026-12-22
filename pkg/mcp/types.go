@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golaravel/golaravel/pkg/auth"
+	"github.com/hmmdlthf/golaravel/pkg/auth"
 )
 
 // Scopes a caller can hold. Read-only tools and resources need ScopeRead;

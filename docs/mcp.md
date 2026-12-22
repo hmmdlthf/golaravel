@@ -6,7 +6,7 @@ One `Server` serves one connector URL. Your app says who is calling, what
 they may do and whether the connector is on for them; modules add tools.
 
 ```go
-import "github.com/golaravel/golaravel/pkg/mcp"
+import "github.com/hmmdlthf/golaravel/pkg/mcp"
 
 srv := mcp.NewServer(mcp.Options{
 	Authenticate: bearerAuth, // *http.Request -> *mcp.Caller (required)
@@ -149,7 +149,7 @@ adds the connector URL in the AI app, signs in on your page, allows access,
 and the app gets a token bound to that URL.
 
 ```go
-import "github.com/golaravel/golaravel/pkg/mcp/oauth"
+import "github.com/hmmdlthf/golaravel/pkg/mcp/oauth"
 
 store, _ := oauth.NewSQLStore(db, database.Postgres) // or oauth.NewMemoryStore()
 _ = store.Migrate(ctx)                                 // mcp_clients, mcp_auth_codes, mcp_tokens
