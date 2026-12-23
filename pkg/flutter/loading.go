@@ -216,7 +216,7 @@ func (c LoadingConfig) RenderHTML() string {
     #gfl-preloader .gfl-brand { font-size: 19px; font-weight: 700; color: %s; letter-spacing: -0.2px; margin-bottom: 4px; }
     #gfl-preloader .gfl-sub { font-size: 12px; color: %s; opacity: 0.7; letter-spacing: 0.3px; margin-top: 6px; }
     #gfl-preloader .gfl-slow { visibility: hidden; margin-top: 18px; font-size: 13px; text-align: center; color: %s; }
-    #gfl-preloader .gfl-slow a { display: inline-block; margin-top: 8px; color: %s; font-weight: 600; }
+    #gfl-preloader .gfl-slow a { display: inline-block; margin-top: 8px; color: inherit; font-weight: 600; }
     %s
   </style>
   %s
@@ -253,7 +253,7 @@ func (c LoadingConfig) RenderHTML() string {
     window.addEventListener('error', failed, true);
     slowTimer = setTimeout(function() { help('This is taking longer than usual.'); }, 45000);
   })();
-</script>`, bg, textColor, textColor, textColor, accent, extraCSS, innerContent)
+</script>`, bg, textColor, textColor, textColor, extraCSS, innerContent)
 }
 
 // InjectLoadingScreen inserts the loading HTML snippet into an index.html content bytes.
