@@ -46,6 +46,14 @@
   var discardRecording = false;
   var errorLine = null;
 
+  // Ticks: how far each of the user's messages got. receipts stays null when
+  // the server keeps none, and then no ticks show.
+  var receipts = null;
+  var mine = []; // {at, el} per message of the user
+  var answeredAt = 0; // when the newest answer was written
+  var staffMsg = null; // the newest message of a person
+  var acked = ""; // the last receipt sent
+
   function label(key) {
     return labels[key] || key;
   }
@@ -165,7 +173,81 @@
       audio.src = endpoint + "/recordings/" + encodeURIComponent(m.recording_id);
       el.appendChild(audio);
     }
+    var at = Date.parse(m.created_at || "") || 0;
+    var kind = typeClass(m);
+    if (kind === "user") {
+      var tick = document.createElement("div");
+      tick.className = "gl-support-tick";
+      tick.hidden = true;
+      el.appendChild(tick);
+      mine.push({ at: at, el: tick });
+    } else if (kind === "ai" || kind === "agent") {
+      answeredAt = Math.max(answeredAt, at);
+      if (kind === "agent" && (!staffMsg || at >= staffMsg.at)) staffMsg = { id: m.id, at: at };
+    }
+    paintTicks();
+    acknowledge();
   }
+
+  // --- ticks ---
+
+  function receiptTime(key) {
+    return (receipts && Date.parse(receipts[key] || "")) || 0;
+  }
+
+  function applyReceipts(r) {
+    if (!r) return;
+    receipts = receipts || {};
+    // Receipts never move back, in whatever order they arrive.
+    Object.keys(r).forEach(function (key) {
+      if ((Date.parse(r[key]) || 0) >= receiptTime(key)) receipts[key] = r[key];
+    });
+    paintTicks();
+    acknowledge();
+  }
+
+  function paintTicks() {
+    if (!receipts) return;
+    var read = Math.max(receiptTime("staff_read_at"), answeredAt);
+    var delivered = receiptTime("staff_delivered_at");
+    mine.forEach(function (m) {
+      var state = read >= m.at ? "read" : delivered >= m.at ? "delivered" : "sent";
+      m.el.hidden = false;
+      m.el.className = "gl-support-tick gl-support-tick-" + state;
+      m.el.textContent = state === "sent" ? "\u2713" : "\u2713\u2713";
+      m.el.title = label("tick_" + state);
+      m.el.setAttribute("role", "img");
+      m.el.setAttribute("aria-label", label("tick_" + state));
+    });
+  }
+
+  // acknowledge tells the server that a person's newest message arrived, or
+  // was seen: the panel is open in a visible page.
+  function acknowledge() {
+    if (!receipts || !staffMsg || !ticketId) return;
+    var read = !panel.hidden && document.visibilityState !== "hidden";
+    if (receiptTime(read ? "user_read_at" : "user_delivered_at") >= staffMsg.at) return;
+    var key = staffMsg.id + (read ? ":read" : "");
+    if (acked === key || acked === staffMsg.id + ":read") return;
+    acked = key;
+    request("POST", "/tickets/" + encodeURIComponent(ticketId) + "/receipt", { message_id: staffMsg.id, read: read })
+      .then(function (res) {
+        if (!res.ok && acked === key) acked = "";
+      })
+      .catch(function () {
+        if (acked === key) acked = "";
+      });
+  }
+
+  function clearTicks() {
+    receipts = null;
+    mine = [];
+    answeredAt = 0;
+    staffMsg = null;
+    acked = "";
+  }
+
+  document.addEventListener("visibilitychange", acknowledge);
 
   function setBusy(on) {
     busy = on;
@@ -179,6 +261,7 @@
   function applyTicket(t) {
     if (!t) return;
     humanBtn.hidden = t.mode === "live" || t.status === "closed" || t.status === "resolved";
+    applyReceipts(t.receipts);
   }
 
   // --- ticket loading and live updates ---
@@ -205,6 +288,13 @@
     es.addEventListener("message", function (e) {
       try {
         appendMessage(JSON.parse(e.data));
+      } catch (err) {
+        /* ignore a malformed event */
+      }
+    });
+    es.addEventListener("receipts", function (e) {
+      try {
+        applyReceipts(JSON.parse(e.data));
       } catch (err) {
         /* ignore a malformed event */
       }
@@ -255,6 +345,7 @@
   function load() {
     loaded = true;
     shown = {};
+    clearTicks();
     list.textContent = "";
     errorLine = null;
     setBusy(true);
@@ -304,6 +395,7 @@
     else if (data.ticket) applyTicket(data.ticket);
     appendMessage(data.message);
     appendMessage(data.reply);
+    appendMessage(data.notice);
     if (data.walk) {
       document.dispatchEvent(new CustomEvent("gl-support:walk", { detail: data.walk }));
     }
@@ -475,6 +567,7 @@
     launcher.setAttribute("aria-expanded", "true");
     root.classList.add("gl-support-open");
     if (!loaded) load();
+    acknowledge();
     input.focus();
   }
 

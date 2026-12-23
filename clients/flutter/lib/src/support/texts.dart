@@ -43,7 +43,6 @@ const supportTexts = <String, Map<String, String>>{
     'too_long': 'This message is too long. The limit is {max} characters.',
     'rate_limited': 'Too many messages. Try again in {seconds} seconds.',
     'walk_web': 'The step-by-step guide for this works in the web app.',
-    'handed_off': 'A person from the support team will answer here.',
     'resolved': 'This conversation is resolved.',
     'offline': 'No connection. Tap Retry when you are back online.',
     'reconnecting': 'Reconnecting...',
@@ -82,6 +81,9 @@ const supportTexts = <String, Map<String, String>>{
     'own_answer': 'Type your own answer',
     'no_answer': '(no answer)',
     'choose_several': 'Choose one or more',
+    'tick_sent': 'Sent',
+    'tick_delivered': 'Delivered',
+    'tick_read': 'Seen',
   },
   'si': {
     'title': 'සහාය',
@@ -105,7 +107,6 @@ const supportTexts = <String, Map<String, String>>{
     'too_long': 'මෙම පණිවිඩය දිග වැඩිය. උපරිමය අක්ෂර {max} කි.', // unreviewed
     'rate_limited': 'පණිවිඩ වැඩියි. තත්පර {seconds} කින් නැවත උත්සාහ කරන්න.', // unreviewed
     'walk_web': 'මේ සඳහා පියවරෙන් පියවර මාර්ගෝපදේශය වෙබ් යෙදුමේ ක්‍රියා කරයි.', // unreviewed
-    'handed_off': 'සහාය කණ්ඩායමේ පුද්ගලයෙකු මෙහි පිළිතුරු දෙනු ඇත.', // unreviewed
     'resolved': 'මෙම සංවාදය විසඳා ඇත.', // unreviewed
     'offline': 'සම්බන්ධතාවක් නැත. ඔබ නැවත සබැඳි වූ විට "නැවත උත්සාහ කරන්න" තට්ටු කරන්න.', // unreviewed
     'reconnecting': 'නැවත සම්බන්ධ වෙමින්...', // unreviewed
@@ -144,6 +145,9 @@ const supportTexts = <String, Map<String, String>>{
     'own_answer': 'ඔබේම පිළිතුරක් ටයිප් කරන්න', // unreviewed
     'no_answer': '(පිළිතුරක් නැත)', // unreviewed
     'choose_several': 'එකක් හෝ කිහිපයක් තෝරන්න', // unreviewed
+    'tick_sent': 'යැව්වා', // unreviewed
+    'tick_delivered': 'ලැබුණා', // unreviewed
+    'tick_read': 'දැක්කා', // unreviewed
   },
   'ta': {
     'title': 'ஆதரவு',
@@ -167,7 +171,6 @@ const supportTexts = <String, Map<String, String>>{
     'too_long': 'இந்தச் செய்தி மிக நீளமானது. வரம்பு {max} எழுத்துகள்.', // unreviewed
     'rate_limited': 'அதிகமான செய்திகள். {seconds} வினாடிகளில் மீண்டும் முயற்சிக்கவும்.', // unreviewed
     'walk_web': 'இதற்கான படிப்படியான வழிகாட்டி வலை பயன்பாட்டில் செயல்படும்.', // unreviewed
-    'handed_off': 'ஆதரவு குழுவைச் சேர்ந்த ஒருவர் இங்கே பதிலளிப்பார்.', // unreviewed
     'resolved': 'இந்த உரையாடல் தீர்க்கப்பட்டது.', // unreviewed
     'offline': 'இணைப்பு இல்லை. மீண்டும் இணையத்தில் இணைந்ததும் "மீண்டும் முயற்சி" என்பதைத் தட்டவும்.', // unreviewed
     'reconnecting': 'மீண்டும் இணைக்கிறது...', // unreviewed
@@ -206,6 +209,9 @@ const supportTexts = <String, Map<String, String>>{
     'own_answer': 'உங்கள் சொந்த பதிலை எழுதவும்', // unreviewed
     'no_answer': '(பதில் இல்லை)', // unreviewed
     'choose_several': 'ஒன்று அல்லது அதற்கு மேற்பட்டவற்றைத் தேர்ந்தெடுக்கவும்', // unreviewed
+    'tick_sent': 'அனுப்பப்பட்டது', // unreviewed
+    'tick_delivered': 'கிடைத்தது', // unreviewed
+    'tick_read': 'பார்க்கப்பட்டது', // unreviewed
   },
   'ar': {
     'title': 'الدعم',
@@ -229,7 +235,6 @@ const supportTexts = <String, Map<String, String>>{
     'too_long': 'هذه الرسالة طويلة جدًا. الحد الأقصى {max} حرفًا.', // unreviewed
     'rate_limited': 'رسائل كثيرة جدًا. حاول مرة أخرى بعد {seconds} ثانية.', // unreviewed
     'walk_web': 'الدليل خطوة بخطوة لهذا يعمل في تطبيق الويب.', // unreviewed
-    'handed_off': 'سيرد عليك هنا شخص من فريق الدعم.', // unreviewed
     'resolved': 'تم حل هذه المحادثة.', // unreviewed
     'offline': 'لا يوجد اتصال. اضغط «إعادة المحاولة» عندما تعود متصلًا بالإنترنت.', // unreviewed
     'reconnecting': 'جارٍ إعادة الاتصال...', // unreviewed
@@ -268,6 +273,9 @@ const supportTexts = <String, Map<String, String>>{
     'own_answer': 'اكتب إجابتك', // unreviewed
     'no_answer': '(بلا إجابة)', // unreviewed
     'choose_several': 'اختر واحدًا أو أكثر', // unreviewed
+    'tick_sent': 'أُرسلت', // unreviewed
+    'tick_delivered': 'وصلت', // unreviewed
+    'tick_read': 'شوهدت', // unreviewed
   },
   'es': {
     'title': 'Soporte',
@@ -291,7 +299,6 @@ const supportTexts = <String, Map<String, String>>{
     'too_long': 'Este mensaje es demasiado largo. El límite es de {max} caracteres.', // unreviewed
     'rate_limited': 'Demasiados mensajes. Inténtelo de nuevo en {seconds} segundos.', // unreviewed
     'walk_web': 'La guía paso a paso para esto funciona en la aplicación web.', // unreviewed
-    'handed_off': 'Una persona del equipo de soporte responderá aquí.', // unreviewed
     'resolved': 'Esta conversación está resuelta.', // unreviewed
     'offline': 'Sin conexión. Toque «Reintentar» cuando vuelva a estar en línea.', // unreviewed
     'reconnecting': 'Reconectando...', // unreviewed
@@ -330,6 +337,9 @@ const supportTexts = <String, Map<String, String>>{
     'own_answer': 'Escriba su propia respuesta', // unreviewed
     'no_answer': '(sin respuesta)', // unreviewed
     'choose_several': 'Elija una o varias', // unreviewed
+    'tick_sent': 'Enviado', // unreviewed
+    'tick_delivered': 'Entregado', // unreviewed
+    'tick_read': 'Visto', // unreviewed
   },
   'de': {
     'title': 'Support',
@@ -353,7 +363,6 @@ const supportTexts = <String, Map<String, String>>{
     'too_long': 'Diese Nachricht ist zu lang. Das Limit liegt bei {max} Zeichen.', // unreviewed
     'rate_limited': 'Zu viele Nachrichten. Bitte versuchen Sie es in {seconds} Sekunden erneut.', // unreviewed
     'walk_web': 'Die Schritt-für-Schritt-Anleitung dafür funktioniert in der Web-App.', // unreviewed
-    'handed_off': 'Eine Person aus dem Support-Team wird hier antworten.', // unreviewed
     'resolved': 'Diese Unterhaltung ist gelöst.', // unreviewed
     'offline': 'Keine Verbindung. Tippen Sie auf „Erneut versuchen“, wenn Sie wieder online sind.', // unreviewed
     'reconnecting': 'Verbindung wird wiederhergestellt...', // unreviewed
@@ -392,5 +401,8 @@ const supportTexts = <String, Map<String, String>>{
     'own_answer': 'Eigene Antwort eingeben', // unreviewed
     'no_answer': '(keine Antwort)', // unreviewed
     'choose_several': 'Wählen Sie eine oder mehrere', // unreviewed
+    'tick_sent': 'Gesendet', // unreviewed
+    'tick_delivered': 'Zugestellt', // unreviewed
+    'tick_read': 'Gesehen', // unreviewed
   },
 };

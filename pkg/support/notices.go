@@ -8,7 +8,18 @@ func notice(texts map[string]string, lang string) string {
 	return texts["en"]
 }
 
-func noticeEscalated(lang string) string { return formatLocalizedEscalationNotice(lang) }
+// noticeEscalated tells the user, at the moment of the hand-off, that a
+// person answers from here on.
+func noticeEscalated(lang string) string {
+	return notice(map[string]string{
+		"en": "A person from the support team will answer here.",
+		"si": "සහාය කණ්ඩායමේ පුද්ගලයෙකු මෙහි පිළිතුරු දෙනු ඇත.",       // unreviewed
+		"ta": "ஆதரவு குழுவைச் சேர்ந்த ஒருவர் இங்கே பதிலளிப்பார்.",     // unreviewed
+		"ar": "سيرد عليك هنا شخص من فريق الدعم.",                      // unreviewed
+		"es": "Una persona del equipo de soporte responderá aquí.",    // unreviewed
+		"de": "Eine Person aus dem Support-Team wird hier antworten.", // unreviewed
+	}, lang)
+}
 
 func noticeUnavailable(lang string) string {
 	return notice(map[string]string{
