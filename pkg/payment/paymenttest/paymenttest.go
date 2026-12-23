@@ -301,11 +301,15 @@ func Sandbox(t *testing.T, d *payment.Driver, currency string) {
 	if err := m.TestGateway(ctx, "sandbox"); err != nil && !errors.Is(err, payment.ErrNotSupported) {
 		t.Fatalf("%s sandbox refused the credentials: %v", d.Label, err)
 	}
-	p, err := m.Checkout(ctx, "sandbox", payment.CheckoutRequest{Reference: "SANDBOX-" + payment.NewID("t"), Amount: 1000,
+	amount := int64(1000)
+	if currency == "LKR" {
+		amount = 10000 // PayHere refuses less than LKR 30.00
+	}
+	p, err := m.Checkout(ctx, "sandbox", payment.CheckoutRequest{Reference: "SANDBOX-" + payment.NewID("t"), Amount: amount,
 		Currency: currency, Description: "golaravel sandbox check",
 		Customer: payment.Customer{FirstName: "Sandbox", LastName: "Buyer", Email: "sandbox@example.com", Phone: "+971500000001",
 			Address: &payment.Address{Line1: "1 Test St", City: "Dubai", Country: "AE"}},
-		Items:      []payment.Item{{SKU: "T", Name: "Test", Quantity: 1, UnitAmount: 1000}},
+		Items:      []payment.Item{{SKU: "T", Name: "Test", Quantity: 1, UnitAmount: amount}},
 		SuccessURL: base + "/done", CancelURL: base + "/cart"})
 	if err != nil {
 		t.Fatalf("%s sandbox checkout: %v", d.Label, err)
