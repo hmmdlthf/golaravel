@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -327,6 +328,13 @@ func Sandbox(t *testing.T, d *payment.Driver, currency string) {
 // of the payment page (these are PayHere's).
 var refusals = []string{"unauthorized payment request", "unexpected error occurred", "something went wrong", "this is a merchant's error"}
 
+var hidden = regexp.MustCompile(`(?is)<script.*?</script>|<style.*?</style>|<!--.*?-->|<[^>]*>`)
+
+// pageText is the text a page shows, on one line.
+func pageText(html string) string {
+	return strings.Join(strings.Fields(hidden.ReplaceAllString(html, " ")), " ")
+}
+
 // SubmitForm posts a checkout form the way a browser on a page of origin
 // ("http://localhost") does, and returns an error when the provider answers
 // with an error page instead of its payment page. No payment is made.
@@ -354,10 +362,11 @@ func SubmitForm(ctx context.Context, a *payment.Action, origin string) error {
 	if err != nil {
 		return err
 	}
-	page := strings.ToLower(string(body))
+	page := pageText(string(body))
 	for _, r := range refusals {
-		if strings.Contains(page, r) {
-			return fmt.Errorf("%q (status %d)", r, resp.StatusCode)
+		if i := strings.Index(strings.ToLower(page), r); i >= 0 {
+			// the provider's own reason is right before or after the marker
+			return fmt.Errorf("status %d: …%s…", resp.StatusCode, strings.ToValidUTF8(page[max(i-300, 0):min(i+300, len(page))], ""))
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
