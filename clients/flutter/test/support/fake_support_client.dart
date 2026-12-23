@@ -18,7 +18,7 @@ SupportMessage msg(String id, String sender, {String? content, int minute = 0}) 
       createdAt: t0.add(Duration(minutes: minute)),
     );
 
-SupportTicket aTicket({String mode = 'ai', String status = 'open', List<SupportMessage> messages = const []}) =>
+SupportTicket aTicket({String mode = 'ai', String status = 'open', List<SupportMessage> messages = const [], SupportReceipts? receipts}) =>
     SupportTicket(
       id: 'T1',
       subject: 'Printer jams',
@@ -26,6 +26,7 @@ SupportTicket aTicket({String mode = 'ai', String status = 'open', List<SupportM
       status: status,
       createdAt: t0,
       updatedAt: t0,
+      receipts: receipts,
       messages: messages,
     );
 
@@ -144,6 +145,15 @@ class FakeSupportClient extends SupportClient {
     final gate = humanGate;
     if (gate != null) await gate;
     return human;
+  }
+
+  /// Thrown, in order, by markReceipt.
+  final receiptErrors = <Object>[];
+
+  @override
+  Future<void> markReceipt(String ticketId, String messageId, {required bool read}) async {
+    calls.add('${read ? 'read' : 'delivered'} $ticketId $messageId');
+    if (receiptErrors.isNotEmpty) throw receiptErrors.removeAt(0);
   }
 
   @override

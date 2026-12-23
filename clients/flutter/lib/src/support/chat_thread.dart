@@ -40,7 +40,7 @@ class SupportThreadView extends StatefulWidget {
   State<SupportThreadView> createState() => _SupportThreadViewState();
 }
 
-class _SupportThreadViewState extends State<SupportThreadView> {
+class _SupportThreadViewState extends State<SupportThreadView> with WidgetsBindingObserver {
   final _text = TextEditingController();
   late final _focus = FocusNode(onKeyEvent: _onKey);
 
@@ -53,7 +53,30 @@ class _SupportThreadViewState extends State<SupportThreadView> {
   String t(String key) => supportText(widget.lang, key);
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final life = WidgetsBinding.instance.lifecycleState;
+    widget.controller.viewing = life == null || life == AppLifecycleState.resumed;
+  }
+
+  @override
+  void didUpdateWidget(SupportThreadView old) {
+    super.didUpdateWidget(old);
+    if (identical(old.controller, widget.controller)) return;
+    widget.controller.viewing = old.controller.viewing;
+    old.controller.viewing = false;
+  }
+
+  /// A message is seen only while the app is in front.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) =>
+      widget.controller.viewing = state == AppLifecycleState.resumed;
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.controller.viewing = false;
     widget.voice.leaveThread();
     _text.dispose();
     _focus.dispose();
@@ -164,6 +187,7 @@ class _SupportThreadViewState extends State<SupportThreadView> {
                     introOnly: asked != null && e.message?.id == asked.id,
                     key: ValueKey(e.key),
                     entry: e,
+                    tick: c.tickOf(e),
                     voice: widget.voice,
                     lang: widget.lang,
                     maxMessageLen: c.config?.maxMessageLen,
@@ -174,7 +198,6 @@ class _SupportThreadViewState extends State<SupportThreadView> {
         ),
         // Off while a SupportGuide runs the walk in this app.
         if (c.walkNotice) _Notice(t('walk_web')),
-        if (ticket != null && ticket.isLive) _Notice(t('handed_off')),
         if (ticket != null && ticket.isClosed) _Notice(t('resolved')),
         if (ticket != null && c.connectionKnown && !c.connected && !c.streamEnded) _Notice(t('reconnecting')),
         if (c.error != null) SupportErrorLine(controller: c, lang: widget.lang),
@@ -259,10 +282,14 @@ class _EntryView extends StatelessWidget {
     required this.lang,
     required this.maxMessageLen,
     required this.onRetry,
+    this.tick,
     this.introOnly = false,
   });
 
   final ChatEntry entry;
+
+  /// How far the user's message got; null shows no ticks.
+  final SupportTick? tick;
   final SupportVoice voice;
   final String lang;
   final int? maxMessageLen;
@@ -304,7 +331,6 @@ class _EntryView extends StatelessWidget {
     if (m == null || m.isUser) return t('you');
     if (m.isAi) return t('ai');
     if (m.isAgent) return m.senderName.isEmpty ? t('staff') : '${t('staff')} · ${m.senderName}';
-    if (m.isSystem) return t('system');
     return m.senderName;
   }
 
@@ -313,6 +339,8 @@ class _EntryView extends StatelessWidget {
     String t(String key) => supportText(lang, key);
     final theme = Theme.of(context);
     final m = entry.message;
+    // A line of the conversation itself, not something anyone said.
+    if (m != null && m.isSystem) return _SystemLine(m.content);
     final mine = m == null || m.isUser;
     final failed = entry.state == EntryState.failed;
     final reason = failed ? _reason() : null;
@@ -339,6 +367,7 @@ class _EntryView extends StatelessWidget {
               else if (m == null && entry.audio != null)
                 const Icon(Icons.mic, size: 20),
               Text(_content(m)),
+              if (tick != null) _Tick(tick!, lang: lang),
               if (failed) ...[
                 Text(t('failed'), style: error),
                 if (reason != null) Text(reason, style: error),
@@ -347,6 +376,61 @@ class _EntryView extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// What happened in the conversation, e.g. that a person answers from here
+/// on: centred, at its place among the messages.
+class _SystemLine extends StatelessWidget {
+  const _SystemLine(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        constraints: const BoxConstraints(maxWidth: 480),
+        decoration: BoxDecoration(
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+      ),
+    );
+  }
+}
+
+/// One tick for a stored message, two for a delivered one, two blue ones for
+/// one that was seen.
+class _Tick extends StatelessWidget {
+  const _Tick(this.tick, {required this.lang});
+
+  final SupportTick tick;
+  final String lang;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final blue = theme.brightness == Brightness.dark ? const Color(0xFF53BDEB) : const Color(0xFF0277BD);
+    final label = supportText(lang, 'tick_${tick.name}');
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: Icon(
+        tick == SupportTick.sent ? Icons.done : Icons.done_all,
+        size: 16,
+        color: tick == SupportTick.read ? blue : theme.colorScheme.onSurfaceVariant,
+        semanticLabel: label,
       ),
     );
   }

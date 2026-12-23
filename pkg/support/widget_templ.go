@@ -27,31 +27,37 @@ var widgetTexts = map[string]map[string]string{
 		"title": "Support", "placeholder": "Type your message", "send": "Send", "record": "Record a voice message",
 		"stop": "Stop recording", "human": "Talk to a person", "typing": "Typing...", "ai": "Assistant",
 		"staff": "Support team", "system": "Notice", "you": "You", "error": "Something went wrong. Please try again.",
+		"tick_sent": "Sent", "tick_delivered": "Delivered", "tick_read": "Seen",
 	},
 	"si": {
 		"title": "සහාය", "placeholder": "ඔබගේ පණිවිඩය ටයිප් කරන්න", "send": "යවන්න", "record": "හඬ පණිවිඩයක් පටිගත කරන්න",
 		"stop": "පටිගත කිරීම නවත්වන්න", "human": "පුද්ගලයෙකු සමඟ කතා කරන්න", "typing": "ටයිප් කරමින්...", "ai": "සහායක",
 		"staff": "සහාය කණ්ඩායම", "system": "දැනුම්දීම", "you": "ඔබ", "error": "යම් දෝෂයක් සිදු විය. කරුණාකර නැවත උත්සාහ කරන්න.",
+		"tick_sent": "යැව්වා", "tick_delivered": "ලැබුණා", "tick_read": "දැක්කා", // unreviewed
 	},
 	"ta": {
 		"title": "ஆதரவு", "placeholder": "உங்கள் செய்தியை தட்டச்சு செய்யவும்", "send": "அனுப்பு", "record": "குரல் செய்தியை பதிவு செய்யவும்",
 		"stop": "பதிவை நிறுத்து", "human": "ஒரு நபருடன் பேசவும்", "typing": "தட்டச்சு செய்கிறது...", "ai": "உதவியாளர்",
 		"staff": "ஆதரவு குழு", "system": "அறிவிப்பு", "you": "நீங்கள்", "error": "ஏதோ தவறு நடந்தது. மீண்டும் முயற்சிக்கவும்.",
+		"tick_sent": "அனுப்பப்பட்டது", "tick_delivered": "கிடைத்தது", "tick_read": "பார்க்கப்பட்டது", // unreviewed
 	},
 	"ar": {
 		"title": "الدعم", "placeholder": "اكتب رسالتك", "send": "إرسال", "record": "تسجيل رسالة صوتية",
 		"stop": "إيقاف التسجيل", "human": "التحدث إلى شخص", "typing": "يكتب...", "ai": "المساعد",
 		"staff": "فريق الدعم", "system": "إشعار", "you": "أنت", "error": "حدث خطأ ما. يرجى المحاولة مرة أخرى.",
+		"tick_sent": "أُرسلت", "tick_delivered": "وصلت", "tick_read": "شوهدت", // unreviewed
 	},
 	"es": {
 		"title": "Soporte", "placeholder": "Escriba su mensaje", "send": "Enviar", "record": "Grabar un mensaje de voz",
 		"stop": "Detener la grabación", "human": "Hablar con una persona", "typing": "Escribiendo...", "ai": "Asistente",
 		"staff": "Equipo de soporte", "system": "Aviso", "you": "Usted", "error": "Algo salió mal. Inténtelo de nuevo.",
+		"tick_sent": "Enviado", "tick_delivered": "Entregado", "tick_read": "Visto", // unreviewed
 	},
 	"de": {
 		"title": "Support", "placeholder": "Nachricht eingeben", "send": "Senden", "record": "Sprachnachricht aufnehmen",
 		"stop": "Aufnahme beenden", "human": "Mit einer Person sprechen", "typing": "Schreibt...", "ai": "Assistent",
 		"staff": "Support-Team", "system": "Hinweis", "you": "Sie", "error": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
+		"tick_sent": "Gesendet", "tick_delivered": "Zugestellt", "tick_read": "Gesehen", // unreviewed
 	},
 }
 

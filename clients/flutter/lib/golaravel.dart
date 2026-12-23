@@ -20,13 +20,15 @@ export 'src/support/chat.dart' show SupportChat;
 export 'src/support/client.dart' show SupportClient;
 export 'src/support/controller.dart' show SupportChatController, ChatEntry, EntryState, LimitProblem;
 export 'src/support/events.dart'
-    show TicketEvent, MessageEvent, TicketStateEvent, ResyncEvent, ConnectionEvent, SseEvent, parseSse;
+    show TicketEvent, MessageEvent, TicketStateEvent, ResyncEvent, ReceiptsEvent, ConnectionEvent, SseEvent, parseSse;
 export 'src/support/models.dart' 
     show
         SupportConfig,
         SupportMessage,
         SupportQuestion,
+        SupportReceipts,
         SupportRequest,
+        SupportTick,
         SupportTicket,
         SendResult,
         SupportWalk,

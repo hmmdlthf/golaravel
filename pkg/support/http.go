@@ -65,6 +65,7 @@ func TicketChannel(ticketID string) string { return ticketChannelBase + ticketID
 //
 //	GET /config, POST /tickets, GET /tickets, GET /tickets/{id},
 //	POST /tickets/{id}/messages, /voice and /human,
+//	POST /tickets/{id}/receipt (a message arrived, or was seen),
 //	GET /requests (what the user asked for and how far it is; 404 without a
 //	request queue),
 //	GET /events (server-sent events), GET /recordings/{id},
@@ -121,6 +122,7 @@ func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	r.POST(prefix+"/tickets/{id}/messages", h.requireUser, msgLimit, h.postMessage)
 	r.POST(prefix+"/tickets/{id}/voice", h.requireUser, voiceLimit, h.postVoice)
 	r.POST(prefix+"/tickets/{id}/human", h.requireUser, msgLimit, h.requestHuman)
+	r.POST(prefix+"/tickets/{id}/receipt", h.requireUser, h.postReceipt)
 	r.GET(prefix+"/events", h.requireAny, broadcast.SSEHandlerWith(broadcast.Options{Hub: opts.Hub, AuthorizeErr: h.authorizeChannel}))
 	r.GET(prefix+"/recordings/{id}", h.requireAny, h.recording)
 
@@ -157,6 +159,8 @@ func (h *handlers) broadcast(event any) {
 			id = e.Ticket.ID
 		}
 		h.opts.Hub.Broadcast(TicketChannel(id), "message", h.messageJSON(e.Message))
+	case *receiptsEvent:
+		h.opts.Hub.Broadcast(TicketChannel(e.TicketID), "receipts", receiptsJSON(e.Receipts))
 	case *TicketEscalatedEvent:
 		if e.Ticket != nil {
 			h.broadcastTicket(e.Ticket)
@@ -170,6 +174,20 @@ func (h *handlers) broadcast(event any) {
 			h.broadcastTicket(e.Ticket)
 		}
 	}
+}
+
+// receiptsJSON holds the times that are set.
+func receiptsJSON(r Receipts) map[string]any {
+	out := map[string]any{}
+	for key, at := range map[string]time.Time{
+		"user_delivered_at": r.UserDeliveredAt, "user_read_at": r.UserReadAt,
+		"staff_delivered_at": r.StaffDeliveredAt, "staff_read_at": r.StaffReadAt,
+	} {
+		if !at.IsZero() {
+			out[key] = at
+		}
+	}
+	return out
 }
 
 func (h *handlers) broadcastTicket(t *Ticket) {
@@ -420,6 +438,9 @@ func (h *handlers) ticketJSON(t *Ticket, withMessages bool) map[string]any {
 	if t.Feasibility != "" {
 		out["feasibility"] = t.Feasibility
 	}
+	if h.svc.ReceiptsKept() {
+		out["receipts"] = receiptsJSON(t.Receipts)
+	}
 	if withMessages {
 		msgs := make([]map[string]any, 0, len(t.Messages))
 		for i := range t.Messages {
@@ -550,6 +571,7 @@ func (h *handlers) config(c *gcontext.Context) error {
 
 func (h *handlers) listTickets(c *gcontext.Context) error {
 	id := currentUser(c)
+	now := time.Now()
 	list, err := h.svc.Store().ListTickets(c.Context(), TicketFilter{UserKey: id.UserKey, TenantID: id.TenantID})
 	if err != nil {
 		return h.serverError(c, "", err)
@@ -558,10 +580,49 @@ func (h *handlers) listTickets(c *gcontext.Context) error {
 	for _, t := range list {
 		// The tenant filter is strict, but an empty tenant means no filter.
 		if userMay(id, t) {
+			h.delivered(c, t, SideUser, now)
 			out = append(out, h.ticketJSON(t, false))
 		}
 	}
 	return c.JSON(http.StatusOK, map[string]any{"tickets": out})
+}
+
+// delivered records that a ticket's messages reached side with a list loaded
+// at now. Only a conversation handed to a person has two sides. A failure is
+// reported, and never spoils the list.
+func (h *handlers) delivered(c *gcontext.Context, t *Ticket, side Side, now time.Time) {
+	if t.Mode != ModeLive && t.EscalatedAt == nil {
+		return
+	}
+	if err := h.svc.MarkSeen(c.Context(), t, side, false, now); err != nil {
+		h.svc.reportError(t.ID, "store", err)
+	}
+}
+
+// postReceipt records that the messages up to message_id reached the user
+// or, with read, that the user saw them.
+func (h *handlers) postReceipt(c *gcontext.Context) error {
+	t := h.userTicket(c)
+	if t == nil {
+		return nil
+	}
+	var body struct {
+		MessageID string `json:"message_id"`
+		Read      bool   `json:"read"`
+	}
+	if !bindJSON(c, &body, false) {
+		return nil
+	}
+	for i := range t.Messages {
+		if t.Messages[i].ID != body.MessageID {
+			continue
+		}
+		if err := h.svc.MarkSeen(c.Context(), t, SideUser, body.Read, t.Messages[i].CreatedAt); err != nil {
+			return h.serverError(c, t.ID, err)
+		}
+		return c.JSON(http.StatusOK, map[string]bool{"ok": true})
+	}
+	return failure(c, http.StatusUnprocessableEntity, "unknown_message")
 }
 
 func (h *handlers) showTicket(c *gcontext.Context) error {
@@ -597,6 +658,10 @@ func (h *handlers) sent(c *gcontext.Context, ticketID string, msg, reply *Suppor
 		return h.serverError(c, ticketID, err)
 	}
 	out := map[string]any{"message": h.messageJSON(msg), "reply": h.optionalMessage(reply), "ticket": ticketState(t)}
+	// The assistant handed over: the notice that says so follows its reply.
+	if n := len(t.Messages); n > 0 && reply != nil && t.Messages[n-1].SenderType == "system" && t.Messages[n-1].ID != reply.ID {
+		out["notice"] = h.messageJSON(&t.Messages[n-1])
+	}
 	h.addWalk(c, out, t)
 	return c.JSON(http.StatusOK, out)
 }
@@ -738,6 +803,7 @@ func (h *handlers) recording(c *gcontext.Context) error {
 
 func (h *handlers) staffList(c *gcontext.Context) error {
 	s := currentStaff(c)
+	now := time.Now()
 	list, err := h.svc.Store().ListTickets(c.Context(), TicketFilter{
 		TenantID:           s.TenantID,
 		Mode:               ModeLive,
@@ -750,16 +816,21 @@ func (h *handlers) staffList(c *gcontext.Context) error {
 	out := make([]map[string]any, 0, len(list))
 	for _, t := range list {
 		if t.Mode == ModeLive && h.staffMay(s, t) {
+			h.delivered(c, t, SideStaff, now)
 			out = append(out, h.ticketJSON(t, false))
 		}
 	}
 	return c.JSON(http.StatusOK, map[string]any{"tickets": out})
 }
 
+// staffShow answers one conversation, and records that staff saw it.
 func (h *handlers) staffShow(c *gcontext.Context) error {
 	t := h.staffTicket(c)
 	if t == nil {
 		return nil
+	}
+	if err := h.svc.MarkSeen(c.Context(), t, SideStaff, true, time.Time{}); err != nil {
+		h.svc.reportError(t.ID, "store", err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"ticket": h.ticketJSON(t, true)})
 }

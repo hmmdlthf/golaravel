@@ -22,7 +22,8 @@ import (
 // "?_busy_timeout=5000"); every write transaction here begins with a write.
 //
 // Times are Unix seconds (0 = none), except message and intake creation
-// times, which are Unix nanoseconds so their order within a second holds.
+// times and the receipts, which are Unix nanoseconds so their order within a
+// second holds.
 type SQLStore struct {
 	db *sql.DB
 	d  database.Dialect
@@ -82,7 +83,9 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 			department %s NOT NULL DEFAULT '', language %s NOT NULL DEFAULT '', voice_id %s NOT NULL DEFAULT '',
 			feasibility %s NOT NULL DEFAULT '', complexity_notes %s NOT NULL, escalated_at BIGINT NOT NULL DEFAULT 0,
 			escalated_reason %s NOT NULL, escalated_by %s NOT NULL DEFAULT '', target_panel %s NOT NULL DEFAULT '',
-			created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, resolved_at BIGINT NOT NULL DEFAULT 0)`,
+			created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, resolved_at BIGINT NOT NULL DEFAULT 0,
+			user_delivered_at BIGINT NOT NULL DEFAULT 0, user_read_at BIGINT NOT NULL DEFAULT 0,
+			staff_delivered_at BIGINT NOT NULL DEFAULT 0, staff_read_at BIGINT NOT NULL DEFAULT 0)`,
 			s.tickets, k, k, k, k, k, k, k, text, k, k, k, k, k, k, k, k, text, text, k, k),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id %s PRIMARY KEY, ticket_id %s NOT NULL, sender_type %s NOT NULL DEFAULT '', sender_name %s NOT NULL DEFAULT '',
@@ -124,6 +127,14 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 			return err
 		}
 	}
+	for _, c := range receiptCols {
+		if _, err := s.db.ExecContext(ctx, "SELECT "+c+" FROM "+s.tickets+" WHERE 1=0"); err == nil {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, "ALTER TABLE "+s.tickets+" ADD COLUMN "+c+" BIGINT NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
 	idx := []struct{ table, name, cols string }{
 		{s.tickets, "user", "user_key, tenant_id"},
 		{s.tickets, "target", "target_panel, status"},
@@ -160,6 +171,17 @@ var ticketCols = []string{
 	"tenant_id", "panel_id", "parent_ticket_id", "user_key", "user_name", "user_email", "subject", "category",
 	"mode", "status", "priority", "department", "language", "voice_id", "feasibility", "complexity_notes",
 	"escalated_at", "escalated_reason", "escalated_by", "target_panel", "created_at", "updated_at", "resolved_at",
+}
+
+// receiptCols are the ticket's Receipts, in nanoseconds. Only MarkReceipt
+// writes them, so they are not among ticketCols.
+var receiptCols = []string{"user_delivered_at", "user_read_at", "staff_delivered_at", "staff_read_at"}
+
+func fromNano(n int64) time.Time {
+	if n == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, n)
 }
 
 func unix(t time.Time) int64 {
@@ -220,7 +242,7 @@ func ticketArgs(t *Ticket) []any {
 }
 
 func (s *SQLStore) selectTickets() string {
-	return "SELECT id, " + strings.Join(ticketCols, ", ") + " FROM " + s.tickets
+	return "SELECT id, " + strings.Join(ticketCols, ", ") + ", " + strings.Join(receiptCols, ", ") + " FROM " + s.tickets
 }
 
 // scanTicket reads a row of selectTickets; the voice ID comes back separately.
@@ -228,14 +250,19 @@ func scanTicket(r scanner) (*Ticket, string, error) {
 	var t Ticket
 	var voiceID string
 	var escalated, created, updated, resolved int64
+	var receipts [4]int64
 	err := r.Scan(&t.ID, &t.TenantID, &t.PanelID, &t.ParentTicketID, &t.UserKey, &t.UserName, &t.UserEmail,
 		&t.Subject, &t.Category, &t.Mode, &t.Status, &t.Priority, &t.Department, &t.Language, &voiceID,
 		&t.Feasibility, &t.ComplexityNotes, &escalated, &t.EscalatedReason, &t.EscalatedBy, &t.TargetPanel,
-		&created, &updated, &resolved)
+		&created, &updated, &resolved, &receipts[0], &receipts[1], &receipts[2], &receipts[3])
 	if err != nil {
 		return nil, "", err
 	}
 	t.EscalatedAt, t.CreatedAt, t.UpdatedAt, t.ResolvedAt = fromUnixPtr(escalated), fromUnix(created), fromUnix(updated), fromUnixPtr(resolved)
+	t.Receipts = Receipts{
+		UserDeliveredAt: fromNano(receipts[0]), UserReadAt: fromNano(receipts[1]),
+		StaffDeliveredAt: fromNano(receipts[2]), StaffReadAt: fromNano(receipts[3]),
+	}
 	return &t, voiceID, nil
 }
 
@@ -480,6 +507,27 @@ func (s *SQLStore) updateOne(ctx context.Context, id, query string, args ...any)
 		return notFound(id)
 	}
 	return nil
+}
+
+// MarkReceipt implements ReceiptStore.
+func (s *SQLStore) MarkReceipt(ctx context.Context, ticketID string, side Side, read bool, at time.Time) (bool, error) {
+	delivered, seen := receiptCols[0], receiptCols[1]
+	if side == SideStaff {
+		delivered, seen = receiptCols[2], receiptCols[3]
+	}
+	n := at.UnixNano()
+	set, guard, args := delivered+" = ?", delivered+" < ?", []any{n, ticketID, n}
+	if read {
+		// Never move delivered back while moving read on.
+		set = seen + " = ?, " + delivered + " = CASE WHEN " + delivered + " < ? THEN ? ELSE " + delivered + " END"
+		guard, args = seen+" < ?", []any{n, n, n, ticketID, n}
+	}
+	res, err := s.db.ExecContext(ctx, s.q("UPDATE "+s.tickets+" SET "+set+" WHERE id = ? AND "+guard), args...)
+	if err != nil {
+		return false, err
+	}
+	changed, err := res.RowsAffected()
+	return changed > 0, err
 }
 
 // UpdateTicketStatus sets the status; resolving or closing also stamps ResolvedAt.
