@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Support chat, questions with answers to choose**: the assistant asks with the new `ask_user` tool, and the
+  Flutter `SupportChat` shows the questions one by one with answers to tap. Messages carry `intro` and `questions`.
+- **Support chat, the user's requests**: `GET /requests`, `Service.SetUserRequests`, and a "Requests" tab in
+  `SupportChat` that shows how far each bug report or feature request is. The request queue fills it by itself.
+- **Requests**: a new state `in_progress`, reached when the issue is assigned or has the label `in progress`
+  (`Config.InProgressLabel`), or with `Queue.Start` and `POST /items/{id}/start` without a tracker.
+- **Guide**: the assistant knows which screens the app has and reads what is on one with `screen_details`
+  (`guide.Config.Details`), so it no longer asks the user what the app already shows.
+
+### Changed
+
+- **Support chat**: one message may take up to six provider calls instead of four.
+- Your own `requests.Store` needs the new method `Reader.UserSources`.
+
+### Fixed
+
+- **Flutter `SupportChat`**: Shift+Enter starts a new line instead of sending the message.
+
 ---
 
 ## [v1.45.0] - 2026-12-22

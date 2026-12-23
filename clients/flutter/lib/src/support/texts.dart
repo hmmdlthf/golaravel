@@ -10,7 +10,8 @@ const supportLanguages = ['en', 'si', 'ta', 'ar', 'es', 'de'];
 bool isRtlLanguage(String lang) => lang == 'ar';
 
 /// The text [key] in [lang]; English when [lang] or the key is unknown.
-/// `too_long` holds `{max}` and `rate_limited` holds `{seconds}`.
+/// `too_long` holds `{max}`, `rate_limited` `{seconds}`, `step_of` `{step}`
+/// and `{steps}`, `question_of` `{n}` and `{total}`, and `reason` `{reason}`.
 String supportText(String lang, String key) => supportTexts[lang]?[key] ?? supportTexts['en']![key] ?? key;
 
 /// A ticket status (`open`, `pending`, `escalated`, `resolved`, `closed`)
@@ -57,6 +58,30 @@ const supportTexts = <String, Map<String, String>>{
     'status_escalated': 'Escalated',
     'status_resolved': 'Resolved',
     'status_closed': 'Closed',
+    'requests': 'Requests',
+    'no_requests': 'Nothing requested yet. Report a problem or ask for a feature in a conversation, and follow it here.',
+    'refresh': 'Refresh',
+    'bug': 'Problem',
+    'feature': 'Feature',
+    'open_conversation': 'Open the conversation',
+    'step_of': 'Step {step} of {steps}',
+    'step_1': 'Sent',
+    'step_2': 'With the developers',
+    'step_3': 'Planned',
+    'step_4': 'In progress',
+    'step_5': 'Done',
+    'request_pending': 'Waiting for approval',
+    'request_quoted': 'Price offered',
+    'request_agreed': 'Price agreed',
+    'request_rejected': 'Declined',
+    'reason': 'Reason: {reason}',
+    'question_of': 'Question {n} of {total}',
+    'skip': 'Skip',
+    'next': 'Next',
+    'dismiss': 'Close the questions',
+    'own_answer': 'Type your own answer',
+    'no_answer': '(no answer)',
+    'choose_several': 'Choose one or more',
   },
   'si': {
     'title': 'සහාය',
@@ -95,6 +120,30 @@ const supportTexts = <String, Map<String, String>>{
     'status_escalated': 'ඉහළට යොමු කර ඇත', // unreviewed
     'status_resolved': 'විසඳා ඇත', // unreviewed
     'status_closed': 'වසා ඇත', // unreviewed
+    'requests': 'ඉල්ලීම්', // unreviewed
+    'no_requests': 'තවම ඉල්ලීම් නැත. සංවාදයකදී ගැටලුවක් වාර්තා කරන්න හෝ විශේෂාංගයක් ඉල්ලන්න, එහි ප්‍රගතිය මෙහි බලන්න.', // unreviewed
+    'refresh': 'නැවුම් කරන්න', // unreviewed
+    'bug': 'ගැටලුව', // unreviewed
+    'feature': 'විශේෂාංගය', // unreviewed
+    'open_conversation': 'සංවාදය විවෘත කරන්න', // unreviewed
+    'step_of': 'පියවර {step} / {steps}', // unreviewed
+    'step_1': 'යවන ලදි', // unreviewed
+    'step_2': 'සංවර්ධකයන් සමඟ', // unreviewed
+    'step_3': 'සැලසුම් කර ඇත', // unreviewed
+    'step_4': 'වැඩ කරමින්', // unreviewed
+    'step_5': 'අවසන්', // unreviewed
+    'request_pending': 'අනුමැතිය අපේක්ෂාවෙන්', // unreviewed
+    'request_quoted': 'මිලක් ඉදිරිපත් කර ඇත', // unreviewed
+    'request_agreed': 'මිල එකඟයි', // unreviewed
+    'request_rejected': 'ප්‍රතික්ෂේප කළා', // unreviewed
+    'reason': 'හේතුව: {reason}', // unreviewed
+    'question_of': 'ප්‍රශ්නය {n} / {total}', // unreviewed
+    'skip': 'මඟ හරින්න', // unreviewed
+    'next': 'ඊළඟ', // unreviewed
+    'dismiss': 'ප්‍රශ්න වසන්න', // unreviewed
+    'own_answer': 'ඔබේම පිළිතුරක් ටයිප් කරන්න', // unreviewed
+    'no_answer': '(පිළිතුරක් නැත)', // unreviewed
+    'choose_several': 'එකක් හෝ කිහිපයක් තෝරන්න', // unreviewed
   },
   'ta': {
     'title': 'ஆதரவு',
@@ -133,6 +182,30 @@ const supportTexts = <String, Map<String, String>>{
     'status_escalated': 'மேல்நிலைக்கு அனுப்பப்பட்டது', // unreviewed
     'status_resolved': 'தீர்க்கப்பட்டது', // unreviewed
     'status_closed': 'மூடப்பட்டது', // unreviewed
+    'requests': 'கோரிக்கைகள்', // unreviewed
+    'no_requests': 'இன்னும் கோரிக்கைகள் இல்லை. உரையாடலில் ஒரு சிக்கலைத் தெரிவிக்கவும் அல்லது ஒரு அம்சத்தைக் கேட்கவும், அதன் முன்னேற்றத்தை இங்கே பார்க்கவும்.', // unreviewed
+    'refresh': 'புதுப்பி', // unreviewed
+    'bug': 'சிக்கல்', // unreviewed
+    'feature': 'அம்சம்', // unreviewed
+    'open_conversation': 'உரையாடலைத் திற', // unreviewed
+    'step_of': 'படி {step} / {steps}', // unreviewed
+    'step_1': 'அனுப்பப்பட்டது', // unreviewed
+    'step_2': 'டெவலப்பர்களிடம்', // unreviewed
+    'step_3': 'திட்டமிடப்பட்டது', // unreviewed
+    'step_4': 'வேலை நடக்கிறது', // unreviewed
+    'step_5': 'முடிந்தது', // unreviewed
+    'request_pending': 'ஒப்புதலுக்காகக் காத்திருக்கிறது', // unreviewed
+    'request_quoted': 'விலை வழங்கப்பட்டது', // unreviewed
+    'request_agreed': 'விலை ஒப்புக்கொள்ளப்பட்டது', // unreviewed
+    'request_rejected': 'நிராகரிக்கப்பட்டது', // unreviewed
+    'reason': 'காரணம்: {reason}', // unreviewed
+    'question_of': 'கேள்வி {n} / {total}', // unreviewed
+    'skip': 'தவிர்', // unreviewed
+    'next': 'அடுத்து', // unreviewed
+    'dismiss': 'கேள்விகளை மூடு', // unreviewed
+    'own_answer': 'உங்கள் சொந்த பதிலை எழுதவும்', // unreviewed
+    'no_answer': '(பதில் இல்லை)', // unreviewed
+    'choose_several': 'ஒன்று அல்லது அதற்கு மேற்பட்டவற்றைத் தேர்ந்தெடுக்கவும்', // unreviewed
   },
   'ar': {
     'title': 'الدعم',
@@ -171,6 +244,30 @@ const supportTexts = <String, Map<String, String>>{
     'status_escalated': 'تم التصعيد', // unreviewed
     'status_resolved': 'تم الحل', // unreviewed
     'status_closed': 'مغلقة', // unreviewed
+    'requests': 'الطلبات', // unreviewed
+    'no_requests': 'لا توجد طلبات بعد. أبلغ عن مشكلة أو اطلب ميزة في محادثة وتابعها هنا.', // unreviewed
+    'refresh': 'تحديث', // unreviewed
+    'bug': 'مشكلة', // unreviewed
+    'feature': 'ميزة', // unreviewed
+    'open_conversation': 'فتح المحادثة', // unreviewed
+    'step_of': 'الخطوة {step} من {steps}', // unreviewed
+    'step_1': 'أُرسل', // unreviewed
+    'step_2': 'لدى المطوّرين', // unreviewed
+    'step_3': 'مخطط له', // unreviewed
+    'step_4': 'قيد التنفيذ', // unreviewed
+    'step_5': 'تم', // unreviewed
+    'request_pending': 'بانتظار الموافقة', // unreviewed
+    'request_quoted': 'عُرض سعر', // unreviewed
+    'request_agreed': 'تم الاتفاق على السعر', // unreviewed
+    'request_rejected': 'مرفوض', // unreviewed
+    'reason': 'السبب: {reason}', // unreviewed
+    'question_of': 'السؤال {n} من {total}', // unreviewed
+    'skip': 'تخطٍّ', // unreviewed
+    'next': 'التالي', // unreviewed
+    'dismiss': 'إغلاق الأسئلة', // unreviewed
+    'own_answer': 'اكتب إجابتك', // unreviewed
+    'no_answer': '(بلا إجابة)', // unreviewed
+    'choose_several': 'اختر واحدًا أو أكثر', // unreviewed
   },
   'es': {
     'title': 'Soporte',
@@ -209,6 +306,30 @@ const supportTexts = <String, Map<String, String>>{
     'status_escalated': 'Escalada', // unreviewed
     'status_resolved': 'Resuelta', // unreviewed
     'status_closed': 'Cerrada', // unreviewed
+    'requests': 'Solicitudes', // unreviewed
+    'no_requests': 'Todavía no hay solicitudes. Informe de un problema o pida una función en una conversación y sígala aquí.', // unreviewed
+    'refresh': 'Actualizar', // unreviewed
+    'bug': 'Problema', // unreviewed
+    'feature': 'Función', // unreviewed
+    'open_conversation': 'Abrir la conversación', // unreviewed
+    'step_of': 'Paso {step} de {steps}', // unreviewed
+    'step_1': 'Enviada', // unreviewed
+    'step_2': 'Con los desarrolladores', // unreviewed
+    'step_3': 'Planificada', // unreviewed
+    'step_4': 'En curso', // unreviewed
+    'step_5': 'Hecha', // unreviewed
+    'request_pending': 'Esperando aprobación', // unreviewed
+    'request_quoted': 'Precio ofrecido', // unreviewed
+    'request_agreed': 'Precio acordado', // unreviewed
+    'request_rejected': 'Rechazada', // unreviewed
+    'reason': 'Motivo: {reason}', // unreviewed
+    'question_of': 'Pregunta {n} de {total}', // unreviewed
+    'skip': 'Omitir', // unreviewed
+    'next': 'Siguiente', // unreviewed
+    'dismiss': 'Cerrar las preguntas', // unreviewed
+    'own_answer': 'Escriba su propia respuesta', // unreviewed
+    'no_answer': '(sin respuesta)', // unreviewed
+    'choose_several': 'Elija una o varias', // unreviewed
   },
   'de': {
     'title': 'Support',
@@ -247,5 +368,29 @@ const supportTexts = <String, Map<String, String>>{
     'status_escalated': 'Eskaliert', // unreviewed
     'status_resolved': 'Gelöst', // unreviewed
     'status_closed': 'Geschlossen', // unreviewed
+    'requests': 'Anfragen', // unreviewed
+    'no_requests': 'Noch keine Anfragen. Melden Sie in einer Unterhaltung ein Problem oder wünschen Sie eine Funktion und verfolgen Sie sie hier.', // unreviewed
+    'refresh': 'Aktualisieren', // unreviewed
+    'bug': 'Problem', // unreviewed
+    'feature': 'Funktion', // unreviewed
+    'open_conversation': 'Unterhaltung öffnen', // unreviewed
+    'step_of': 'Schritt {step} von {steps}', // unreviewed
+    'step_1': 'Gesendet', // unreviewed
+    'step_2': 'Bei den Entwicklern', // unreviewed
+    'step_3': 'Geplant', // unreviewed
+    'step_4': 'In Arbeit', // unreviewed
+    'step_5': 'Fertig', // unreviewed
+    'request_pending': 'Wartet auf Freigabe', // unreviewed
+    'request_quoted': 'Preis angeboten', // unreviewed
+    'request_agreed': 'Preis vereinbart', // unreviewed
+    'request_rejected': 'Abgelehnt', // unreviewed
+    'reason': 'Grund: {reason}', // unreviewed
+    'question_of': 'Frage {n} von {total}', // unreviewed
+    'skip': 'Überspringen', // unreviewed
+    'next': 'Weiter', // unreviewed
+    'dismiss': 'Fragen schließen', // unreviewed
+    'own_answer': 'Eigene Antwort eingeben', // unreviewed
+    'no_answer': '(keine Antwort)', // unreviewed
+    'choose_several': 'Wählen Sie eine oder mehrere', // unreviewed
   },
 };

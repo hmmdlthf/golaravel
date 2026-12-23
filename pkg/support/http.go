@@ -65,6 +65,8 @@ func TicketChannel(ticketID string) string { return ticketChannelBase + ticketID
 //
 //	GET /config, POST /tickets, GET /tickets, GET /tickets/{id},
 //	POST /tickets/{id}/messages, /voice and /human,
+//	GET /requests (what the user asked for and how far it is; 404 without a
+//	request queue),
 //	GET /events (server-sent events), GET /recordings/{id},
 //	GET /widget.js and GET /widget.css (the chat widget's assets, public),
 //	and, when Options.Staff is set, GET /staff/tickets, GET /staff/tickets/{id},
@@ -114,6 +116,7 @@ func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	r.GET(prefix+"/config", h.requireUser, h.config)
 	r.POST(prefix+"/tickets", h.requireUser, msgLimit, h.createTicket)
 	r.GET(prefix+"/tickets", h.requireUser, h.listTickets)
+	r.GET(prefix+"/requests", h.requireUser, h.listRequests)
 	r.GET(prefix+"/tickets/{id}", h.requireUser, h.showTicket)
 	r.POST(prefix+"/tickets/{id}/messages", h.requireUser, msgLimit, h.postMessage)
 	r.POST(prefix+"/tickets/{id}/voice", h.requireUser, voiceLimit, h.postVoice)
@@ -379,6 +382,11 @@ func (h *handlers) messageJSON(m *SupportMessage) map[string]any {
 		out["recording_id"] = m.RecordingID
 		out["audio_url"] = h.prefix + "/recordings/" + m.RecordingID
 	}
+	if m.SenderType == "ai" {
+		if intro, qs := ParseQuestions(m.Content); len(qs) > 0 {
+			out["intro"], out["questions"] = intro, qs
+		}
+	}
 	return out
 }
 
@@ -528,7 +536,7 @@ func (h *handlers) createTicket(c *gcontext.Context) error {
 }
 
 // config answers the limits a client checks before sending, and whether
-// voice notes are accepted.
+// voice notes are accepted and the user's requests can be listed.
 func (h *handlers) config(c *gcontext.Context) error {
 	c.SetHeader("Cache-Control", "private, no-store")
 	return c.JSON(http.StatusOK, map[string]any{
@@ -536,6 +544,7 @@ func (h *handlers) config(c *gcontext.Context) error {
 		"max_recording_bytes":   h.opts.MaxRecordingBytes,
 		"max_recording_seconds": h.opts.MaxRecordingSeconds,
 		"voice":                 h.svc.VoiceAvailable(),
+		"requests":              h.svc.userRequestsHook() != nil,
 	})
 }
 

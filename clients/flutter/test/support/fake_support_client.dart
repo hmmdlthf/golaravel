@@ -56,6 +56,8 @@ class FakeSupportClient extends SupportClient {
     voice: true,
   );
   List<SupportTicket> list = [];
+  List<SupportRequest> asked = [];
+  final requestsErrors = <Object>[];
   SupportTicket stored = aTicket();
   SupportTicket human = aTicket(mode: 'live', status: 'escalated');
   final answers = <Object>[];
@@ -95,6 +97,13 @@ class FakeSupportClient extends SupportClient {
     calls.add('tickets');
     if (ticketsErrors.isNotEmpty) throw ticketsErrors.removeAt(0);
     return list;
+  }
+
+  @override
+  Future<List<SupportRequest>> requests() async {
+    calls.add('requests');
+    if (requestsErrors.isNotEmpty) throw requestsErrors.removeAt(0);
+    return asked;
   }
 
   @override

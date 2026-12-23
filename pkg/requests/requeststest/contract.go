@@ -354,6 +354,35 @@ func recordsRoundTrip(t *testing.T, s requests.Store) {
 	}
 	sameSource(t, src, srcs[0])
 	sameSource(t, plain, srcs[1])
+	mine := func(tenant, user string, limit int) []*requests.Source {
+		t.Helper()
+		out, err := s.UserSources(ctx, tenant, user, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := mine(src.TenantID, src.UserKey, 0); len(got) != 1 {
+		t.Fatalf("UserSources: %v", got)
+	} else {
+		sameSource(t, src, got[0])
+	}
+	if got := mine("other-tenant", src.UserKey, 0); len(got) != 0 {
+		t.Errorf("UserSources of another tenant: %v", got)
+	}
+	if got := mine("", src.UserKey, 0); len(got) != 0 {
+		t.Errorf("UserSources with no tenant: %v", got)
+	}
+	inTx(t, s, func(tx requests.Tx) error {
+		return tx.InsertSource(ctx, &requests.Source{ID: "src-3", ItemID: "REQ-b", IntakeID: "in-3",
+			TenantID: src.TenantID, UserKey: src.UserKey, CreatedAt: src.CreatedAt.Add(time.Hour)})
+	})
+	if got := mine(src.TenantID, src.UserKey, 0); len(got) != 2 || got[0].ID != "src-3" || got[1].ID != src.ID {
+		t.Errorf("UserSources newest first: %v", got)
+	}
+	if got := mine(src.TenantID, src.UserKey, 1); len(got) != 1 || got[0].ID != "src-3" {
+		t.Errorf("UserSources limit 1: %v", got)
+	}
 	byIntake, err := s.SourceByIntake(ctx, "in-1")
 	if err != nil {
 		t.Fatal(err)

@@ -143,7 +143,7 @@
 
   // Class names come from fixed lists, never from the server's text.
   var KINDS = { bug: 1, feature: 1 };
-  var STATES = { pending: 1, with_developer: 1, accepted: 1, quoted: 1, agreed: 1, done: 1, rejected: 1, merged: 1 };
+  var STATES = { pending: 1, with_developer: 1, accepted: 1, quoted: 1, agreed: 1, in_progress: 1, done: 1, rejected: 1, merged: 1 };
   function kindClass(k) {
     return "gl-requests-kind-" + (KINDS[k] === 1 ? k : "other");
   }
@@ -275,7 +275,7 @@
     var wrap = el("div", "gl-requests-developer");
     var select = el("select", "gl-requests-filter");
     select.setAttribute("aria-label", label("filter"));
-    var states = ["with_developer", "accepted", "quoted", "agreed", "done", "rejected", "merged"];
+    var states = ["with_developer", "accepted", "quoted", "agreed", "in_progress", "done", "rejected", "merged"];
     for (var i = 0; i < states.length; i++) {
       var o = el("option", "", stateText(states[i]));
       o.value = states[i];
@@ -534,7 +534,7 @@
   function actionsBlock(item, canAct) {
     var isDev = root.getAttribute("data-developer") === "1";
     var dev = isDev && !canAct && item.state !== "pending" && item.state !== "merged";
-    var canMerge = (canAct || isDev) && (item.state === "pending" || item.state === "with_developer" || item.state === "accepted");
+    var canMerge = (canAct || isDev) && (item.state === "pending" || item.state === "with_developer" || item.state === "accepted" || item.state === "in_progress");
     if (!canAct && !dev && !canMerge) return null;
 
     var box = el("section", "gl-requests-actions");
@@ -587,13 +587,14 @@
     if (canAct) row.appendChild(actionButton("approve", "/approve", "gl-requests-primary"));
     if (dev) {
       if (item.state === "with_developer") row.appendChild(actionButton("accept", "/accept", "gl-requests-primary"));
-      if (item.state === "with_developer" || item.state === "accepted" || item.state === "quoted" || item.state === "agreed") row.appendChild(actionButton("done", "/done"));
+      if (item.state === "with_developer" || item.state === "accepted" || item.state === "agreed") row.appendChild(actionButton("start", "/start"));
+      if (item.state === "with_developer" || item.state === "accepted" || item.state === "quoted" || item.state === "agreed" || item.state === "in_progress") row.appendChild(actionButton("done", "/done"));
       // Reopen succeeds only for a finished item or one the developer rejected.
       if (item.state === "done" || (item.state === "rejected" && item.rejected_by === "developer")) row.appendChild(actionButton("reopen", "/reopen"));
     }
     if (row.childNodes.length) box.appendChild(row);
 
-    var devMayReject = dev && (item.state === "with_developer" || item.state === "accepted" || item.state === "quoted" || item.state === "agreed");
+    var devMayReject = dev && (item.state === "with_developer" || item.state === "accepted" || item.state === "quoted" || item.state === "agreed" || item.state === "in_progress");
     if (canAct || devMayReject) {
       rejectWrap = el("div", "gl-requests-reject");
       var reason = el("input", "gl-requests-input");

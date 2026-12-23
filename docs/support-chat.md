@@ -178,18 +178,41 @@ Everything the user types is treated as untrusted. The tenant and user checks li
 ## The conversation
 
 1. The first message creates a ticket (`POST /tickets`). The AI answers.
-2. The AI may call these tools, up to four provider calls per message:
+2. The AI may call these tools, up to six provider calls per message:
+   - `ask_user`: asks the user one to six questions with likely answers to choose from, and ends the turn. See [Questions with answers to choose](#questions-with-answers-to-choose).
    - `search_knowledge`: looks up the [knowledge base](#knowledge-base).
    - `report_bug`: records a bug (summary, steps, severity `low|normal|high|urgent`). The ticket becomes category `bug` with that priority.
    - `request_feature`: records a feature request (summary, details, size `small|medium|large`, `already_exists`). A request for something the app already does is noted on the ticket but not stored as an intake.
    - `hand_to_human`: hands the conversation to staff.
    - `refuse_request`: only when the boundaries hook returned rules. Records a request the assistant refused because it breaks a rule (summary, the rule as the reason). It is stored as an intake with status `refused`.
-   - `find_screen`, `start_walk` and `continue_walk`: only when a [guide](./guide.md) is set and enabled for the ticket. They lead the user through a page of your app.
+   - `find_screen`, `start_walk` and `continue_walk`: only when a [guide](./guide.md) is set and enabled for the ticket. They lead the user through a page of your app. With one, the assistant is also told which screens the app has, and may call `screen_details` to read what is on one, so it does not ask the user what the app already shows. See [What the assistant knows about your screens](./guide.md#what-the-assistant-knows-about-your-screens).
 3. A call with missing or wrong arguments, or for a tool that does not exist, gets an error result fed back to the model. Nothing is stored for it.
 4. Only the 40 most recent messages are sent to the provider, and the first one sent is from the user.
 5. Two messages for the same ticket at the same time are handled one after the other: each gets its own reply, in order.
 
 A resolved or closed ticket goes back to AI mode when the user writes again.
+
+### Questions with answers to choose
+
+When the assistant needs to know something only the user can tell, it calls `ask_user` with one to six questions, each with up to eight suggested answers. The questions are stored as the AI's message, as plain text every client can show:
+
+```text
+A few questions about the widget.
+
+1. What should it show?
+☐ Sales
+☐ Stock
+
+2. Who sees it?
+- Owners
+- Everyone
+```
+
+Options marked `☐` may be combined; of those marked `-` one is chosen. In the routes such a message also carries `intro` (the text before the questions) and `questions` (`[{"text", "options", "multiple"}]`), so a client can ask them one by one; `support.ParseQuestions(content)` gives the same in Go. The answer is an ordinary user message. The Flutter `SupportChat` shows them as a card with buttons; the web widget shows the text.
+
+### The user's own requests
+
+`GET /requests` lists the bugs and features the user asked for in the chat and how far each is. It answers `404 not_found`, and `/config` says `"requests": false`, until a hook is set with `svc.SetUserRequests(fn)`. The [request queue](./requests.md#what-the-requester-sees) sets it for you in `Attach`.
 
 ### Hand-off to staff
 
@@ -212,7 +235,7 @@ The user never sees text pretending to be the AI. In these cases they get a syst
 | The reply hit the token limit (`StopReason` `max_tokens`) with tool calls | The same notice. The cut-off tool calls are never run. |
 | The reply hit the token limit with text only | The text, stored as the AI reply, followed by "(reply cut short)". |
 | Token budget used up for the tenant | The same unavailable notice. No provider call is made. |
-| The model keeps calling tools and never answers (4 rounds) | The same unavailable notice. |
+| The model keeps calling tools and never answers (6 rounds) | The same unavailable notice. |
 | No provider registered or set | The ticket is handed to staff and the user gets the hand-off notice. |
 | No speech driver and the user sends a recording | `503 voice_unavailable` with a localized `notice` ("Voice messages are not set up. Please type your message."). |
 
@@ -228,13 +251,14 @@ All paths are under the prefix you give `Mount` (`/support` here). Bodies are JS
 
 | Method and path | Who | What |
 |---|---|---|
-| `GET /config` | user | The limits a client checks before sending: `{"max_message_len", "max_recording_bytes", "max_recording_seconds", "voice"}`, from `Options` after defaults; `voice` is `svc.VoiceAvailable()`. Sent with `Cache-Control: private, no-store`. |
+| `GET /config` | user | The limits a client checks before sending: `{"max_message_len", "max_recording_bytes", "max_recording_seconds", "voice", "requests"}`, from `Options` after defaults; `voice` is `svc.VoiceAvailable()` and `requests` is whether `GET /requests` has something behind it. Sent with `Cache-Control: private, no-store`. |
 | `POST /tickets` | user | Start a conversation. Body `{"message", "language"?}`. Returns `201 {"ticket", "reply"}`. |
 | `GET /tickets` | user | The user's tickets (without messages). |
 | `GET /tickets/{id}` | user | One ticket with its messages. |
 | `POST /tickets/{id}/messages` | user | Body `{"message"}`. Returns `{"message", "reply", "ticket"}`; `reply` is `null` in live mode, `ticket` is `{"mode", "status"}` after the turn. |
 | `POST /tickets/{id}/voice` | user | Multipart: `audio` (file, an `audio/*` type), `duration` (seconds), `language`. Returns `{"message", "reply", "ticket"}` as above. |
 | `POST /tickets/{id}/human` | user | Hand the ticket to staff (does nothing when it already is). Returns `{"ticket"}`. Shares the message rate limit. |
+| `GET /requests` | user | What the user asked for, newest first: `{"requests": [{"id", "ticket_id", "kind", "summary", "state", "step", "steps", "reason"?, "created_at", "updated_at"}]}`. See [the user's own requests](#the-users-own-requests). |
 | `GET /events?channel=<channel>` | user or staff | Server-sent events for one ticket channel. `403` for a channel the caller may not see. |
 | `GET /recordings/{id}` | user or staff | The recording's audio, served only to someone who may see its ticket. `Range` requests are answered (`206`), so players can seek. |
 | `GET /widget.js`, `GET /widget.css` | public | The widget's assets. |

@@ -131,6 +131,7 @@ type apiIssue struct {
 	Labels      []apiLabel      `json:"labels"`
 	Association string          `json:"author_association"`
 	ClosedBy    *apiUser        `json:"closed_by"`
+	Assignees   []apiUser       `json:"assignees"`
 	PullRequest json.RawMessage `json:"pull_request"`
 }
 
@@ -156,7 +157,7 @@ func isPullRequest(raw json.RawMessage) bool {
 
 // issueOf turns the wire form into a requests.Issue (without quote or reason).
 func issueOf(a *apiIssue) *requests.Issue {
-	is := &requests.Issue{Number: a.Number, URL: a.HTMLURL, Open: a.State == "open"}
+	is := &requests.Issue{Number: a.Number, URL: a.HTMLURL, Open: a.State == "open", InProgress: len(a.Assignees) > 0}
 	if !is.Open {
 		switch a.StateReason {
 		case "completed":
@@ -302,7 +303,7 @@ func (t *Tracker) Create(ctx context.Context, in requests.NewIssue) (*requests.I
 	return issueOf(&a), nil
 }
 
-// Get reads an issue: its state, labels, the latest trusted /quote and the
+// Get reads an issue: its state, labels, whether someone is assigned, the latest trusted /quote and the
 // closer's latest trusted /reason. A missing issue wraps requests.ErrNotFound.
 func (t *Tracker) Get(ctx context.Context, number int) (*requests.Issue, error) {
 	path, err := t.issuePath(number, "")

@@ -223,6 +223,20 @@ func (d *memData) Sources(_ context.Context, itemID string) ([]*Source, error) {
 	return out, nil
 }
 
+func (d *memData) UserSources(_ context.Context, tenantID, userKey string, limit int) ([]*Source, error) {
+	var out []*Source
+	for i := len(d.sources) - 1; i >= 0; i-- {
+		if s := d.sources[i]; s.TenantID == tenantID && s.UserKey == userKey {
+			out = append(out, cloneSource(s))
+		}
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].CreatedAt.After(out[b].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 func (d *memData) SourceByIntake(_ context.Context, intakeID string) (*Source, error) {
 	for _, s := range d.sources {
 		if s.IntakeID == intakeID {
@@ -452,6 +466,12 @@ func (s *MemoryStore) Sources(ctx context.Context, itemID string) ([]*Source, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.d.Sources(ctx, itemID)
+}
+
+func (s *MemoryStore) UserSources(ctx context.Context, tenantID, userKey string, limit int) ([]*Source, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.d.UserSources(ctx, tenantID, userKey, limit)
 }
 
 func (s *MemoryStore) SourceByIntake(ctx context.Context, intakeID string) (*Source, error) {

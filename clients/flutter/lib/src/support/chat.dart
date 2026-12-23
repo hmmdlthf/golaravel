@@ -67,6 +67,9 @@ class _SupportChatState extends State<SupportChat> {
   /// one has no current ticket until its first send.
   bool _inThread = false;
 
+  /// The first screen shows the user's requests, not the conversations.
+  bool _showRequests = false;
+
   late SupportVoice _voice;
   VoiceRecorder? _ownedRecorder;
   VoicePlayer? _ownedPlayer;
@@ -166,6 +169,13 @@ class _SupportChatState extends State<SupportChat> {
     _controller.closeThread();
   }
 
+  /// Shows the user's requests, freshly loaded, or the conversations.
+  void _setShowRequests(bool show) {
+    if (_inThread || _controller.current != null) _back();
+    setState(() => _showRequests = show);
+    if (show) unawaited(_controller.loadRequests());
+  }
+
   @override
   Widget build(BuildContext context) {
     final lang = _language(context);
@@ -177,8 +187,16 @@ class _SupportChatState extends State<SupportChat> {
         child: ListenableBuilder(
           listenable: c,
           builder: (context, _) => _inThread || c.current != null
-              ? SupportThreadView(controller: c, voice: _voice, lang: lang, onBack: _back)
-              : SupportTicketList(controller: c, lang: lang, onOpen: _open, onNew: _new),
+              ? SupportThreadView(
+                  controller: c, voice: _voice, lang: lang, onBack: _back, onRequests: () => _setShowRequests(true))
+              : SupportTicketList(
+                  controller: c,
+                  lang: lang,
+                  onOpen: _open,
+                  onNew: _new,
+                  showRequests: _showRequests,
+                  onShowRequests: _setShowRequests,
+                ),
         ),
       ),
     );

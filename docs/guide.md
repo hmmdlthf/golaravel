@@ -244,6 +244,12 @@ The hook is asked **twice**: when the chat looks for screens or starts a walk, a
 
 Screens with parameters in the path (`/invoices/17/edit`) are not registered screens. A walk can still run on such a page, and the plan route accepts it (the AI is told it is "a page that is not a registered screen"), but `find_screen` cannot offer it.
 
+### What the assistant knows about your screens
+
+The assistant is given the key and title of the screens the viewer may open (200 at most), with the rule never to ask the user what the application already has. With its `screen_details` tool it reads one screen's `Title` and `About`, and what `Config.Details(ctx, viewer, screen)` returns for it: a short text such as the columns of a list or the names of a dashboard's widgets, cut at 4,000 characters.
+
+**`Details` must not return the user's data.** Describe what the screen has ("Stat: Sales today"), never its values: the text goes to the AI provider.
+
 ---
 
 ## Marking the page
