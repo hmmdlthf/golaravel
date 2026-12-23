@@ -159,6 +159,14 @@ One row per key and day in `<prefix>ai_usage`; every process that uses the datab
 - Any `func(key string) int` works, for example one that looks up the tenant's plan.
 - **Unlimited**: a limit of 0 means unlimited. Return 0 for a key, or use `ai.FixedLimit(0)` for everyone.
 
+### Several budgets, and credits
+
+`ai.Budgets(a, b)` is several budgets as one: all must allow a call, and each records it. To sell AI use instead of
+only capping it, see [AI credits](./ai-credits.md), whose `Budget` fits everywhere this one does.
+
+`Usage` counts tokens served by or written to the provider's prompt cache apart (`CacheReadTokens`,
+`CacheWriteTokens`), because they cost different prices. `Total()` includes them.
+
 ---
 
 ## Product texts and photo prompts

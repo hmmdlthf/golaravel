@@ -227,6 +227,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - One `Provider` interface, a registry, and an Anthropic (Claude) driver
    - Tool calling, opaque provider blocks, and a scripted `Fake` for tests
    - Daily token budgets per tenant (memory and SQL), 200,000 tokens by default
+   - [AI credits (pkg/ai/credits)](./ai-credits.md): sell AI use with a free monthly allowance and your own profit
 
 35. **[AI Support Chat (pkg/support)](./support-chat.md)**
    - AI replies that record bugs and feature requests, or hand the chat to staff

@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   notes into a description, a search title and a search description, in any language, through any `ai.Provider`.
 - **Prompts for product photos: `pkg/ai/photoprompt`.** Fills a designer's photo style, the shop's colours, the
   size and the product's description into one prompt to paste into an image AI. It calls no AI itself.
+- **AI credits (`pkg/ai/credits`)**: sell AI use. Records the real tokens and cost of every call, adds a profit you
+  can change while the app runs, and charges the account's free monthly credits first, then the ones it bought.
+  Works as an `ai.Budget` or an `ai.Provider`. See [docs/ai-credits.md](docs/ai-credits.md).
+- **`ai.Budgets`**: several budgets as one.
+- **`ai.Usage`** counts cached prompt tokens (`CacheReadTokens`, `CacheWriteTokens`), and the Anthropic driver fills
+  them. `Total()` includes them, so daily token budgets now count them too.
 - **Support chat, questions with answers to choose**: the assistant asks with the new `ask_user` tool, and the
   Flutter `SupportChat` shows the questions one by one with answers to tap. Messages carry `intro` and `questions`.
 - **Support chat, the user's requests**: `GET /requests`, `Service.SetUserRequests`, and a "Requests" tab in
