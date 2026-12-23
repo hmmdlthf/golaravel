@@ -52,7 +52,8 @@ func TestWidgetRender(t *testing.T) {
 }
 
 func TestWidgetLabels(t *testing.T) {
-	keys := []string{"title", "placeholder", "send", "record", "stop", "human", "typing", "ai", "staff", "system", "you", "error"}
+	keys := []string{"title", "placeholder", "send", "record", "stop", "human", "typing", "ai", "staff", "system", "you", "error",
+		"tick_sent", "tick_delivered", "tick_read"}
 	for lang := range SupportedLanguages {
 		labels := widgetLabels(lang)
 		for _, k := range keys {

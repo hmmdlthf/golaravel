@@ -218,12 +218,28 @@ Options marked `☐` may be combined; of those marked `-` one is chosen. In the 
 
 A ticket is handed off when the AI calls `hand_to_human`, when the user asks for a person (`POST /tickets/{id}/human`), or when no AI provider is available at all. The ticket then has `mode` `live`, `status` `escalated`, an `escalated_at` time, and a `target_panel`: the one `SetParent` returns, else `DefaultPanel()`.
 
+- The user gets a system message, "A person from the support team will answer here.", in the ticket's language. It is stored at the moment of the hand-off (after the AI's reply when the AI handed it over), so it keeps its place and every later message comes after it.
 - Handing off a ticket that is already in live mode (and not resolved or closed) changes nothing and sends no event, so pressing "Talk to a person" twice is harmless.
 - In live mode the AI stops answering; the reply in the response is `null`.
 - A user message in live mode leaves status `escalated` alone and turns `pending` (staff replied) into `open`.
 - Staff reach a ticket only once it was handed to a person (`mode` live, or `escalated_at` set), and only when the ticket's target panel equals their panel (an empty target counts as the default panel) and, if their `TenantID` is set, the ticket's tenant matches. A conversation that only ever involved the AI is private to its user.
 - Staff write (reply or resolve) only while the ticket is in live mode. Once the user reopens a resolved ticket it is back with the AI: staff can still read it by ID, but a reply or resolve answers `409 not_live`.
 - Guessing another ticket's or recording's ID gives a 404 that looks the same as "does not exist".
+
+### Sent, delivered and seen
+
+Like in a messenger, a message in a handed-off conversation has ticks: one when it is stored, two when it reached the other side, two blue ones when the other side saw it.
+
+A ticket's `Receipts` hold, for the user and for staff, when the newest message that reached them and the newest they saw were written; everything older counts too. `ticket.MessageState(&msg)` turns that into `sent`, `delivered` or `read` (`""` for the AI's messages and notices). A user's message that was answered, by the AI or a person, was read.
+
+| Side | Delivered | Seen |
+|---|---|---|
+| User | `GET /tickets`, or the chat receives the message out of sight | The chat shows the open thread in front (`POST /tickets/{id}/receipt`) |
+| Staff | `GET /staff/tickets` | `GET /staff/tickets/{id}` |
+
+For your own staff screen call `svc.MarkSeen(ctx, ticket, support.SideStaff, read, time.Time{})` with the ticket you showed. It writes only when there is news, so it may run on every refresh. Changes are broadcast as a `receipts` event.
+
+Receipts are kept by stores that implement the optional `ReceiptStore` (`SQLStore` and `MemorySupportStore` do; `SQLStore.Migrate` adds the four columns `user_delivered_at`, `user_read_at`, `staff_delivered_at` and `staff_read_at`, in Unix nanoseconds, to `support_tickets`). **If you create the tables with your own migration, add these columns before you update.** With another store the chat works the same without ticks.
 
 ### When the AI is unavailable
 
@@ -253,17 +269,18 @@ All paths are under the prefix you give `Mount` (`/support` here). Bodies are JS
 |---|---|---|
 | `GET /config` | user | The limits a client checks before sending: `{"max_message_len", "max_recording_bytes", "max_recording_seconds", "voice", "requests"}`, from `Options` after defaults; `voice` is `svc.VoiceAvailable()` and `requests` is whether `GET /requests` has something behind it. Sent with `Cache-Control: private, no-store`. |
 | `POST /tickets` | user | Start a conversation. Body `{"message", "language"?}`. Returns `201 {"ticket", "reply"}`. |
-| `GET /tickets` | user | The user's tickets (without messages). |
+| `GET /tickets` | user | The user's tickets (without messages). Staff messages in them count as delivered. |
 | `GET /tickets/{id}` | user | One ticket with its messages. |
-| `POST /tickets/{id}/messages` | user | Body `{"message"}`. Returns `{"message", "reply", "ticket"}`; `reply` is `null` in live mode, `ticket` is `{"mode", "status"}` after the turn. |
+| `POST /tickets/{id}/messages` | user | Body `{"message"}`. Returns `{"message", "reply", "ticket"}`; `reply` is `null` in live mode, `ticket` is `{"mode", "status"}` after the turn. When the AI handed over, `notice` is the system message after its reply. |
 | `POST /tickets/{id}/voice` | user | Multipart: `audio` (file, an `audio/*` type), `duration` (seconds), `language`. Returns `{"message", "reply", "ticket"}` as above. |
 | `POST /tickets/{id}/human` | user | Hand the ticket to staff (does nothing when it already is). Returns `{"ticket"}`. Shares the message rate limit. |
+| `POST /tickets/{id}/receipt` | user | Body `{"message_id", "read"}`: the messages up to this one arrived or, with `read`, were seen. `422 unknown_message` for an ID that is not in the ticket. |
 | `GET /requests` | user | What the user asked for, newest first: `{"requests": [{"id", "ticket_id", "kind", "summary", "state", "step", "steps", "reason"?, "created_at", "updated_at"}]}`. See [the user's own requests](#the-users-own-requests). |
 | `GET /events?channel=<channel>` | user or staff | Server-sent events for one ticket channel. `403` for a channel the caller may not see. |
 | `GET /recordings/{id}` | user or staff | The recording's audio, served only to someone who may see its ticket. `Range` requests are answered (`206`), so players can seek. |
 | `GET /widget.js`, `GET /widget.css` | public | The widget's assets. |
-| `GET /staff/tickets` | staff | Tickets in live mode for the staff member's panel (and tenant, when set). A ticket that was handed off and later went back to AI mode is not listed, but staff can still open it by ID. |
-| `GET /staff/tickets/{id}` | staff | One ticket with its messages. |
+| `GET /staff/tickets` | staff | Tickets in live mode for the staff member's panel (and tenant, when set). A ticket that was handed off and later went back to AI mode is not listed, but staff can still open it by ID. User messages in them count as delivered. |
+| `GET /staff/tickets/{id}` | staff | One ticket with its messages, which count as seen. |
 | `POST /staff/tickets/{id}/messages` | staff | Body `{"message"}`. `409 not_live` unless the ticket is in live mode. |
 | `POST /staff/tickets/{id}/resolve` | staff | Body `{"notes"?}`. `409 not_live` unless the ticket is in live mode. |
 
@@ -279,7 +296,7 @@ Errors:
 | 404 | `not_found` |
 | 409 | `not_live` (staff reply or resolve on a ticket that is back with the AI) |
 | 413 | `body_too_large` (JSON over 1 MiB), `recording_too_large` |
-| 422 | `empty_message`, `message_too_long`, `missing_audio`, `not_audio`, `recording_too_long`, `empty_transcript` |
+| 422 | `empty_message`, `message_too_long`, `missing_audio`, `not_audio`, `recording_too_long`, `empty_transcript`, `unknown_message` |
 | 429 | rate limit (messages, hand-off and voice) |
 | 503 | `voice_unavailable`, `unavailable` (events: the ticket could not be checked; retry) |
 | 500 | `server_error` (also reported as an `ErrorEvent` with `Op` `"http"`), including a store error while loading a ticket: only a missing ticket is a 404 |
@@ -298,6 +315,7 @@ An empty or oversized message, or a recording over the limits, is refused before
 |---|---|
 | `message` | The message as JSON: `id`, `ticket_id`, `sender_type` (`user`, `ai`, `agent`, `system`), `sender_name`, `content`, `created_at`, and when present `sender_role`, `original_language`, `translated_english`, `recording_id`, `audio_url`. Audio is never sent inline. `audio_url` is built from the `Mount` prefix; a client behind another path should build `<endpoint>/recordings/<recording_id>` itself, as the widget does. |
 | `ticket` | `{"mode", "status"}`, after a hand-off, a resolve, or a reopen (the user wrote to a resolved ticket). |
+| `receipts` | `user_delivered_at`, `user_read_at`, `staff_delivered_at`, `staff_read_at`, those that are set: a message arrived or was seen. A ticket's JSON has the same under `receipts`. |
 
 The widget subscribes with `GET /events?channel=...` and shows messages as they come. Because of that, the user sees staff replies without reloading. When the stream drops and reconnects, the widget fetches the ticket and adds any messages it missed.
 

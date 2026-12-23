@@ -171,6 +171,51 @@ class SupportChatController extends ChangeNotifier {
   /// the chat says it works in the web app.
   bool get walkNotice => _walk != null && !_guideAttached;
 
+  /// The open thread is on screen, so what arrives is seen. The chat's view
+  /// sets it; without a view, a person's message only counts as delivered.
+  bool get viewing => _viewing;
+  bool _viewing = false;
+  set viewing(bool v) {
+    _viewing = v;
+    _acknowledge();
+  }
+
+  /// The last receipt sent, so one is not sent twice while it is on its way.
+  (String, bool)? _acked;
+
+  /// How far the user's entry [e] got; null for anyone else's message, one
+  /// not stored yet, and when the server does not keep receipts. A message
+  /// that was answered was read.
+  SupportTick? tickOf(ChatEntry e) {
+    final m = e.message;
+    final r = _current?.receipts;
+    if (m == null || !m.isUser || r == null || e.state != EntryState.sent) return null;
+    bool reached(DateTime? at) => at != null && !at.isBefore(m.createdAt);
+    final answered = _thread.any((x) {
+      final a = x.message;
+      return a != null && (a.isAi || a.isAgent) && a.createdAt.isAfter(m.createdAt);
+    });
+    if (answered || reached(r.staffReadAt)) return SupportTick.read;
+    return reached(r.staffDeliveredAt) ? SupportTick.delivered : SupportTick.sent;
+  }
+
+  /// Tells the server that a person's newest message arrived or, while
+  /// [viewing], was seen. A failure is tried again with the next update.
+  void _acknowledge() {
+    final t = _current;
+    final r = t?.receipts;
+    if (_disposed || t == null || r == null) return;
+    final m = _thread.reversed.map((e) => e.message).where((m) => m != null && m.isAgent).firstOrNull;
+    if (m == null) return;
+    final at = _viewing ? r.userReadAt : r.userDeliveredAt;
+    if (at != null && !at.isBefore(m.createdAt)) return;
+    if (_acked == (m.id, true) || _acked == (m.id, _viewing)) return;
+    final ack = _acked = (m.id, _viewing);
+    unawaited(client.markReceipt(t.id, m.id, read: _viewing).then((_) {}, onError: (_) {
+      if (_acked == ack) _acked = null;
+    }));
+  }
+
   StreamSubscription<TicketEvent>? _sub;
 
   /// Bumped when the thread changes to another ticket (or none), so late
@@ -324,7 +369,9 @@ class SupportChatController extends ChangeNotifier {
   }
 
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    _acknowledge();
+    notifyListeners();
   }
 
   String _localKey() => 'local-${++_local}';
@@ -339,6 +386,7 @@ class SupportChatController extends ChangeNotifier {
     _connectionKnown = false;
     _streamEnded = false;
     _walk = null;
+    _acked = null;
     // A failed start stays visible, with its Retry.
     if (!_startFailed) _error = null;
     _opening = false;
@@ -406,6 +454,10 @@ class SupportChatController extends ChangeNotifier {
 
   /// Makes [t] current, and updates it in [tickets].
   void _setCurrent(SupportTicket t) {
+    final was = _current;
+    if (was != null && was.id == t.id && was.receipts != null) {
+      t = t.copyWith(receipts: t.receipts == null ? was.receipts : was.receipts!.merge(t.receipts!));
+    }
     _current = t;
     final i = _tickets.indexWhere((x) => x.id == t.id);
     if (i < 0) {
@@ -490,6 +542,8 @@ class SupportChatController extends ChangeNotifier {
   void _applyAnswer(SendResult r) {
     final reply = r.reply;
     if (reply != null) _addMessage(reply);
+    final notice = r.notice;
+    if (notice != null) _addMessage(notice);
     final t = current;
     if (t != null && (r.mode.isNotEmpty || r.status.isNotEmpty)) {
       _setCurrent(t.copyWith(
@@ -535,6 +589,9 @@ class SupportChatController extends ChangeNotifier {
       case TicketStateEvent(:final mode, :final status):
         final t = current;
         if (t != null) _setCurrent(t.copyWith(mode: mode, status: status));
+      case ReceiptsEvent(:final receipts):
+        final t = current;
+        if (t != null) _setCurrent(t.copyWith(receipts: receipts));
       case ResyncEvent(:final ticket):
         _setCurrent(ticket);
         _replaceSent(ticket.messages);

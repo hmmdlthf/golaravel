@@ -355,6 +355,63 @@ void main() {
     expect(c.walk, isNull);
   });
 
+  test('receipts: the tick of a message only moves forward, and an answer means it was read', () async {
+    final srv = FakeSupportClient()
+      ..stored = aTicket(mode: 'live', messages: [msg('m1', 'user'), msg('m2', 'user', minute: 2)],
+          receipts: SupportReceipts(staffReadAt: t0, staffDeliveredAt: t0));
+    final c = await started(srv);
+    List<SupportTick?> ticks() => [for (final e in c.thread) c.tickOf(e)];
+    expect(ticks(), [SupportTick.read, SupportTick.sent]);
+    final t2 = t0.add(const Duration(minutes: 2));
+    srv.streams.single.add(ReceiptsEvent(SupportReceipts(staffDeliveredAt: t2)));
+    await settle();
+    expect(ticks(), [SupportTick.read, SupportTick.delivered]);
+    srv.streams.single.add(ResyncEvent(srv.stored)); // read before that
+    await settle();
+    expect(ticks(), [SupportTick.read, SupportTick.delivered]);
+    srv.streams.single.add(MessageEvent(msg('m3', 'agent', minute: 3)));
+    await settle();
+    expect(ticks(), [SupportTick.read, SupportTick.read, null]);
+  });
+
+  test('receipts: a person\'s message is acknowledged once, and again after a failure', () async {
+    final srv = FakeSupportClient()
+      ..stored = aTicket(mode: 'live', messages: [msg('m1', 'agent')], receipts: const SupportReceipts());
+    final c = await started(srv);
+    List<String> acks() => srv.calls.where((s) => s.endsWith(' m1')).toList();
+    expect(acks(), ['delivered T1 m1']);
+    srv.receiptErrors.add(GoLaravelNetworkError('offline'));
+    c.viewing = true;
+    await settle();
+    srv.streams.single.add(ResyncEvent(srv.stored));
+    await settle();
+    srv.streams.single.add(ResyncEvent(srv.stored));
+    await settle();
+    expect(acks(), ['delivered T1 m1', 'read T1 m1', 'read T1 m1']);
+  });
+
+  test('receipts: a server that keeps none gets none, and no ticks show', () async {
+    final srv = FakeSupportClient()..stored = aTicket(mode: 'live', messages: [msg('m1', 'user'), msg('m2', 'agent')]);
+    final c = await started(srv);
+    c.viewing = true;
+    expect(srv.calls.where((s) => s.startsWith('read') || s.startsWith('delivered')), isEmpty);
+    expect(c.tickOf(c.thread.first), isNull);
+  });
+
+  test('the line about the hand-off follows the assistant\'s reply', () async {
+    final srv = FakeSupportClient()..stored = aTicket();
+    final c = await started(srv);
+    srv.answers.add(SendResult(
+      message: msg('m1', 'user', content: 'a person please'),
+      reply: msg('m2', 'ai', minute: 1),
+      notice: msg('m3', 'system', minute: 2),
+      mode: 'live',
+      status: 'escalated',
+    ));
+    await c.send('a person please');
+    expect(keys(c), ['m1', 'm2', 'm3']);
+  });
+
   test('walkNotice stays off when a guide is attached', () async {
     final srv = FakeSupportClient();
     final c = await started(srv);
