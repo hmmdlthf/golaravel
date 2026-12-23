@@ -16,13 +16,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/hmmdlthf/golaravel/pkg/payment"
 	"github.com/hmmdlthf/golaravel/pkg/privacy"
@@ -268,6 +273,9 @@ func Run(t *testing.T, p Provider) {
 // from PAYMENT_SANDBOX_<DRIVER>_<FIELD> (PAYMENT_SANDBOX_STRIPE_SECRET_KEY,
 // ...); without the required ones the test is skipped. It checks the
 // credentials (Test connection) and starts a checkout of a small amount.
+// Checkouts that post a form (PayHere) are submitted as a browser on
+// PAYMENT_SANDBOX_<DRIVER>_ORIGIN would (default http://localhost), because
+// such providers only accept the domains registered with them.
 func Sandbox(t *testing.T, d *payment.Driver, currency string) {
 	t.Helper()
 	settings := map[string]string{}
@@ -293,11 +301,15 @@ func Sandbox(t *testing.T, d *payment.Driver, currency string) {
 	if err := m.TestGateway(ctx, "sandbox"); err != nil && !errors.Is(err, payment.ErrNotSupported) {
 		t.Fatalf("%s sandbox refused the credentials: %v", d.Label, err)
 	}
-	p, err := m.Checkout(ctx, "sandbox", payment.CheckoutRequest{Reference: "SANDBOX-" + payment.NewID("t"), Amount: 1000,
+	amount := int64(1000)
+	if currency == "LKR" {
+		amount = 10000 // PayHere refuses less than LKR 30.00
+	}
+	p, err := m.Checkout(ctx, "sandbox", payment.CheckoutRequest{Reference: "SANDBOX-" + payment.NewID("t"), Amount: amount,
 		Currency: currency, Description: "golaravel sandbox check",
 		Customer: payment.Customer{FirstName: "Sandbox", LastName: "Buyer", Email: "sandbox@example.com", Phone: "+971500000001",
 			Address: &payment.Address{Line1: "1 Test St", City: "Dubai", Country: "AE"}},
-		Items:      []payment.Item{{SKU: "T", Name: "Test", Quantity: 1, UnitAmount: 1000}},
+		Items:      []payment.Item{{SKU: "T", Name: "Test", Quantity: 1, UnitAmount: amount}},
 		SuccessURL: base + "/done", CancelURL: base + "/cart"})
 	if err != nil {
 		t.Fatalf("%s sandbox checkout: %v", d.Label, err)
@@ -305,6 +317,66 @@ func Sandbox(t *testing.T, d *payment.Driver, currency string) {
 	if p.Action == nil || p.Action.Type == "" {
 		t.Fatalf("%s sandbox checkout gave no action: %+v", d.Label, p)
 	}
+	if p.Action.Type == payment.ActionPostForm {
+		origin := os.Getenv(prefix + "ORIGIN")
+		if origin == "" {
+			origin = "http://localhost"
+		}
+		if err := SubmitForm(ctx, p.Action, origin); err != nil {
+			t.Fatalf("%s sandbox refused the checkout form from %s: %v", d.Label, origin, err)
+		}
+	}
+}
+
+// refusals are what hosted checkouts show, often with status 200, instead
+// of the payment page (these are PayHere's).
+var refusals = []string{"unauthorized payment request", "unexpected error occurred", "something went wrong", "this is a merchant's error"}
+
+var hidden = regexp.MustCompile(`(?is)<script.*?</script>|<style.*?</style>|<!--.*?-->|<[^>]*>`)
+
+// pageText is the text a page shows, on one line.
+func pageText(html string) string {
+	return strings.Join(strings.Fields(hidden.ReplaceAllString(html, " ")), " ")
+}
+
+// SubmitForm posts a checkout form the way a browser on a page of origin
+// ("http://localhost") does, and returns an error when the provider answers
+// with an error page instead of its payment page. No payment is made.
+func SubmitForm(ctx context.Context, a *payment.Action, origin string) error {
+	form := url.Values{}
+	for k, v := range a.Fields {
+		form.Set(k, v)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.URL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	origin = strings.TrimRight(origin, "/")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Referer", origin+"/")
+	req.Header.Set("Accept", "text/html")
+	jar, _ := cookiejar.New(nil) // the payment page may follow a redirect that needs the session
+	resp, err := (&http.Client{Jar: jar, Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	page := pageText(string(body))
+	for _, r := range refusals {
+		if i := strings.Index(strings.ToLower(page), r); i >= 0 {
+			// the provider's own reason is right before or after the marker
+			return fmt.Errorf("status %d: …%s…", resp.StatusCode, strings.ToValidUTF8(page[max(i-300, 0):min(i+300, len(page))], ""))
+		}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("status %d", resp.StatusCode)
+	}
+	return nil
 }
 
 // API is a fake provider API from a route table ("POST /v1/refunds").

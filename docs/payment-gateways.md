@@ -283,6 +283,16 @@ Charges to saved cards ending in `.13` are declined and ending in `.51` fail wit
 
 `paymenttest.Sandbox(t, driver, currency)` runs a driver against the provider's **real** sandbox when its settings are in `PAYMENT_SANDBOX_<DRIVER>_<FIELD>` (for example `PAYMENT_SANDBOX_STRIPE_SECRET_KEY`), and skips otherwise. golaravel's nightly *Payment sandboxes* workflow runs it for every built-in driver whose secrets are set.
 
+Drivers that post a form (PayHere) are also submitted to the provider the way a page on `PAYMENT_SANDBOX_<DRIVER>_ORIGIN` (default `http://localhost`) would, and the test fails if the provider shows an error page. No payment is made. PayHere needs these repository secrets:
+
+| Secret | Where in sandbox.payhere.lk |
+|---|---|
+| `PAYMENT_SANDBOX_PAYHERE_MERCHANT_ID` | Integrations |
+| `PAYMENT_SANDBOX_PAYHERE_MERCHANT_SECRET` | Integrations → Add Domain/App → `localhost`, once approved |
+| `PAYMENT_SANDBOX_PAYHERE_APP_ID`, `PAYMENT_SANDBOX_PAYHERE_APP_SECRET` | Settings → API Keys, allowed domain `*` (optional: without them the API login isn't checked) |
+
+PayHere can't deliver `notify_url` to localhost, so this check doesn't cover a completed payment. The fake-provider tests cover the notification.
+
 ### Test data
 
 Every payment, saved method and subscription records its mode, and every list can filter on `Mode`. Count real money with `Mode: payment.ModeLive`. `mgr.ClearTestData(ctx)` deletes the scope's test-mode payments (with their history), saved methods and subscriptions, and keeps live records, other tenants' records and the gateways.
