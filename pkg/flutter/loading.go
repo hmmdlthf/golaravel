@@ -73,7 +73,11 @@ func DefaultLoadingConfig() LoadingConfig {
 }
 
 // RenderHTML generates the HTML and CSS snippet to inject into index.html.
-// The snippet automatically removes itself once Flutter engine initializes.
+// The loading screen stays until the app has drawn its first frame or, when the
+// app holds it (AppLoading in the golaravel Flutter package), until the app says
+// it is ready. If that takes very long, or the app's code cannot be downloaded,
+// it adds a message and a Reload link. Custom HTML removes itself: it can listen
+// for the same window events, flutter-first-frame and gfl-app-ready.
 func (c LoadingConfig) RenderHTML() string {
 	if !c.Enabled {
 		return ""
@@ -211,34 +215,45 @@ func (c LoadingConfig) RenderHTML() string {
     #gfl-preloader .gfl-logo { max-width: 56px; max-height: 56px; margin-bottom: 14px; border-radius: 12px; }
     #gfl-preloader .gfl-brand { font-size: 19px; font-weight: 700; color: %s; letter-spacing: -0.2px; margin-bottom: 4px; }
     #gfl-preloader .gfl-sub { font-size: 12px; color: %s; opacity: 0.7; letter-spacing: 0.3px; margin-top: 6px; }
+    #gfl-preloader .gfl-slow { visibility: hidden; margin-top: 18px; font-size: 13px; text-align: center; color: %s; }
+    #gfl-preloader .gfl-slow a { display: inline-block; margin-top: 8px; color: inherit; font-weight: 600; }
     %s
   </style>
   %s
+  <div class="gfl-slow" role="status"><div>&nbsp;</div><a href="" onclick="location.reload();return false">Reload</a></div>
 </div>
 <script>
   (function() {
-    function hideGflPreloader() {
-      var preloaders = document.querySelectorAll('#gfl-preloader, [id="gfl-preloader"]');
-      preloaders.forEach(function(p) {
-        p.style.opacity = '0';
-        p.style.pointerEvents = 'none';
-        setTimeout(function() { if (p && p.parentNode) p.parentNode.removeChild(p); }, 400);
-      });
+    var screen = document.getElementById('gfl-preloader');
+    var slow = screen.querySelector('.gfl-slow');
+    var held = false, slowTimer;
+    function help(text) {
+      slow.firstElementChild.textContent = text;
+      slow.style.visibility = 'visible';
     }
-    // Auto-dismiss once Flutter first frame renders or falls back after timeout
-    window.addEventListener('flutter-first-frame', hideGflPreloader);
-    var checkCount = 0;
-    var checkInterval = setInterval(function() {
-      checkCount++;
-      if (document.querySelector('flutter-view') || document.querySelector('flt-glass-pane') || checkCount > 35) {
-        clearInterval(checkInterval);
-        setTimeout(hideGflPreloader, 100);
-      }
-    }, 100);
-    // Hard fallback after 3.5s
-    setTimeout(hideGflPreloader, 3500);
+    function hide() {
+      if (!screen) return;
+      var s = screen;
+      screen = null;
+      clearTimeout(slowTimer);
+      window.removeEventListener('error', failed, true);
+      s.style.opacity = '0';
+      s.style.pointerEvents = 'none';
+      setTimeout(function() { s.remove(); }, 400);
+    }
+    function failed(e) {
+      if (e.target && e.target.tagName === 'SCRIPT') help('The app could not be loaded. Check your connection.');
+    }
+    // Stay until the app has something to show: its first frame, or, when it
+    // asked for more time (AppLoading.hold in the golaravel Flutter package),
+    // until it says it is ready. Never leave on a timer: that shows an empty page.
+    window.addEventListener('gfl-app-loading', function() { held = true; });
+    window.addEventListener('gfl-app-ready', hide);
+    window.addEventListener('flutter-first-frame', function() { if (!held) hide(); });
+    window.addEventListener('error', failed, true);
+    slowTimer = setTimeout(function() { help('This is taking longer than usual.'); }, 45000);
   })();
-</script>`, bg, textColor, textColor, extraCSS, innerContent)
+</script>`, bg, textColor, textColor, textColor, extraCSS, innerContent)
 }
 
 // InjectLoadingScreen inserts the loading HTML snippet into an index.html content bytes.
