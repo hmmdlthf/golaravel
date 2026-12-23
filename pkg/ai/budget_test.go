@@ -66,12 +66,12 @@ func TestBudget(t *testing.T) {
 				b.setNow(func() time.Time { return clock })
 
 				must(b.Allow(ctx, "t1"))
-				must(b.Spend(ctx, "t1", Usage{60, 30}))
+				must(b.Spend(ctx, "t1", Usage{InputTokens: 60, OutputTokens: 30}))
 				if n, err := b.Used(ctx, "t1"); err != nil || n != 90 {
 					t.Fatalf("Used = %d, %v; want 90", n, err)
 				}
 				must(b.Allow(ctx, "t1"))
-				must(b.Spend(ctx, "t1", Usage{10, 0}))
+				must(b.Spend(ctx, "t1", Usage{InputTokens: 10, OutputTokens: 0}))
 				if !overBudget(b, "t1") {
 					t.Fatal("want ErrOverBudget at the limit")
 				}
@@ -89,7 +89,7 @@ func TestBudget(t *testing.T) {
 				loc := time.FixedZone("x", 12*3600)
 				// 2026-12-14 02:00 in UTC+12 is still 2026-12-13 14:00 UTC.
 				b.setNow(func() time.Time { return time.Date(2026, 12, 14, 2, 0, 0, 0, loc) })
-				must(b.Spend(ctx, "k", Usage{10, 0}))
+				must(b.Spend(ctx, "k", Usage{InputTokens: 10, OutputTokens: 0}))
 				b.setNow(func() time.Time { return time.Date(2026, 12, 13, 23, 0, 0, 0, time.UTC) })
 				if !overBudget(b, "k") {
 					t.Fatal("same UTC day should share the total")
@@ -98,15 +98,15 @@ func TestBudget(t *testing.T) {
 
 			t.Run("zero limit is unlimited", func(t *testing.T) {
 				b := mk(t, FixedLimit(0))
-				must(b.Spend(ctx, "t1", Usage{1_000_000, 0}))
+				must(b.Spend(ctx, "t1", Usage{InputTokens: 1_000_000, OutputTokens: 0}))
 				must(b.Allow(ctx, "t1"))
 			})
 
 			t.Run("nil limit defaults", func(t *testing.T) {
 				b := mk(t, nil)
-				must(b.Spend(ctx, "t1", Usage{199_999, 0}))
+				must(b.Spend(ctx, "t1", Usage{InputTokens: 199_999, OutputTokens: 0}))
 				must(b.Allow(ctx, "t1"))
-				must(b.Spend(ctx, "t1", Usage{1, 0}))
+				must(b.Spend(ctx, "t1", Usage{InputTokens: 1, OutputTokens: 0}))
 				if !overBudget(b, "t1") {
 					t.Fatal("want ErrOverBudget at DefaultDailyTokens")
 				}

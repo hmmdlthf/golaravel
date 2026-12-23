@@ -60,11 +60,19 @@ type Request struct {
 	MaxTokens int
 }
 
-// Usage counts the tokens a call consumed.
-type Usage struct{ InputTokens, OutputTokens int }
+// Usage counts the tokens a call consumed. InputTokens leaves out what the
+// provider's prompt cache served or stored: those are the two cache counts,
+// which cost different prices.
+type Usage struct {
+	InputTokens, OutputTokens         int
+	CacheReadTokens, CacheWriteTokens int
+}
 
-// Total is input plus output tokens.
-func (u Usage) Total() int { return u.InputTokens + u.OutputTokens }
+// Prompt is every token of the prompt, cached or not.
+func (u Usage) Prompt() int { return u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens }
+
+// Total is the prompt plus the output tokens.
+func (u Usage) Total() int { return u.Prompt() + u.OutputTokens }
 
 // Response is a model's answer: text, tool calls, or both.
 //

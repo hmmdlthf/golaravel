@@ -161,6 +161,14 @@ One row per key and day in `<prefix>ai_usage`; every process that uses the datab
 
 ---
 
+### Several budgets, and credits
+
+`ai.Budgets(a, b)` is several budgets as one: all must allow a call, and each records it. To sell AI use instead of
+only capping it, see [AI credits](./ai-credits.md), whose `Budget` fits everywhere this one does.
+
+`Usage` counts tokens served by or written to the provider's prompt cache apart (`CacheReadTokens`,
+`CacheWriteTokens`), because they cost different prices. `Total()` includes them.
+
 ## Writing a custom provider
 
 Anything with a `Complete` method is a provider:
