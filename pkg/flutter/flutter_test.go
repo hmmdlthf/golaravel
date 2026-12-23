@@ -1,12 +1,16 @@
 package flutter
 
 import (
+	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/hmmdlthf/golaravel/pkg/context"
 	"github.com/hmmdlthf/golaravel/pkg/router"
@@ -67,5 +71,104 @@ func TestFlutter_ServeWeb(t *testing.T) {
 
 	if !strings.Contains(w2.Body.String(), "<title>Flutter Web</title>") {
 		t.Fatalf("expected fallback to index.html, got %s", w2.Body.String())
+	}
+}
+
+// serve requests path from a ServeWeb router with the given request headers.
+func serve(t *testing.T, r *router.Router, path string, headers map[string]string) *http.Response {
+	t.Helper()
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	c := context.NewContext()
+	c.Reset(w, req)
+	handlers := r.Match("GET", req.URL.Path, c)
+	if handlers == nil {
+		t.Fatalf("no route for %s", path)
+	}
+	c.SetHandlers(handlers)
+	if err := c.Next(); err != nil {
+		t.Fatal(err)
+	}
+	return w.Result()
+}
+
+func text(t *testing.T, r io.Reader) string {
+	t.Helper()
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestFlutter_ServeWebDownloadsTheAppOnce(t *testing.T) {
+	js := strings.Repeat(`console.log("app");`, 200)
+	build := fstest.MapFS{
+		"index.html":           {Data: []byte(`<html><head><base href="$FLUTTER_BASE_HREF"></head><body></body></html>`)},
+		"flutter_bootstrap.js": {Data: []byte(`load({serviceWorkerSettings: {}, "mainJsPath":"main.dart.js"})`)},
+		"main.dart.js":         {Data: []byte(js)},
+		"icons/a.png":          {Data: []byte("png")},
+	}
+	r := router.New()
+	ServeWeb(r, Options{MountPath: "/app", FS: build, FallbackSPA: true, BuildID: "b1"})
+
+	index := serve(t, r, "/app/", nil)
+	if !strings.Contains(index.Header.Get("Cache-Control"), "no-store") || !strings.Contains(text(t, index.Body), `<base href="/app/">`) {
+		t.Fatal("index.html must not be cached and needs the mount path as its base")
+	}
+
+	boot := text(t, serve(t, r, "/app/flutter_bootstrap.js", nil).Body)
+	m := regexp.MustCompile(`main\.dart\.js\?v=[0-9a-f]+`).FindString(boot)
+	if m == "" || strings.Contains(boot, "serviceWorkerSettings:") {
+		t.Fatalf("bootstrap = %s", boot)
+	}
+
+	gz := serve(t, r, "/app/"+m, map[string]string{"Accept-Encoding": "gzip, deflate, br"})
+	if gz.Header.Get("Content-Encoding") != "gzip" || !strings.Contains(gz.Header.Get("Cache-Control"), "immutable") {
+		t.Fatalf("headers = %v", gz.Header)
+	}
+	zr, err := gzip.NewReader(gz.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text(t, zr) != js {
+		t.Fatal("the compressed app differs from the build")
+	}
+
+	// a browser that takes no gzip, and one that refuses it
+	for _, accept := range []string{"", "br", "gzip;q=0"} {
+		plain := serve(t, r, "/app/"+m, map[string]string{"Accept-Encoding": accept})
+		if plain.Header.Get("Content-Encoding") != "" || text(t, plain.Body) != js {
+			t.Fatalf("Accept-Encoding %q got %v", accept, plain.Header)
+		}
+	}
+	part := serve(t, r, "/app/"+m, map[string]string{"Accept-Encoding": "gzip", "Range": "bytes=0-6"})
+	if part.StatusCode != http.StatusPartialContent || text(t, part.Body) != "console" {
+		t.Fatalf("range: %d", part.StatusCode)
+	}
+
+	// without the content's own address it is checked every time, for free
+	for _, path := range []string{"/app/main.dart.js", "/app/main.dart.js?v=older"} {
+		first := serve(t, r, path, map[string]string{"Accept-Encoding": "gzip"})
+		if first.Header.Get("Cache-Control") != "no-cache" {
+			t.Fatalf("%s: Cache-Control = %q", path, first.Header.Get("Cache-Control"))
+		}
+		again := serve(t, r, path, map[string]string{"Accept-Encoding": "gzip", "If-None-Match": first.Header.Get("ETag")})
+		if again.StatusCode != http.StatusNotModified {
+			t.Fatalf("%s: second request = %d, want 304", path, again.StatusCode)
+		}
+	}
+
+	if got := text(t, serve(t, r, "/app/icons/a.png", nil).Body); got != "png" {
+		t.Fatalf("other files: %q", got)
+	}
+
+	// a new build on disk gets a new address
+	build["main.dart.js"] = &fstest.MapFile{Data: []byte(js + "//2")}
+	if strings.Contains(text(t, serve(t, r, "/app/flutter_bootstrap.js", nil).Body), m+`"`) {
+		t.Fatal("a changed app kept its old address")
 	}
 }

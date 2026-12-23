@@ -24,6 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Guide**: the assistant knows which screens the app has and reads what is on one with `screen_details`
   (`guide.Config.Details`), so it no longer asks the user what the app already shows.
 
+- **Flutter web, `flutter.Options.FS`**: `ServeWeb` serves a build compiled into the binary (`embed.FS`) like one on disk.
+- **Flutter web, `AppLoading`** (Flutter package): `hold()` keeps the page's loading screen after the app's first frame
+  until `release()`, for apps that still fetch their data then.
+
+### Fixed
+
+- **Flutter web: no empty page while the app loads.** The loading screen left after 3.5 seconds, ready or not. It now
+  stays until the app's first frame, and offers a Reload link when the app cannot be downloaded or takes 45 seconds.
+- **Flutter web: reloads no longer download the whole app.** `ServeWeb` sent the build uncompressed and forbade
+  browsers to keep it. It now compresses code and fonts, asks for `main.dart.js` by its content hash (kept for good)
+  and checks the other files with an ETag. `index.html` is still never cached.
+
 ### Changed
 
 - **Support chat**: one message may take up to six provider calls instead of four.

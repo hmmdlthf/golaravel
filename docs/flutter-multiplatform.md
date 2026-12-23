@@ -52,6 +52,11 @@ GoLaravel includes `flutter.ServeWeb()`, which:
 - Serves precompiled static Flutter Web assets (`main.dart.js`, `assets/`, `canvaskit/`).
 - Automatically resolves SPA client-side routing to `index.html`.
 - Dynamically adjusts `<base href="...">` to match your mount prefix.
+- Sends code and fonts compressed, and lets browsers keep each version of the app, so a reload does not download it again.
+- Shows a loading screen (`LoadingConfig`) until the app's first frame. If your app still fetches data then, call
+  `AppLoading.hold()` before the first frame and `AppLoading.release()` when there is something to show
+  (`package:golaravel`, `clients/flutter`), and the same screen stays until that moment.
+- Serves a build compiled into the binary when you set `Options.FS` instead of `DistDir`.
 
 ```go
 import "github.com/hmmdlthf/golaravel/pkg/flutter"
