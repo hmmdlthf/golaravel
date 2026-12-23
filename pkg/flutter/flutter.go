@@ -3,10 +3,11 @@ package flutter
 import (
 	"bytes"
 	"html"
+	"io/fs"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -29,6 +30,7 @@ func init() {
 type Options struct {
 	MountPath     string        // e.g. "/" or "/app"
 	DistDir       string        // path to flutter build/web directory
+	FS            fs.FS         // the build itself (index.html at its root), e.g. an embed.FS; used instead of DistDir
 	FallbackSPA   bool          // fallback non-file routes to index.html for Flutter Web client routing
 	LoadingConfig LoadingConfig // visual pre-Flutter HTML/CSS loading screen configuration
 	Version       string        // application semantic version (e.g. "1.4.0")
@@ -64,6 +66,11 @@ func findDistDir(configured string) string {
 }
 
 // ServeWeb registers routes to serve a Flutter Web build from GoLaravel.
+//
+// The build's code and fonts are sent compressed and carry an ETag, and
+// main.dart.js is requested by its content hash, so a browser downloads each
+// version of the app once and reloads start from its cache. index.html is
+// never cached: a new release shows on the next reload.
 func ServeWeb(r *router.Router, opts ...Options) {
 	config := DefaultOptions()
 	if len(opts) > 0 {
@@ -76,14 +83,23 @@ func ServeWeb(r *router.Router, opts ...Options) {
 	}
 	mount = strings.TrimSuffix(mount, "/")
 
-	dist := findDistDir(config.DistDir)
-	fileServer := http.FileServer(http.Dir(dist))
+	fsys, source := config.FS, "the embedded build"
+	if fsys == nil {
+		source = findDistDir(config.DistDir)
+		fsys = os.DirFS(source)
+	}
+	assets := newBuildAssets(fsys)
+	fileServer := http.StripPrefix(mount, http.FileServerFS(fsys))
+	noStore := func(c *context.Context) {
+		c.SetHeader("Cache-Control", "no-cache, no-store, must-revalidate")
+		c.SetHeader("Pragma", "no-cache")
+		c.SetHeader("Expires", "0")
+	}
 
 	serveIndex := func(c *context.Context) error {
-		indexPath := filepath.Join(dist, "index.html")
-		content, err := os.ReadFile(indexPath)
+		content, err := fs.ReadFile(fsys, "index.html")
 		if err != nil {
-			return c.String(http.StatusNotFound, "Flutter Web index.html not found in: %s", dist)
+			return c.String(http.StatusNotFound, "Flutter Web index.html not found in: %s", source)
 		}
 
 		// Adjust <base href="..."> if mounted under a sub-path like /app/
@@ -92,8 +108,8 @@ func ServeWeb(r *router.Router, opts ...Options) {
 			baseHref = mount + "/"
 		}
 
-		if baseHref != "/" {
-			content = bytes.Replace(content, []byte(`<base href="/">`), []byte(`<base href="`+baseHref+`">`), 1)
+		for _, built := range []string{`<base href="/">`, `<base href="$FLUTTER_BASE_HREF">`} {
+			content = bytes.Replace(content, []byte(built), []byte(`<base href="`+baseHref+`">`), 1)
 		}
 
 		// Inject version and build-id meta tags if configured
@@ -110,9 +126,6 @@ func ServeWeb(r *router.Router, opts ...Options) {
 			if strings.Contains(string(content), "<head>") {
 				content = bytes.Replace(content, []byte("<head>"), []byte("<head>\n  "+metaTags), 1)
 			}
-			if config.BuildID != "" {
-				content = bytes.Replace(content, []byte(`src="flutter_bootstrap.js"`), []byte(`src="flutter_bootstrap.js?v=`+url.QueryEscape(config.BuildID)+`"`), 1)
-			}
 		}
 
 		// Inject customizable pre-loader screen into index.html
@@ -120,10 +133,7 @@ func ServeWeb(r *router.Router, opts ...Options) {
 			content = InjectLoadingScreen(content, config.LoadingConfig)
 		}
 
-		c.SetHeader("Cache-Control", "no-cache, no-store, must-revalidate")
-		c.SetHeader("Pragma", "no-cache")
-		c.SetHeader("Expires", "0")
-		c.SetHeader("Content-Type", "text/html; charset=utf-8")
+		noStore(c)
 		return c.Bytes(http.StatusOK, "text/html; charset=utf-8", content)
 	}
 
@@ -141,46 +151,27 @@ func ServeWeb(r *router.Router, opts ...Options) {
 	}
 
 	r.GET(routePath, func(c *context.Context) error {
-		reqPath := c.Param("filepath")
-		reqPath = strings.TrimPrefix(reqPath, "/")
-
-		if reqPath == "" || reqPath == "index.html" {
+		name := strings.TrimPrefix(path.Clean("/"+c.Param("filepath")), "/")
+		if name == "" || name == "index.html" {
 			return serveIndex(c)
 		}
 
-		filePath := filepath.Join(dist, filepath.Clean("/"+reqPath))
-		info, err := os.Stat(filePath)
-
-		// Intercept flutter_bootstrap.js to inject main.dart.js cache-busting and disable service worker caching
-		if reqPath == "flutter_bootstrap.js" && err == nil && !info.IsDir() {
-			content, readErr := os.ReadFile(filePath)
-			if readErr == nil {
-				if config.BuildID != "" {
-					content = bytes.Replace(content, []byte(`"mainJsPath":"main.dart.js"`), []byte(`"mainJsPath":"main.dart.js?v=`+url.QueryEscape(config.BuildID)+`"`), -1)
+		if info, err := fs.Stat(fsys, name); err == nil && !info.IsDir() {
+			// flutter_bootstrap.js asks for main.dart.js by its content, and
+			// must not register Flutter's service worker
+			if name == "flutter_bootstrap.js" {
+				content, err := fs.ReadFile(fsys, name)
+				if err != nil {
+					return err
 				}
-				content = bytes.Replace(content, []byte(`serviceWorkerSettings:`), []byte(`/* disabled */ _swSettings:`), -1)
-
-				c.SetHeader("Cache-Control", "no-cache, no-store, must-revalidate")
-				c.SetHeader("Pragma", "no-cache")
-				c.SetHeader("Expires", "0")
-				c.SetHeader("Content-Type", "application/javascript; charset=utf-8")
+				if hash := assets.hash("main.dart.js"); hash != "" {
+					content = bytes.ReplaceAll(content, []byte(`"mainJsPath":"main.dart.js"`), []byte(`"mainJsPath":"main.dart.js?v=`+hash+`"`))
+				}
+				content = bytes.ReplaceAll(content, []byte(`serviceWorkerSettings:`), []byte(`/* disabled */ _swSettings:`))
+				noStore(c)
 				return c.Bytes(http.StatusOK, "application/javascript; charset=utf-8", content)
 			}
-		}
-
-		// Serve static file if it exists on disk
-		if err == nil && !info.IsDir() {
-			if strings.HasSuffix(reqPath, ".js") || strings.HasSuffix(reqPath, ".json") ||
-				strings.HasSuffix(reqPath, ".otf") || strings.HasSuffix(reqPath, ".ttf") ||
-				strings.HasSuffix(reqPath, ".woff") || strings.HasSuffix(reqPath, ".woff2") ||
-				strings.HasSuffix(reqPath, ".wasm") {
-				c.SetHeader("Cache-Control", "no-cache, no-store, must-revalidate")
-				c.SetHeader("Pragma", "no-cache")
-				c.SetHeader("Expires", "0")
-			}
-			if mount != "" {
-				http.StripPrefix(mount, fileServer).ServeHTTP(&c.Response, c.Request)
-			} else {
+			if !assets.serve(&c.Response, c.Request, name) {
 				fileServer.ServeHTTP(&c.Response, c.Request)
 			}
 			return nil
@@ -191,6 +182,6 @@ func ServeWeb(r *router.Router, opts ...Options) {
 			return serveIndex(c)
 		}
 
-		return c.String(http.StatusNotFound, "Flutter Web asset '%s' not found", reqPath)
+		return c.String(http.StatusNotFound, "Flutter Web asset '%s' not found", name)
 	})
 }
