@@ -231,7 +231,7 @@ An approver acts on an item when the item waits at a stage with the same `Stage`
 
 ### Duplicates
 
-When an item enters a stage, the worker looks for an open item of the same kind to merge it with: at a stage below the developer, items waiting at the same stage with the same remaining ladder; at the developer, items that are `with_developer` or `accepted` (never ones that are priced, done or rejected). It narrows the candidates by keywords, then asks the AI provider one question: is this the same request as one of these?
+When an item enters a stage, the worker looks for an open item of the same kind to merge it with: at a stage below the developer, items waiting at the same stage with the same remaining ladder; at the developer, items that are `with_developer`, `accepted` or `in_progress` (never ones that are priced, done or rejected). It narrows the candidates by keywords, then asks the AI provider one question: is this the same request as one of these?
 
 On a match the newer item becomes `merged`, its requesters move to the older item and are told, and the older item's issue (if any) gets a `+1` and its count updated. With no provider, a provider error or a used-up budget, nothing is merged and the item carries on. A person can also merge by hand (`POST /items/{id}/merge`) under the same rules. There is no way to split a wrong merge in this release.
 
