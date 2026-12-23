@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ai.Budgets`**: several budgets as one.
 - **`ai.Usage`** counts cached prompt tokens (`CacheReadTokens`, `CacheWriteTokens`), and the Anthropic driver fills
   them. `Total()` includes them, so daily token budgets now count them too.
+- **Support chat, ticks**: messages between a user and staff show one tick (sent), two (delivered) or two blue ones
+  (seen), in the Flutter `SupportChat` and the web widget. New: `Ticket.Receipts`, `Ticket.MessageState`,
+  `Service.MarkSeen`, the optional `ReceiptStore`, `POST /tickets/{id}/receipt` and the `receipts` event.
 - **Support chat, questions with answers to choose**: the assistant asks with the new `ask_user` tool, and the
   Flutter `SupportChat` shows the questions one by one with answers to tap. Messages carry `intro` and `questions`.
 - **Support chat, the user's requests**: `GET /requests`, `Service.SetUserRequests`, and a "Requests" tab in
@@ -30,9 +33,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Guide**: the assistant knows which screens the app has and reads what is on one with `screen_details`
   (`guide.Config.Details`), so it no longer asks the user what the app already shows.
 
+- **Flutter web, `flutter.Options.FS`**: `ServeWeb` serves a build compiled into the binary (`embed.FS`) like one on disk.
+- **Flutter web, `AppLoading`** (Flutter package): `hold()` keeps the page's loading screen after the app's first frame
+  until `release()`, for apps that still fetch their data then.
+
+### Fixed
+
+- **Flutter web: no empty page while the app loads.** The loading screen left after 3.5 seconds, ready or not. It now
+  stays until the app's first frame, and offers a Reload link when the app cannot be downloaded or takes 45 seconds.
+- **Flutter web: reloads no longer download the whole app.** `ServeWeb` sent the build uncompressed and forbade
+  browsers to keep it. It now compresses code and fonts, asks for `main.dart.js` by its content hash (kept for good)
+  and checks the other files with an ETag. `index.html` is still never cached.
+
 ### Changed
 
 - **Support chat**: one message may take up to six provider calls instead of four.
+- **Support chat**: `SQLStore` reads four new columns of `support_tickets`. `Migrate` adds them; if you create the
+  tables yourself, add them first (see "Sent, delivered and seen" in `docs/support-chat.md`).
 - Your own `requests.Store` needs the new method `Reader.UserSources`.
 - **PayHere sandbox check**: `paymenttest.Sandbox` now submits checkout forms to the provider as a page on
   `PAYMENT_SANDBOX_<DRIVER>_ORIGIN` (default `http://localhost`) and fails when it answers with an error page.
@@ -40,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Support chat**: "A person from the support team will answer here" is now a message stored at the hand-off. The
+  Flutter chat used to draw it under all messages, so a staff reply showed above it and looked as if it never came.
 - **Flutter `SupportChat`**: Shift+Enter starts a new line instead of sending the message.
 - **PayHere without a business app**: *Test connection* now returns `payment.ErrNotSupported` instead of a plain
   error, so the sandbox check runs with only a merchant ID and secret.

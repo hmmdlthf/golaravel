@@ -28,6 +28,13 @@ class TicketStateEvent extends TicketEvent {
   final String status;
 }
 
+/// A message reached, or was seen by, one side.
+class ReceiptsEvent extends TicketEvent {
+  const ReceiptsEvent(this.receipts);
+
+  final SupportReceipts receipts;
+}
+
 /// The whole ticket, re-read after a reconnect or by a poll. Anything missed
 /// while not connected is in it.
 class ResyncEvent extends TicketEvent {
@@ -264,6 +271,14 @@ class _TicketEvents {
           _emit(MessageEvent(SupportMessage.fromJson(json)));
         } catch (_) {
           // Malformed: dropped; the next resync carries the message.
+        }
+      case 'receipts':
+        final json = _object(e.data);
+        if (json == null) return;
+        try {
+          _emit(ReceiptsEvent(SupportReceipts.fromJson(json)));
+        } catch (_) {
+          // Malformed: dropped; the next resync carries them.
         }
       case 'ticket':
         final json = _object(e.data);

@@ -116,6 +116,10 @@ void main() {
       expect(seen().firstWhere((m) => m.id == note.id).recordingId, note.recordingId);
       expect(await c.recording(note.recordingId!), audio);
 
+      // Ticks: seeing the staff message moves the receipts, over the stream.
+      await c.markReceipt(ticket.id, staffId, read: true);
+      await until(() => events.any((e) => e is ReceiptsEvent && e.receipts.userReadAt == staff.createdAt), 'the receipt');
+
       // Nothing arrived twice, and the stream never failed.
       final all = seen().map((m) => m.id).toList();
       expect(all.toSet().length, all.length, reason: '$all');

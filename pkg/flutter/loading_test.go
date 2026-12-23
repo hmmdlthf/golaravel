@@ -38,3 +38,17 @@ func TestLoadingConfig_RenderHTML(t *testing.T) {
 		t.Errorf("expected injected preloader inside body")
 	}
 }
+
+func TestLoadingScreenNeverLeavesOnATimer(t *testing.T) {
+	html := DefaultLoadingConfig().RenderHTML()
+	for _, event := range []string{"flutter-first-frame", "gfl-app-loading", "gfl-app-ready"} {
+		if !strings.Contains(html, "'"+event+"'") {
+			t.Errorf("the loading screen does not listen for %s", event)
+		}
+	}
+	for _, bad := range []string{"setTimeout(hide", "setInterval(", "flutter-view", "%!"} {
+		if strings.Contains(html, bad) {
+			t.Errorf("the loading screen contains %q", bad)
+		}
+	}
+}

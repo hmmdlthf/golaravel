@@ -52,6 +52,11 @@ GoLaravel includes `flutter.ServeWeb()`, which:
 - Serves precompiled static Flutter Web assets (`main.dart.js`, `assets/`, `canvaskit/`).
 - Automatically resolves SPA client-side routing to `index.html`.
 - Dynamically adjusts `<base href="...">` to match your mount prefix.
+- Sends code and fonts compressed, and lets browsers keep each version of the app, so a reload does not download it again.
+- Shows a loading screen (`LoadingConfig`) until the app's first frame. If your app still fetches data then, call
+  `AppLoading.hold()` before the first frame and `AppLoading.release()` when there is something to show
+  (`package:golaravel`, `clients/flutter`), and the same screen stays until that moment.
+- Serves a build compiled into the binary when you set `Options.FS` instead of `DistDir`.
 
 ```go
 import "github.com/hmmdlthf/golaravel/pkg/flutter"
@@ -124,6 +129,7 @@ class _HelpScreenState extends State<HelpScreen> {
 
 - **Headers are built per request.** `headers` is called afresh for every request, so a refreshed token is used at once. The package never stores the token and never puts it in a URL; voice notes are fetched as bytes with the same headers.
 - **Live updates.** On Android, iOS and desktop the chat streams the ticket's events (`GET {prefix}/events`) and re-reads the ticket each time it connects (the first time too) and every 60 s while connected, so no reply is lost, even on a connection that died without closing. It reconnects when the stream drops. With no answer within 10 s it polls instead. On the web it always polls (`pollInterval`, default 5 s). A 401, 403 or 404 ends the updates; nothing is retried with a token that no longer works. A server error (500, 503) is retried, so a passing database outage does not stop them.
+- **Ticks.** In a conversation with a person, the user's messages show one tick (sent), two (delivered) or two blue ones (seen), and the support team sees the same for its replies: see [Sent, delivered and seen](./support-chat.md#sent-delivered-and-seen). A reply counts as seen only while its thread is on screen and the app is in front. `SupportTickMark(tick, label: ...)` draws the same ticks on a screen of your own.
 - **Questions.** When the assistant asks [questions with suggested answers](./support-chat.md#questions-with-answers-to-choose), the chat asks them one at a time in a card: tap an answer, choose several where that is allowed, type your own, skip, or go back. All answers go out as one message.
 - **Requests.** When `GET {prefix}/config` answers `"requests": true`, a "Requests" tab lists what the user asked for, with its steps from sent to done and a link to the conversation.
 - **Enter sends, Shift+Enter starts a new line** on a hardware keyboard. On a phone the keyboard's own key sends.
