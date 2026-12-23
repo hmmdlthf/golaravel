@@ -36,7 +36,8 @@ func Driver() *payment.Driver {
 			DocsURL: "https://support.payhere.lk",
 			Notes: []string{
 				"Sign up for a separate sandbox merchant account; its merchant ID and secret only work against the sandbox.",
-				"The merchant secret is issued per domain (Settings → Domains & Credentials).",
+				"The merchant secret is issued per domain (Integrations → Add Domain/App). Checkout only works from a page on that domain, which can take PayHere up to 24 hours to approve.",
+				"The business app (Settings → API Keys) has its own allowed domains. PayHere's guide uses * in the sandbox.",
 				"Use any future expiry date and any CVV with the test cards.",
 			},
 			Cards: []payment.TestCard{
@@ -301,7 +302,7 @@ func (g *Gateway) Refund(ctx context.Context, p *payment.Payment, amount int64, 
 // TestConnection checks the business app credentials, when set.
 func (g *Gateway) TestConnection(ctx context.Context) error {
 	if !g.hasAPI() {
-		return fmt.Errorf("payhere: checkout needs no API call to test; add a business app to test the API credentials")
+		return fmt.Errorf("%w: PayHere checkout needs no API call to test; add a business app to test the API credentials", payment.ErrNotSupported)
 	}
 	_, err := g.accessToken(ctx)
 	return err
