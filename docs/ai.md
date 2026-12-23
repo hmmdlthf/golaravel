@@ -161,6 +161,37 @@ One row per key and day in `<prefix>ai_usage`; every process that uses the datab
 
 ---
 
+## Product texts and photo prompts
+
+`pkg/ai/describe` writes a product's description and its title and description for search engines:
+
+```go
+texts, err := describe.Write(ctx, provider, describe.Item{
+	Name:  "Clay pot, 2 litres",
+	Facts: []describe.Fact{{Label: "Colour", Value: "Terracotta"}},
+	Notes: "handmade in Kandy", // rough notes, or the text to improve
+})
+```
+
+The model is told to use only those facts. It can still be wrong, so let a person read the texts before they are published. A small model is enough: the call is one short request. Errors to handle: `describe.ErrNoName`, `describe.ErrDeclined`, `describe.ErrNoText` and those of the provider, such as `ai.ErrOverBudget`.
+
+`pkg/ai/photoprompt` builds a prompt for an image AI from a `Style` and the product. It is a template, so it costs nothing:
+
+```go
+prompt := photoprompt.Build(photoprompt.Style{
+	Key: "table", Name: "Family table",
+	Scene:      "The product on a dark wooden table, ready to share.",
+	Background: "A plain wall in {background}, softly out of focus.",
+}, photoprompt.Subject{Name: "Clay pot", Description: texts.Description}, photoprompt.Look{
+	Colors: map[string]string{"background": "#fffaf2"},
+	Width: 1600, Height: 1600,
+})
+```
+
+`{background}` is replaced with the shop's colour. `Style.Check("background", "accent")` finds misspelt ones in a test.
+
+---
+
 ## Writing a custom provider
 
 Anything with a `Complete` method is a provider:
