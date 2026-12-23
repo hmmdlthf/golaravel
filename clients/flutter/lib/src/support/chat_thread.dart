@@ -357,23 +357,30 @@ class _EntryView extends StatelessWidget {
         ),
         child: Opacity(
           opacity: entry.state == EntryState.sending ? 0.6 : 1,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(_sender(m), style: theme.textTheme.labelSmall),
-              if (m != null && m.hasAudio)
-                _PlayControl(voice: voice, recordingId: m.recordingId!, lang: lang)
-              else if (m == null && entry.audio != null)
-                const Icon(Icons.mic, size: 20),
-              Text(_content(m)),
-              if (tick != null) SupportTickMark(tick!, label: supportText(lang, 'tick_${tick!.name}')),
-              if (failed) ...[
-                Text(t('failed'), style: error),
-                if (reason != null) Text(reason, style: error),
-                TextButton(onPressed: onRetry, child: Text(t('retry'))),
+          // As wide as the text, with the ticks at its end.
+          child: IntrinsicWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_sender(m), style: theme.textTheme.labelSmall),
+                if (m != null && m.hasAudio)
+                  _PlayControl(voice: voice, recordingId: m.recordingId!, lang: lang)
+                else if (m == null && entry.audio != null)
+                  const Icon(Icons.mic, size: 20),
+                Text(_content(m)),
+                if (tick != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: SupportTickMark(tick!, label: supportText(lang, 'tick_${tick!.name}')),
+                  ),
+                if (failed) ...[
+                  Text(t('failed'), style: error),
+                  if (reason != null) Text(reason, style: error),
+                  TextButton(onPressed: onRetry, child: Text(t('retry'))),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
