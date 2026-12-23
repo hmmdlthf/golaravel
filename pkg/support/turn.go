@@ -132,7 +132,7 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 			if strings.TrimSpace(text) == "" {
 				return s.turnFailed(ctx, t, run)
 			}
-			return s.aiReply(ctx, t, text, lang)
+			return s.turnReply(ctx, t, run, text)
 		}
 		results := ai.Message{Role: ai.RoleUser}
 		for _, tc := range res.ToolCalls {
@@ -144,11 +144,23 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 			if intro == "" {
 				intro = strings.TrimSpace(text)
 			}
-			return s.aiReply(ctx, t, FormatQuestions(intro, run.asked), lang)
+			return s.turnReply(ctx, t, run, FormatQuestions(intro, run.asked))
 		}
 		req.Messages = append(req.Messages, assistantTurn(res), results)
 	}
 	return s.turnFailed(ctx, t, run)
+}
+
+// turnReply stores and returns the assistant's reply. When the turn handed
+// the ticket to a person, the notice that says so follows it.
+func (s *Service) turnReply(ctx context.Context, t *Ticket, run *toolRun, text string) (*SupportMessage, error) {
+	reply, err := s.aiReply(ctx, t, text, run.lang)
+	if err == nil && run.handedOff {
+		if _, err := s.systemNotice(ctx, t, noticeEscalated(run.lang), run.lang); err != nil {
+			s.reportError(t.ID, "store", err)
+		}
+	}
+	return reply, err
 }
 
 // aiReply stores and returns the assistant's reply of a turn.
@@ -542,7 +554,7 @@ func (r *toolRun) call(ctx context.Context, tc ai.ToolCall) ai.ToolResult {
 	case "hand_to_human":
 		reason := a.str("reason")
 		if a.err() == nil {
-			if err = r.s.escalateToLive(ctx, r.ticketID, reason); err == nil {
+			if _, err = r.s.escalateToLive(ctx, r.ticketID, reason); err == nil {
 				r.handedOff = true
 				content = "handed to a person"
 			}

@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   groups the names that are the same without them, and sets fields such as a category or brand. Rules are plain data:
   `Check` refuses bad ones and `Apply` only says what would happen. `Proposer` has an AI write them from a sample of
   the names in one to three calls. See [docs/sorting.md](docs/sorting.md).
+- **Support chat, ticks**: messages between a user and staff show one tick (sent), two (delivered) or two blue ones
+  (seen), in the Flutter `SupportChat` and the web widget. New: `Ticket.Receipts`, `Ticket.MessageState`,
+  `Service.MarkSeen`, the optional `ReceiptStore`, `POST /tickets/{id}/receipt` and the `receipts` event.
 - **Support chat, questions with answers to choose**: the assistant asks with the new `ask_user` tool, and the
   Flutter `SupportChat` shows the questions one by one with answers to tap. Messages carry `intro` and `questions`.
 - **Support chat, the user's requests**: `GET /requests`, `Service.SetUserRequests`, and a "Requests" tab in
@@ -39,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Support chat**: one message may take up to six provider calls instead of four.
+- **Support chat**: `SQLStore` reads four new columns of `support_tickets`. `Migrate` adds them; if you create the
+  tables yourself, add them first (see "Sent, delivered and seen" in `docs/support-chat.md`).
 - Your own `requests.Store` needs the new method `Reader.UserSources`.
 - **PayHere sandbox check**: `paymenttest.Sandbox` now submits checkout forms to the provider as a page on
   `PAYMENT_SANDBOX_<DRIVER>_ORIGIN` (default `http://localhost`) and fails when it answers with an error page.
@@ -46,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Support chat**: "A person from the support team will answer here" is now a message stored at the hand-off. The
+  Flutter chat used to draw it under all messages, so a staff reply showed above it and looked as if it never came.
 - **Flutter `SupportChat`**: Shift+Enter starts a new line instead of sending the message.
 - **PayHere without a business app**: *Test connection* now returns `payment.ErrNotSupported` instead of a plain
   error, so the sandbox check runs with only a merchant ID and secret.

@@ -119,6 +119,12 @@ class SupportClient {
   Future<SupportTicket> requestHuman(String ticketId) async =>
       _ticket(await _json('POST', '/tickets/${pathSegment(ticketId)}/human'));
 
+  /// Tells the server that the ticket's messages up to [messageId] reached
+  /// this device or, with [read], that the user saw them.
+  Future<void> markReceipt(String ticketId, String messageId, {required bool read}) async {
+    await _json('POST', '/tickets/${pathSegment(ticketId)}/receipt', {'message_id': messageId, 'read': read});
+  }
+
   /// A voice note's audio, fetched with [headers]. Always under [baseUrl],
   /// whatever `audio_url` a message carried.
   Future<Uint8List> recording(String recordingId) async {

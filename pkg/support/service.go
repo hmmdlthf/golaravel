@@ -353,7 +353,7 @@ func (s *Service) respond(ctx context.Context, t *Ticket, userText string) (*Sup
 		return nil, nil
 	}
 	if s.provider() == nil {
-		if err := s.escalateToLive(ctx, t.ID, "no assistant configured"); err != nil {
+		if _, err := s.escalateToLive(ctx, t.ID, "no assistant configured"); err != nil {
 			return nil, err
 		}
 		return s.systemNotice(ctx, t, noticeEscalated(lang), lang)
@@ -362,24 +362,32 @@ func (s *Service) respond(ctx context.Context, t *Ticket, userText string) (*Sup
 }
 
 // EscalateToLive transitions a ticket from AI bot mode to human live chat
-// agent. It does nothing for a ticket that is already handed off and not
-// resolved or closed.
+// agent, and stores the notice that a person will answer, so it keeps its
+// place in the conversation. It does nothing for a ticket that is already
+// handed off and not resolved or closed.
 func (s *Service) EscalateToLive(ctx context.Context, ticketID, reason string) error {
 	unlock := s.lockTicket(ticketID)
 	defer unlock()
-	return s.escalateToLive(ctx, ticketID, reason)
-}
-
-// escalateToLive is EscalateToLive for callers that hold the ticket lock.
-// A ticket already in live mode and not resolved or closed is left as it is,
-// with no event.
-func (s *Service) escalateToLive(ctx context.Context, ticketID, reason string) error {
-	ticket, err := s.store.GetTicket(ctx, ticketID)
-	if err != nil {
+	t, err := s.escalateToLive(ctx, ticketID, reason)
+	if err != nil || t == nil {
 		return err
 	}
+	lang := ticketLang(t)
+	_, err = s.systemNotice(ctx, t, noticeEscalated(lang), lang)
+	return err
+}
+
+// escalateToLive hands the ticket off and returns it, or nil when it was
+// already in live mode and not resolved or closed: then nothing changes and
+// no event is sent. The caller holds the ticket lock, and stores the notice
+// for the user.
+func (s *Service) escalateToLive(ctx context.Context, ticketID, reason string) (*Ticket, error) {
+	ticket, err := s.store.GetTicket(ctx, ticketID)
+	if err != nil {
+		return nil, err
+	}
 	if ticket.Mode == ModeLive && ticket.Status != StatusResolved && ticket.Status != StatusClosed {
-		return nil
+		return nil, nil
 	}
 
 	now := time.Now()
@@ -401,7 +409,7 @@ func (s *Service) escalateToLive(ctx context.Context, ticketID, reason string) e
 	}
 
 	if err := s.store.UpdateTicket(ctx, ticket); err != nil {
-		return err
+		return nil, err
 	}
 
 	s.dispatch(&TicketEscalatedEvent{
@@ -410,7 +418,7 @@ func (s *Service) escalateToLive(ctx context.Context, ticketID, reason string) e
 		TargetPanel: ticket.TargetPanel,
 	})
 
-	return nil
+	return ticket, nil
 }
 
 // EscalateToSuperAdmin escalates a ticket from a tenant/child panel to the Super Admin panel.
@@ -534,23 +542,6 @@ func (s *Service) dispatch(event any) {
 	}
 	for _, fn := range listeners {
 		fn(event)
-	}
-}
-
-func formatLocalizedEscalationNotice(lang string) string {
-	switch lang {
-	case "si":
-		return "⚠️ සංවාදය සජීවී සහායක නියෝජිතයෙකු වෙත යොමු කරන ලදී. නියෝජිතයෙකු ඉක්මනින් සම්බන්ධ වනු ඇත."
-	case "ta":
-		return "⚠️ உங்கள் உரையாடல் நேரடி ஆதரவு முகவருக்கு மாற்றப்பட்டுள்ளது. விரைவில் ஒரு முகவர் இணைவார்."
-	case "ar":
-		return "⚠️ تم تحويل المحادثة إلى الدعم المباشر. سينضم أحد ممثلي الدعم الفني قريباً."
-	case "es":
-		return "⚠️ La conversación ha sido transferida a un agente de soporte en vivo. Un representante se unirá en breve."
-	case "de":
-		return "⚠️ Das Gespräch wurde an einen Live-Support-Mitarbeiter weitergeleitet. Ein Agent wird sich in Kürze melden."
-	default:
-		return "⚠️ Conversation escalated to Live Human Support. An agent will join shortly."
 	}
 }
 

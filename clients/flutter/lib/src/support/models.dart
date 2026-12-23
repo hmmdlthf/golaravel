@@ -173,6 +173,42 @@ class SupportMessage {
   bool get hasAudio => recordingId != null;
 }
 
+/// How far a message of the user got: stored (one tick), on the support
+/// team's screen (two ticks) or seen (two blue ticks).
+enum SupportTick { sent, delivered, read }
+
+/// How far each side of a conversation got: when the newest message that
+/// reached it, and the newest it saw, were written. Null means none yet.
+class SupportReceipts {
+  const SupportReceipts({this.userDeliveredAt, this.userReadAt, this.staffDeliveredAt, this.staffReadAt});
+
+  factory SupportReceipts.fromJson(Map<String, dynamic> json) {
+    DateTime? at(String key) => DateTime.tryParse(json[key] as String? ?? '');
+    return SupportReceipts(
+      userDeliveredAt: at('user_delivered_at'),
+      userReadAt: at('user_read_at'),
+      staffDeliveredAt: at('staff_delivered_at'),
+      staffReadAt: at('staff_read_at'),
+    );
+  }
+
+  final DateTime? userDeliveredAt;
+  final DateTime? userReadAt;
+  final DateTime? staffDeliveredAt;
+  final DateTime? staffReadAt;
+
+  /// The later of each time: receipts never move back, in whatever order
+  /// they arrive.
+  SupportReceipts merge(SupportReceipts o) => SupportReceipts(
+        userDeliveredAt: _later(userDeliveredAt, o.userDeliveredAt),
+        userReadAt: _later(userReadAt, o.userReadAt),
+        staffDeliveredAt: _later(staffDeliveredAt, o.staffDeliveredAt),
+        staffReadAt: _later(staffReadAt, o.staffReadAt),
+      );
+
+  static DateTime? _later(DateTime? a, DateTime? b) => a == null || (b != null && b.isAfter(a)) ? b : a;
+}
+
 /// A support conversation.
 class SupportTicket {
   SupportTicket({
@@ -182,6 +218,7 @@ class SupportTicket {
     required this.status,
     required this.createdAt,
     required this.updatedAt,
+    this.receipts,
     List<SupportMessage> messages = const [],
   }) : messages = List.unmodifiable(messages);
 
@@ -193,6 +230,9 @@ class SupportTicket {
         status: json['status'] as String? ?? '',
         createdAt: DateTime.parse(json['created_at'] as String),
         updatedAt: DateTime.parse(json['updated_at'] as String),
+        receipts: json['receipts'] is Map
+            ? SupportReceipts.fromJson((json['receipts'] as Map).cast<String, dynamic>())
+            : null,
         messages: [
           for (final m in (json['messages'] as List?) ?? const [])
             SupportMessage.fromJson((m as Map).cast<String, dynamic>()),
@@ -210,20 +250,25 @@ class SupportTicket {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  /// How far each side got; null when the server does not keep it.
+  final SupportReceipts? receipts;
+
   /// Oldest first; empty in the ticket list.
   final List<SupportMessage> messages;
 
   bool get isLive => mode == 'live';
   bool get isClosed => status == 'resolved' || status == 'closed';
 
-  /// A copy with a new mode or status, e.g. after a send answer.
-  SupportTicket copyWith({String? mode, String? status}) => SupportTicket(
+  /// A copy with a new mode or status, e.g. after a send answer, or with new
+  /// receipts.
+  SupportTicket copyWith({String? mode, String? status, SupportReceipts? receipts}) => SupportTicket(
         id: id,
         subject: subject,
         mode: mode ?? this.mode,
         status: status ?? this.status,
         createdAt: createdAt,
         updatedAt: updatedAt,
+        receipts: receipts ?? this.receipts,
         messages: messages,
       );
 }
@@ -235,6 +280,7 @@ class SendResult {
     required this.status,
     this.message,
     this.reply,
+    this.notice,
     this.ticket,
     this.walk,
   });
@@ -245,6 +291,7 @@ class SendResult {
     return SendResult(
       message: _message(json['message']),
       reply: _message(json['reply']),
+      notice: _message(json['notice']),
       mode: state['mode'] as String? ?? '',
       status: state['status'] as String? ?? '',
       // A created ticket comes whole; a send answer carries only its state.
@@ -259,6 +306,9 @@ class SendResult {
 
   /// The AI's answer, if it answered.
   final SupportMessage? reply;
+
+  /// The system's line after [reply], when the AI handed over to a person.
+  final SupportMessage? notice;
 
   /// The ticket's mode and status after the turn.
   final String mode;

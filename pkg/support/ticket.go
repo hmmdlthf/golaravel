@@ -116,6 +116,7 @@ type Ticket struct {
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
 	ResolvedAt      *time.Time       `json:"resolved_at,omitempty"`
+	Receipts        Receipts         `json:"receipts,omitzero"` // Kept by a ReceiptStore; see MessageState
 }
 
 // TimeAgo returns a human-friendly duration since ticket creation.
@@ -330,6 +331,7 @@ func (s *MemorySupportStore) UpdateTicket(ctx context.Context, t *Ticket) error 
 	// keeps its recording, as in the SQL store.
 	if cur != t {
 		t.Messages = cur.Messages
+		t.Receipts = cur.Receipts
 		if t.Voice == nil {
 			t.Voice = cur.Voice
 		}
@@ -337,6 +339,24 @@ func (s *MemorySupportStore) UpdateTicket(ctx context.Context, t *Ticket) error 
 	t.UpdatedAt = time.Now()
 	s.tickets[t.ID] = t
 	return nil
+}
+
+// MarkReceipt implements ReceiptStore. It stores a changed copy, as tickets
+// already handed out are read without the store's lock.
+func (s *MemorySupportStore) MarkReceipt(ctx context.Context, ticketID string, side Side, read bool, at time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	cur, exists := s.tickets[ticketID]
+	if !exists {
+		return false, fmt.Errorf("ticket %s not found: %w", ticketID, ErrTicketNotFound)
+	}
+	t := *cur
+	if !t.Receipts.Advance(side, read, at) {
+		return false, nil
+	}
+	s.tickets[ticketID] = &t
+	return true, nil
 }
 
 func (s *MemorySupportStore) UpdateTicketStatus(ctx context.Context, id string, status string) error {
