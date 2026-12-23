@@ -11,6 +11,7 @@
   --gl-support-staff-bg: #dcfce7;
   --gl-support-system-bg: #fef3c7;
   --gl-support-error: #cf222e;
+  --gl-support-read: #0284c7;
   --gl-support-radius: 12px;
   position: fixed;
   inset-block-end: 20px;
@@ -67,6 +68,8 @@
 .gl-support-msg-error { color: var(--gl-support-error); }
 .gl-support-who { font-size: 11px; font-weight: 600; color: var(--gl-support-muted); margin-block-end: 2px; }
 .gl-support-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gl-support-tick { font-size: 11px; line-height: 1; letter-spacing: -4px; padding-inline-end: 4px; text-align: end; color: var(--gl-support-muted); }
+.gl-support-tick-read { color: var(--gl-support-read); }
 .gl-support-msg audio { display: block; width: 100%; max-width: 240px; margin-block-start: 6px; }
 
 .gl-support-typing { padding: 0 14px 6px; font-size: 12px; color: var(--gl-support-muted); font-style: italic; }

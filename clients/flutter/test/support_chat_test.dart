@@ -190,12 +190,13 @@ void main() {
     expect(find.textContaining('/secret'), findsNothing);
   });
 
-  testWidgets('talk to a person hides action and shows handed_off', (tester) async {
+  testWidgets('talk to a person hides the action; the reply comes under the line that announced it', (tester) async {
     final gate = Completer<void>();
     final srv = await pumpChat(tester, FakeSupportClient()..list = [aTicket()]);
     srv.humanGate = gate.future;
-    await openT1(tester);
     const handedOff = 'A person from the support team will answer here.';
+    srv.human = aTicket(mode: 'live', status: 'escalated', messages: [msg('m1', 'system', content: handedOff)]);
+    await openT1(tester);
     expect(find.text(handedOff), findsNothing);
     final talk = find.widgetWithText(TextButton, 'Talk to a person');
     expect(tester.widget<TextButton>(talk).onPressed, isNotNull);
@@ -211,6 +212,47 @@ void main() {
     expect(srv.calls.where((s) => s == 'human T1'), hasLength(1));
     expect(find.text('Talk to a person'), findsNothing);
     expect(find.text(handedOff), findsOneWidget);
+
+    srv.streams.single.add(MessageEvent(msg('m2', 'agent', content: 'Hi, Sam here', minute: 1)));
+    await tester.pumpAndSettle();
+    expect(find.text(handedOff), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Hi, Sam here')).dy, greaterThan(tester.getBottomLeft(find.text(handedOff)).dy));
+  });
+
+  testWidgets('ticks: one when sent, two when delivered, blue when seen', (tester) async {
+    final srv = FakeSupportClient()
+      ..list = [aTicket()]
+      ..stored = aTicket(mode: 'live', messages: [msg('m1', 'user')], receipts: const SupportReceipts());
+    await pumpChat(tester, srv);
+    await openT1(tester);
+    Icon tick() => tester.widget<Icon>(find.byWidgetPredicate((w) => w is Icon && w.size == 16));
+    expect((tick().icon, tick().semanticLabel), (Icons.done, 'Sent'));
+
+    srv.streams.single.add(ReceiptsEvent(SupportReceipts(staffDeliveredAt: t0)));
+    await tester.pumpAndSettle();
+    expect((tick().icon, tick().semanticLabel), (Icons.done_all, 'Delivered'));
+    final grey = tick().color;
+
+    srv.streams.single.add(ReceiptsEvent(SupportReceipts(staffDeliveredAt: t0, staffReadAt: t0)));
+    await tester.pumpAndSettle();
+    expect((tick().icon, tick().semanticLabel), (Icons.done_all, 'Seen'));
+    expect(tick().color, isNot(grey));
+  });
+
+  testWidgets('a reply is seen only while the thread is open in front', (tester) async {
+    addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    final srv = FakeSupportClient()
+      ..list = [aTicket()]
+      ..stored = aTicket(mode: 'live', receipts: const SupportReceipts());
+    await pumpChat(tester, srv);
+    await openT1(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    srv.streams.single.add(MessageEvent(msg('m1', 'agent')));
+    await tester.pumpAndSettle();
+    expect(srv.calls.last, 'delivered T1 m1');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(srv.calls.last, 'read T1 m1');
   });
 
   testWidgets('resolved ticket shows resolved line', (tester) async {
@@ -306,7 +348,7 @@ void main() {
     await pumpChat(tester, srv);
     await openT1(tester);
     expect(find.text('Support team · Nimal'), findsOneWidget);
-    expect(find.text('Notice'), findsOneWidget);
+    expect(find.text('Escalated'), findsOneWidget);
   });
 
   testWidgets('uses a given controller and leaves it undisposed', (tester) async {
