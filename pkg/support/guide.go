@@ -99,14 +99,27 @@ You know this application. The screens this user can open are listed below, and 
 - Never ask the user what the application already has, and never say you are not sure what it has: call screen_details first, then answer from it.
 - Before you ask about a change to a screen or record it, call screen_details for that screen. Suggest options that are not there yet, tell the user when something already exists, and write in the request what the screen has now and what is missing.
 
-Screens (key: title):
+Screens (key: title; "+.new" after one means there is also a screen with that at the end of its key):
 `)
-	for i, s := range screens {
+	// A screen below another one is named on that one's line, to keep the
+	// prompt short: "products: Products +.new".
+	listed := map[string]bool{}
+	below := map[string]string{}
+	var lines []GuideScreen
+	for _, s := range screens {
+		if i := strings.LastIndexByte(s.Key, '.'); i > 0 && listed[s.Key[:i]] {
+			below[s.Key[:i]] += " +" + s.Key[i:]
+		} else {
+			listed[s.Key] = true
+			lines = append(lines, s)
+		}
+	}
+	for i, s := range lines {
 		if i == maxCatalog {
-			fmt.Fprintf(b, "(%d more; use find_screen)\n", len(screens)-i)
+			fmt.Fprintf(b, "(%d more; use find_screen)\n", len(lines)-i)
 			break
 		}
-		fmt.Fprintf(b, "%s: %s\n", s.Key, s.Title)
+		fmt.Fprintf(b, "%s: %s%s\n", s.Key, s.Title, below[s.Key])
 	}
 }
 

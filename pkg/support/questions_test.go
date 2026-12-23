@@ -130,7 +130,7 @@ type catalogGuide struct {
 }
 
 func (g *catalogGuide) Catalog(context.Context, *Ticket) []GuideScreen {
-	return []GuideScreen{{Key: "shop.dashboard", Title: "Dashboard"}, {Key: "shop.sales", Title: "Sales"}}
+	return []GuideScreen{{Key: "shop.dashboard", Title: "Dashboard"}, {Key: "shop.sales", Title: "Sales"}, {Key: "shop.sales.new", Title: "New sale"}, {Key: "shop.sales.new.fast", Title: "Fast sale"}}
 }
 
 func (g *catalogGuide) ScreenDetails(_ context.Context, _ *Ticket, screen string) (string, error) {
@@ -155,7 +155,7 @@ func TestCatalogIsKnownToTheAssistant(t *testing.T) {
 	if got := toolNames(reqs[0]); !strings.HasSuffix(got, ",continue_walk,screen_details") {
 		t.Fatalf("tools: %s", got)
 	}
-	for _, want := range []string{"shop.dashboard: Dashboard\nshop.sales: Sales\n", "Never ask the user what the application already has"} {
+	for _, want := range []string{"shop.dashboard: Dashboard\nshop.sales: Sales +.new\nshop.sales.new.fast: Fast sale\n", "Never ask the user what the application already has"} {
 		if !strings.Contains(reqs[0].System, want) {
 			t.Errorf("system lacks %q", want)
 		}
