@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **PayHere sandbox check**: `paymenttest.Sandbox` now submits checkout forms to the provider as a page on
+  `PAYMENT_SANDBOX_<DRIVER>_ORIGIN` (default `http://localhost`) and fails when it answers with an error page.
+  Before, a wrong merchant secret or domain passed. `paymenttest.SubmitForm` does the same for your own drivers.
+
+### Fixed
+
+- **PayHere without a business app**: *Test connection* now returns `payment.ErrNotSupported` instead of a plain
+  error, so the sandbox check runs with only a merchant ID and secret.
+
 ---
 
 ## [v1.45.0] - 2026-12-22
