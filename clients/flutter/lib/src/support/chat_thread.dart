@@ -367,7 +367,7 @@ class _EntryView extends StatelessWidget {
               else if (m == null && entry.audio != null)
                 const Icon(Icons.mic, size: 20),
               Text(_content(m)),
-              if (tick != null) _Tick(tick!, lang: lang),
+              if (tick != null) SupportTickMark(tick!, label: supportText(lang, 'tick_${tick!.name}')),
               if (failed) ...[
                 Text(t('failed'), style: error),
                 if (reason != null) Text(reason, style: error),
@@ -410,19 +410,18 @@ class _SystemLine extends StatelessWidget {
   }
 }
 
-/// One tick for a stored message, two for a delivered one, two blue ones for
-/// one that was seen.
-class _Tick extends StatelessWidget {
-  const _Tick(this.tick, {required this.lang});
+/// The ticks of one message: one when sent, two when delivered, two blue ones
+/// when seen. [label] is what a screen reader and the tooltip say.
+class SupportTickMark extends StatelessWidget {
+  const SupportTickMark(this.tick, {required this.label, super.key});
 
   final SupportTick tick;
-  final String lang;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final blue = theme.brightness == Brightness.dark ? const Color(0xFF53BDEB) : const Color(0xFF0277BD);
-    final label = supportText(lang, 'tick_${tick.name}');
     return Tooltip(
       message: label,
       excludeFromSemantics: true,
