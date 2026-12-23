@@ -10,6 +10,7 @@ class SupportConfig {
     required this.maxRecordingBytes,
     required this.maxRecordingSeconds,
     required this.voice,
+    this.requests = false,
   });
 
   factory SupportConfig.fromJson(Map<String, dynamic> json) => SupportConfig(
@@ -17,6 +18,7 @@ class SupportConfig {
         maxRecordingBytes: (json['max_recording_bytes'] as num).toInt(),
         maxRecordingSeconds: (json['max_recording_seconds'] as num).toDouble(),
         voice: json['voice'] == true,
+        requests: json['requests'] == true,
       );
 
   /// Longest message, in Unicode code points (`text.runes.length`).
@@ -30,6 +32,84 @@ class SupportConfig {
 
   /// Whether the server accepts voice notes.
   final bool voice;
+
+  /// Whether the server lists what the user asked for (`GET /requests`).
+  final bool requests;
+}
+
+/// One question the assistant asks, with the answers it suggests.
+class SupportQuestion {
+  const SupportQuestion({required this.text, this.options = const [], this.multiple = false});
+
+  factory SupportQuestion.fromJson(Map<String, dynamic> json) => SupportQuestion(
+        text: json['text'] as String? ?? '',
+        options: List.unmodifiable([for (final o in (json['options'] as List?) ?? const []) o as String]),
+        multiple: json['multiple'] == true,
+      );
+
+  final String text;
+
+  /// The suggested answers; empty when the user can only type one.
+  final List<String> options;
+
+  /// Several options may be chosen.
+  final bool multiple;
+}
+
+/// A bug report or feature request the user made, and how far it is.
+class SupportRequest {
+  const SupportRequest({
+    required this.id,
+    required this.ticketId,
+    required this.kind,
+    required this.summary,
+    required this.state,
+    required this.step,
+    required this.steps,
+    required this.createdAt,
+    required this.updatedAt,
+    this.reason,
+  });
+
+  factory SupportRequest.fromJson(Map<String, dynamic> json) => SupportRequest(
+        id: json['id'] as String,
+        ticketId: json['ticket_id'] as String? ?? '',
+        kind: json['kind'] as String? ?? '',
+        summary: json['summary'] as String? ?? '',
+        state: json['state'] as String? ?? '',
+        step: (json['step'] as num?)?.toInt() ?? 0,
+        steps: (json['steps'] as num?)?.toInt() ?? 0,
+        createdAt: DateTime.parse(json['created_at'] as String),
+        updatedAt: DateTime.parse(json['updated_at'] as String),
+        reason: _nonEmpty(json['reason']),
+      );
+
+  final String id;
+
+  /// The conversation the request was made in.
+  final String ticketId;
+
+  /// `bug` or `feature`.
+  final String kind;
+  final String summary;
+
+  /// `pending`, `with_developer`, `accepted`, `quoted`, `agreed`,
+  /// `in_progress`, `done` or `rejected`.
+  final String state;
+
+  /// The last step reached, 1 to [steps]: sent, with the developers,
+  /// planned, in progress, done.
+  final int step;
+  final int steps;
+
+  /// Why it was declined.
+  final String? reason;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  bool get isBug => kind == 'bug';
+  bool get isDone => state == 'done';
+  bool get isRejected => state == 'rejected';
 }
 
 /// One message of a ticket.
@@ -43,6 +123,8 @@ class SupportMessage {
     required this.createdAt,
     this.senderRole,
     this.recordingId,
+    this.intro = '',
+    this.questions = const [],
   });
 
   /// Reads the server's form. Its `audio_url` is ignored: it carries the
@@ -57,6 +139,11 @@ class SupportMessage {
         createdAt: DateTime.parse(json['created_at'] as String),
         senderRole: _nonEmpty(json['sender_role']),
         recordingId: _nonEmpty(json['recording_id']),
+        intro: json['intro'] as String? ?? '',
+        questions: List.unmodifiable([
+          for (final q in (json['questions'] as List?) ?? const [])
+            SupportQuestion.fromJson((q as Map).cast<String, dynamic>()),
+        ]),
       );
 
   final String id;
@@ -67,6 +154,13 @@ class SupportMessage {
   final String senderName;
   final String? senderRole;
   final String content;
+
+  /// The questions the assistant's message asks; [content] holds them as
+  /// text too. Empty for any other message.
+  final List<SupportQuestion> questions;
+
+  /// What [content] says before [questions].
+  final String intro;
 
   /// Set when the message is a voice note.
   final String? recordingId;

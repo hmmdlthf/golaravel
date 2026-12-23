@@ -73,6 +73,17 @@ class SupportClient {
     });
   }
 
+  /// What the user asked for, newest first, and how far each request is.
+  /// A 404 `not_found` when the server has no request queue; see
+  /// [SupportConfig.requests].
+  Future<List<SupportRequest>> requests() async {
+    final json = await _json('GET', '/requests');
+    return parseJson(() {
+      final list = json['requests'] as List? ?? const [];
+      return [for (final r in list) SupportRequest.fromJson((r as Map).cast<String, dynamic>())];
+    });
+  }
+
   /// One ticket with its messages.
   Future<SupportTicket> ticket(String id) async => _ticket(await _json('GET', '/tickets/${pathSegment(id)}'));
 

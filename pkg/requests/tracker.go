@@ -29,6 +29,7 @@ type Issue struct {
 	Open        bool
 	CloseReason string // "completed" | "not_planned" | ""
 	Labels      []string
+	InProgress  bool   // someone is assigned to it, so it is being worked on
 	Quote       *Quote // the latest trusted /quote, or nil
 	Reason      string // text after the closer's last trusted /reason, or ""
 }
@@ -186,7 +187,11 @@ func Resolve(i *Item, is *Issue, pricing bool, acceptedLabel string) (to State, 
 		}
 		return StateRejected, i.Quote, ""
 	}
-	labelled := false
+	open := StateAccepted // the state of an issue that is taken on
+	if is.InProgress {
+		open = StateInProgress
+	}
+	labelled := is.InProgress
 	for _, l := range is.Labels {
 		if acceptedLabel != "" && strings.EqualFold(l, acceptedLabel) {
 			labelled = true
@@ -202,7 +207,7 @@ func Resolve(i *Item, is *Issue, pricing bool, acceptedLabel string) (to State, 
 			amount := q.Amount
 			if declinedQuote(i) && *i.Quote == amount {
 				if labelled {
-					return StateAccepted, i.Quote, note // the label still revives it
+					return open, i.Quote, note // the label still revives it
 				}
 				return keep() // every requester declined this very price
 			}
@@ -216,7 +221,7 @@ func Resolve(i *Item, is *Issue, pricing bool, acceptedLabel string) (to State, 
 		}
 	}
 	if free || labelled {
-		return StateAccepted, i.Quote, note
+		return open, i.Quote, note
 	}
 	return StateWithDeveloper, i.Quote, note
 }
@@ -275,6 +280,11 @@ func (q *Queue) syncIssue(ctx context.Context, number int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	for _, l := range is.Labels {
+		if strings.EqualFold(l, q.cfg.InProgressLabel) {
+			is.InProgress = true
+		}
+	}
 	var after *Item
 	var from State
 	var offers []*PriceOfferedEvent
@@ -314,7 +324,7 @@ func (q *Queue) syncIssue(ctx context.Context, number int) (bool, error) {
 		if err := q.applyMove(ctx, tx, cur, to, "github", reason, now); err != nil {
 			return err
 		}
-		if (to == StateAccepted || to == StateWithDeveloper) && (from == StateQuoted || from == StateAgreed || from == StateRejected) {
+		if (to == StateAccepted || to == StateInProgress || to == StateWithDeveloper) && (from == StateQuoted || from == StateAgreed || from == StateRejected) {
 			if err := q.resetWalk(ctx, tx, cur); err != nil {
 				return err
 			}
@@ -382,7 +392,7 @@ func (q *Queue) Sync(ctx context.Context) (changed int, err error) {
 		return 0, nil
 	}
 	items, err := q.cfg.Store.Items(ctx, ItemFilter{States: []State{
-		StateWithDeveloper, StateAccepted, StateQuoted, StateAgreed, StateDone, StateRejected,
+		StateWithDeveloper, StateAccepted, StateQuoted, StateAgreed, StateInProgress, StateDone, StateRejected,
 	}})
 	if err != nil {
 		return 0, err

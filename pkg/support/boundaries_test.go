@@ -18,7 +18,7 @@ func toolNames(req ai.Request) string {
 	return strings.Join(names, ",")
 }
 
-const v1390Tools = "search_knowledge,report_bug,request_feature,hand_to_human"
+const v1390Tools = "ask_user,search_knowledge,report_bug,request_feature,hand_to_human"
 
 func TestNoBoundariesMeansV1390Tools(t *testing.T) {
 	base, _, baseFake, _ := newTurnSvc(t, text("ok"))
@@ -36,7 +36,7 @@ func TestNoBoundariesMeansV1390Tools(t *testing.T) {
 	if got.System != want.System {
 		t.Fatalf("system prompt changed:\n%q\n%q", got.System, want.System)
 	}
-	if len(turnTools) != 4 {
+	if len(turnTools) != 5 {
 		t.Fatalf("turnTools was mutated: %d", len(turnTools))
 	}
 }
@@ -52,7 +52,7 @@ func TestBoundariesAddRulesAndTool(t *testing.T) {
 	if toolNames(req) != v1390Tools+",refuse_request" {
 		t.Fatalf("tools: %s", toolNames(req))
 	}
-	if len(turnTools) != 4 {
+	if len(turnTools) != 5 {
 		t.Fatalf("turnTools was mutated: %d", len(turnTools))
 	}
 }

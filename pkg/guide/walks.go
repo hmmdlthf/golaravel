@@ -185,6 +185,33 @@ func (g *Guide) FindScreens(ctx context.Context, t *support.Ticket, query string
 	return out, nil
 }
 
+// Catalog lists every screen the ticket's user may open.
+func (g *Guide) Catalog(ctx context.Context, t *support.Ticket) []support.GuideScreen {
+	screens := g.Screens(ctx, Viewer{Ticket: t})
+	out := make([]support.GuideScreen, len(screens))
+	for i, s := range screens {
+		out[i] = support.GuideScreen{Key: s.Key, Title: s.Title, About: s.About}
+	}
+	return out
+}
+
+// ScreenDetails describes a screen the ticket's user may open: its title,
+// what it is for and what Config.Details says is on it.
+func (g *Guide) ScreenDetails(ctx context.Context, t *support.Ticket, screen string) (string, error) {
+	v := Viewer{Ticket: t}
+	s, ok := g.screenByKey(ctx, v, screen)
+	if !ok {
+		return "", support.ErrGuideUnknownScreen
+	}
+	out := s.Title + ": " + s.About
+	if g.cfg.Details != nil {
+		if more := strings.TrimSpace(g.cfg.Details(ctx, v, s)); more != "" {
+			out += "\n" + more
+		}
+	}
+	return out, nil
+}
+
 // grantMode returns the mode a walk gets for the mode asked: "do" only when
 // the switch allows it, "guide" otherwise.
 func grantMode(asked string, sw Switch) string {

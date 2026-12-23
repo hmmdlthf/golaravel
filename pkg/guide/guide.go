@@ -155,14 +155,17 @@ var (
 
 // Config configures a Guide.
 type Config struct {
-	Store    Store                                              // default NewMemoryStore()
-	Support  *support.Service                                   // required
-	Screens  []Screen                                           // the pages a walk may lead through
-	CanOpen  func(ctx context.Context, v Viewer, s Screen) bool // nil = panel rule
-	Switch   func(ctx context.Context, v Viewer) Switch         // nil = All
-	Provider func() ai.Provider                                 // required for planning
-	Budget   ai.Budget                                          // nil = no limit
-	Now      func() time.Time                                   // default time.Now
+	Store   Store                                              // default NewMemoryStore()
+	Support *support.Service                                   // required
+	Screens []Screen                                           // the pages a walk may lead through
+	CanOpen func(ctx context.Context, v Viewer, s Screen) bool // nil = panel rule
+	// Details describes what is on a screen now (widgets, columns, fields) for
+	// the assistant. It must hold no user data. nil = only Screen.About.
+	Details  func(ctx context.Context, v Viewer, s Screen) string
+	Switch   func(ctx context.Context, v Viewer) Switch // nil = All
+	Provider func() ai.Provider                         // required for planning
+	Budget   ai.Budget                                  // nil = no limit
+	Now      func() time.Time                           // default time.Now
 	OnEvent  func(event any)
 }
 
@@ -172,7 +175,10 @@ type Guide struct {
 	cfg Config
 }
 
-var _ support.Guide = (*Guide)(nil)
+var (
+	_ support.Guide        = (*Guide)(nil)
+	_ support.GuideCatalog = (*Guide)(nil)
+)
 
 // New checks cfg and returns a Guide. It fails without a Support service,
 // and for a screen with an empty or repeated key, or a path that does not

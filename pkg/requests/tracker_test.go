@@ -62,6 +62,11 @@ func TestResolve(t *testing.T) {
 		{"free quote with pricing off", item("feature", StateWithDeveloper, nil), open(func(is *Issue) { is.Quote = &Quote{Free: true} }), false, StateWithDeveloper, nil, noteQuoteNotApplicable},
 		{"accepted label", item("bug", StateWithDeveloper, nil), open(func(is *Issue) { is.Labels = []string{"bug", "Accepted"} }), false, StateAccepted, nil, ""},
 		{"label removed", item("bug", StateAccepted, nil), open(func(is *Issue) { is.Labels = []string{"bug"} }), false, StateWithDeveloper, nil, ""},
+		{"assigned", item("bug", StateWithDeveloper, nil), open(func(is *Issue) { is.InProgress = true }), false, StateInProgress, nil, ""},
+		{"assigned and accepted", item("bug", StateAccepted, nil), open(func(is *Issue) { is.InProgress, is.Labels = true, []string{"accepted"} }), false, StateInProgress, nil, ""},
+		{"no longer assigned", item("bug", StateInProgress, nil), open(nil), false, StateWithDeveloper, nil, ""},
+		{"assigned while a price waits", item("feature", StateQuoted, i64(500)), open(func(is *Issue) { priced(500)(is); is.InProgress = true }), true, StateQuoted, i64(500), ""},
+		{"assigned after done", item("bug", StateInProgress, nil), &Issue{Number: 3, CloseReason: "completed", InProgress: true}, false, StateDone, nil, ""},
 		{"nothing special", item("bug", StateWithDeveloper, nil), open(nil), false, StateWithDeveloper, nil, ""},
 		{"reopened from done", item("bug", StateDone, nil), open(nil), false, StateWithDeveloper, nil, ""},
 		{"reopened from developer rejection", rejectedByDev, open(nil), false, StateWithDeveloper, nil, ""},
@@ -538,8 +543,11 @@ func TestSyncIssueMoves(t *testing.T) {
 	}
 	step("label added", func(is *Issue) { is.Labels = append(is.Labels, "accepted") }, StateAccepted, "", "was accepted and is planned")
 	step("label removed", func(is *Issue) { is.Labels = []string{"bug"} }, StateWithDeveloper, "", "")
+	step("someone assigned", func(is *Issue) { is.InProgress = true }, StateInProgress, "", "has started")
+	step("nobody assigned", func(is *Issue) { is.InProgress = false }, StateWithDeveloper, "", "")
+	step("labelled in progress", func(is *Issue) { is.Labels = append(is.Labels, "In Progress") }, StateInProgress, "", "")
 	step("closed completed", func(is *Issue) { is.Open, is.CloseReason = false, "completed" }, StateDone, "", "is done")
-	step("reopened", func(is *Issue) { is.Open, is.CloseReason = true, "" }, StateWithDeveloper, "", "")
+	step("reopened", func(is *Issue) { is.Labels, is.Open, is.CloseReason = []string{"bug"}, true, "" }, StateWithDeveloper, "", "")
 	step("closed with a reason", func(is *Issue) { is.Open, is.CloseReason, is.Reason = false, "not_planned", "too niche" }, StateRejected,
 		"The developer closed this request. too niche", "Reason: The developer closed this request. too niche")
 	step("reopened again", func(is *Issue) { is.Open, is.CloseReason, is.Reason = true, "", "" }, StateWithDeveloper, "", "")

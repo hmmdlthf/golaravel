@@ -99,7 +99,7 @@ func TestTurn_Answer(t *testing.T) {
 	for _, tool := range req.Tools {
 		names = append(names, tool.Name)
 	}
-	if strings.Join(names, ",") != "search_knowledge,report_bug,request_feature,hand_to_human" {
+	if strings.Join(names, ",") != "ask_user,search_knowledge,report_bug,request_feature,hand_to_human" {
 		t.Fatalf("tools: %v", names)
 	}
 	last := req.Messages[len(req.Messages)-1]
@@ -471,7 +471,7 @@ func TestTurn_RoundsExhausted(t *testing.T) {
 	if reply.SenderType != "system" || reply.Content != noticeUnavailable("en") {
 		t.Fatalf("reply: %+v", reply)
 	}
-	if n := len(fake.Requests()); n != 4 {
+	if n := len(fake.Requests()); n != maxTurnRounds {
 		t.Fatalf("provider calls: %d", n)
 	}
 }

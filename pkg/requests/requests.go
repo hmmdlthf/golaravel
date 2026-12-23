@@ -19,6 +19,7 @@ const (
 	StateAccepted      State = "accepted"
 	StateQuoted        State = "quoted"
 	StateAgreed        State = "agreed"
+	StateInProgress    State = "in_progress"
 	StateDone          State = "done"
 	StateRejected      State = "rejected"
 	StateMerged        State = "merged"
@@ -62,7 +63,7 @@ func (i *Item) Stage() Stage {
 // AtDeveloper reports whether the item is in a developer-side state.
 func (i *Item) AtDeveloper() bool {
 	switch i.State {
-	case StateWithDeveloper, StateAccepted, StateQuoted, StateAgreed:
+	case StateWithDeveloper, StateAccepted, StateQuoted, StateAgreed, StateInProgress:
 		return true
 	}
 	return false

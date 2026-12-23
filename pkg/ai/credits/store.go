@@ -113,7 +113,34 @@ func (s *SQLStore) q(format string, args ...any) string {
 	return s.d.Rebind(fmt.Sprintf(format, args...))
 }
 
+// tx runs fn in a transaction, again when the database gave up on it to end
+// a deadlock or a lock wait, so fn must start afresh each time.
 func (s *SQLStore) tx(ctx context.Context, fn func(*sql.Tx) error) error {
+	var err error
+	for try := range 5 {
+		if err = s.once(ctx, fn); err == nil || !transient(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(try+1) * 10 * time.Millisecond):
+		}
+	}
+	return err
+}
+
+func transient(err error) bool {
+	msg := strings.ToLower(err.Error())
+	for _, s := range []string{"deadlock", "40001", "40p01", "could not serialize", "database is locked", "lock wait timeout"} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *SQLStore) once(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -151,10 +178,10 @@ func (s *SQLStore) Settings(ctx context.Context) (Settings, bool, error) {
 
 // UpdateSettings implements Store.
 func (s *SQLStore) UpdateSettings(ctx context.Context, def Settings, fn func(*Settings) error) error {
+	if _, err := s.db.ExecContext(ctx, s.d.InsertIgnore(s.settings, "name", "value"), settingsRow, ""); err != nil {
+		return err
+	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, s.d.InsertIgnore(s.settings, "name", "value"), settingsRow, ""); err != nil {
-			return err
-		}
 		var raw string
 		if err := tx.QueryRowContext(ctx, s.q("SELECT value FROM %s WHERE name = ?%s", s.settings, s.d.ForUpdate()), settingsRow).Scan(&raw); err != nil {
 			return err
@@ -200,17 +227,26 @@ func (s *SQLStore) Balance(ctx context.Context, account, month string) (bought, 
 	return bought, freeUsed, err
 }
 
+// open makes the account's row, before the transaction that locks it: on
+// MySQL, two transactions that insert the same row and then lock it deadlock.
+func (s *SQLStore) open(ctx context.Context, account string) error {
+	_, err := s.db.ExecContext(ctx, s.d.InsertIgnore(s.accounts, "account", "bought"), account, 0)
+	return err
+}
+
 // lock makes this transaction the only one that changes the account.
 func (s *SQLStore) lock(ctx context.Context, tx *sql.Tx, account string) error {
-	if _, err := tx.ExecContext(ctx, s.d.InsertIgnore(s.accounts, "account", "bought"), account, 0); err != nil {
-		return err
-	}
 	var n int64
 	return tx.QueryRowContext(ctx, s.q("SELECT bought FROM %s WHERE account = ?%s", s.accounts, s.d.ForUpdate()), account).Scan(&n)
 }
 
 // Record implements Store.
 func (s *SQLStore) Record(ctx context.Context, u Use, month string, free Amount) (Use, error) {
+	if u.Charged > 0 {
+		if err := s.open(ctx, u.Account); err != nil {
+			return u, err
+		}
+	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if u.Charged > 0 {
 			if err := s.lock(ctx, tx, u.Account); err != nil {
@@ -247,7 +283,11 @@ func (s *SQLStore) Record(ctx context.Context, u Use, month string, free Amount)
 
 // Add implements Store.
 func (s *SQLStore) Add(ctx context.Context, e Entry) (added bool, err error) {
+	if err := s.open(ctx, e.Account); err != nil {
+		return false, err
+	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
+		added = false
 		if err := s.lock(ctx, tx, e.Account); err != nil {
 			return err
 		}

@@ -381,7 +381,20 @@ func scanSource(r scanner) (*Source, error) {
 }
 
 func (r reader) Sources(ctx context.Context, itemID string) ([]*Source, error) {
-	rows, err := r.x.QueryContext(ctx, r.s.q("SELECT "+sourceCols+" FROM "+r.s.sources+" WHERE item_id = ? ORDER BY created_at, seq"), itemID)
+	return r.listSources(ctx, " WHERE item_id = ? ORDER BY created_at, seq", itemID)
+}
+
+func (r reader) UserSources(ctx context.Context, tenantID, userKey string, limit int) ([]*Source, error) {
+	where, args := " WHERE user_key = ? AND tenant_id = ? ORDER BY created_at DESC, seq DESC", []any{userKey, tenantID}
+	if limit > 0 {
+		where += " LIMIT ?"
+		args = append(args, limit)
+	}
+	return r.listSources(ctx, where, args...)
+}
+
+func (r reader) listSources(ctx context.Context, where string, args ...any) ([]*Source, error) {
+	rows, err := r.x.QueryContext(ctx, r.s.q("SELECT "+sourceCols+" FROM "+r.s.sources+where), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -862,6 +875,9 @@ func (s *SQLStore) Items(ctx context.Context, f ItemFilter) ([]*Item, error) {
 }
 func (s *SQLStore) Sources(ctx context.Context, itemID string) ([]*Source, error) {
 	return s.rd().Sources(ctx, itemID)
+}
+func (s *SQLStore) UserSources(ctx context.Context, tenantID, userKey string, limit int) ([]*Source, error) {
+	return s.rd().UserSources(ctx, tenantID, userKey, limit)
 }
 func (s *SQLStore) SourceByIntake(ctx context.Context, intakeID string) (*Source, error) {
 	return s.rd().SourceByIntake(ctx, intakeID)

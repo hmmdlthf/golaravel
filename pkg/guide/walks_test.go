@@ -1083,3 +1083,33 @@ func TestReportDropsBadControlKeys(t *testing.T) {
 		t.Fatalf("stored: %+v", acts)
 	}
 }
+
+func TestCatalogAndScreenDetails(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, func(c *Config) {
+		c.Details = func(_ context.Context, v Viewer, s Screen) string {
+			if v.Ticket == nil || s.Key != "profile" {
+				return ""
+			}
+			return "Fields: Name, Password"
+		}
+	})
+	tk := e.ticket(t, "T1", "u1", "", "client", "en")
+	var keys []string
+	for _, s := range e.g.Catalog(ctx, tk) {
+		keys = append(keys, s.Key)
+	}
+	if got := strings.Join(keys, ","); got != "invoice.new,invoice.list,profile" {
+		t.Fatalf("catalog: %s", got)
+	}
+	if got, err := e.g.ScreenDetails(ctx, tk, "profile"); err != nil || got != "Profile: Your own name and password\nFields: Name, Password" {
+		t.Fatalf("details: %q %v", got, err)
+	}
+	if got, err := e.g.ScreenDetails(ctx, tk, "invoice.new"); err != nil || got != "New invoice: Create an invoice for a customer" {
+		t.Fatalf("no details: %q %v", got, err)
+	}
+	// The user may not open the admin panel's screen.
+	if _, err := e.g.ScreenDetails(ctx, tk, "user.edit"); !errors.Is(err, support.ErrGuideUnknownScreen) {
+		t.Fatalf("hidden screen: %v", err)
+	}
+}

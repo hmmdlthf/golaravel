@@ -138,6 +138,7 @@ func TestGetReadsFacts(t *testing.T) {
 			return glhttp.ResponseFactory(map[string]any{
 				"number": 5, "state": "closed", "state_reason": "not_planned", "html_url": "u",
 				"labels": []map[string]any{{"name": "accepted"}}, "closed_by": map[string]any{"login": "dev"},
+				"assignees": []map[string]any{{"login": "dev"}},
 			}), nil
 		},
 		"GET /repos/acme/app/issues/5/comments": func(req *glhttp.Request) (*glhttp.Response, error) {
@@ -152,7 +153,7 @@ func TestGetReadsFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if is.Open || is.CloseReason != "not_planned" || is.URL != "u" || len(is.Labels) != 1 || is.Labels[0] != "accepted" {
+	if is.Open || is.CloseReason != "not_planned" || is.URL != "u" || len(is.Labels) != 1 || is.Labels[0] != "accepted" || !is.InProgress {
 		t.Errorf("issue = %+v", is)
 	}
 }

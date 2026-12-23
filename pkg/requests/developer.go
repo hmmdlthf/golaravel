@@ -34,6 +34,8 @@ func (q *Queue) applyMove(ctx context.Context, tx Tx, item *Item, to State, by, 
 	switch to {
 	case StateAccepted:
 		return q.enqueueNotices(ctx, tx, item, now, notice{key: "accepted"})
+	case StateInProgress:
+		return q.enqueueNotices(ctx, tx, item, now, notice{key: "in_progress"})
 	case StateDone:
 		return q.enqueueNotices(ctx, tx, item, now, notice{key: "done"})
 	case StateRejected:
@@ -45,6 +47,12 @@ func (q *Queue) applyMove(ctx context.Context, tx Tx, item *Item, to State, by, 
 // Accept marks an item the developer plans to do. Without a tracker only.
 func (q *Queue) Accept(ctx context.Context, a *Approver, id string) error {
 	return q.developerMove(ctx, a, id, StateAccepted, "")
+}
+
+// Start marks an item the developer is working on now. Without a tracker
+// only.
+func (q *Queue) Start(ctx context.Context, a *Approver, id string) error {
+	return q.developerMove(ctx, a, id, StateInProgress, "")
 }
 
 // Done marks an item finished. Without a tracker only.

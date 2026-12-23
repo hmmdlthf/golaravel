@@ -9,7 +9,7 @@ import (
 var placeholder = regexp.MustCompile(`\{[a-z_]+\}`)
 
 func TestEveryNoticeHasSixLanguages(t *testing.T) {
-	keys := []string{"received", "approved", "rejected", "joined", "with_developer", "accepted", "price", "paid_for", "dropped", "done"}
+	keys := []string{"received", "approved", "rejected", "joined", "with_developer", "accepted", "in_progress", "price", "paid_for", "dropped", "done"}
 	langs := []string{"en", "si", "ta", "ar", "es", "de"}
 	if len(noticeTexts) != len(keys) {
 		t.Fatalf("notice keys: %d, want %d", len(noticeTexts), len(keys))

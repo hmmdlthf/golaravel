@@ -941,7 +941,7 @@ func TestHTTP_Config(t *testing.T) {
 		t.Fatalf("Cache-Control %q", cc)
 	}
 	body := decode(t, w)
-	want := map[string]any{"max_message_len": float64(4000), "max_recording_bytes": float64(10485760), "max_recording_seconds": float64(120), "voice": false}
+	want := map[string]any{"max_message_len": float64(4000), "max_recording_bytes": float64(10485760), "max_recording_seconds": float64(120), "voice": false, "requests": false}
 	if len(body) != len(want) {
 		t.Fatalf("config keys: %v", body)
 	}

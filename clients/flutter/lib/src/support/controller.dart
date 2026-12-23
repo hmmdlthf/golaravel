@@ -100,6 +100,16 @@ class SupportChatController extends ChangeNotifier {
   List<SupportTicket> get tickets => _tickets;
   List<SupportTicket> _tickets = const [];
 
+  /// What the user asked for, newest first; empty until [loadRequests].
+  List<SupportRequest> get requests => _requests;
+  List<SupportRequest> _requests = const [];
+
+  /// [loadRequests] is loading, or its last run failed.
+  bool get requestsLoading => _requestsLoading;
+  bool _requestsLoading = false;
+  Object? get requestsError => _requestsError;
+  Object? _requestsError;
+
   /// The open ticket; null for a new conversation. Its `isLive` tells
   /// whether a person answers.
   SupportTicket? get current => _current;
@@ -189,6 +199,29 @@ class SupportChatController extends ChangeNotifier {
     }
     _starting = false;
     _notify();
+  }
+
+  /// Loads [requests] again. Does nothing while it is loading.
+  Future<void> loadRequests() async {
+    if (_requestsLoading) return;
+    _requestsLoading = true;
+    _requestsError = null;
+    _notify();
+    try {
+      _requests = await client.requests();
+    } catch (e) {
+      _requestsError = e;
+    }
+    _requestsLoading = false;
+    _notify();
+  }
+
+  /// The assistant's message whose questions wait for an answer: the last
+  /// one of the thread, unless a person answers there.
+  SupportMessage? get openQuestions {
+    final m = _thread.isEmpty ? null : _thread.last.message;
+    if (m == null || !m.isAi || m.questions.isEmpty || (_current?.isLive ?? false)) return null;
+    return m;
   }
 
   /// Shows ticket [ticketId] and follows its live updates.
