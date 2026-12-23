@@ -21,7 +21,16 @@ export 'src/support/client.dart' show SupportClient;
 export 'src/support/controller.dart' show SupportChatController, ChatEntry, EntryState, LimitProblem;
 export 'src/support/events.dart'
     show TicketEvent, MessageEvent, TicketStateEvent, ResyncEvent, ConnectionEvent, SseEvent, parseSse;
-export 'src/support/models.dart' show SupportConfig, SupportMessage, SupportTicket, SendResult, SupportWalk, RecordedAudio;
+export 'src/support/models.dart' 
+    show
+        SupportConfig,
+        SupportMessage,
+        SupportQuestion,
+        SupportRequest,
+        SupportTicket,
+        SendResult,
+        SupportWalk,
+        RecordedAudio;
 export 'src/support/texts.dart' show supportLanguages, supportText, supportStatus, isRtlLanguage;
 export 'src/support/voice.dart' show VoiceRecorder, VoicePlayer, audioMimeType;
 export 'src/support/voice_plugins.dart' show PluginVoiceRecorder, PluginVoicePlayer;

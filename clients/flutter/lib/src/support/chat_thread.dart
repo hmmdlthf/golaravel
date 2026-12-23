@@ -3,12 +3,15 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 // Flutter 3.47 deprecates this library for package:material_ui; it stays
 // until the package's Flutter floor (3.22) can use the replacement.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../errors.dart';
+import 'chat_questions.dart';
 import 'chat_voice.dart';
 import 'controller.dart';
 import 'models.dart';
@@ -22,6 +25,7 @@ class SupportThreadView extends StatefulWidget {
     required this.voice,
     required this.lang,
     required this.onBack,
+    this.onRequests,
   });
 
   final SupportChatController controller;
@@ -29,12 +33,19 @@ class SupportThreadView extends StatefulWidget {
   final String lang;
   final VoidCallback onBack;
 
+  /// Opens the user's requests; its button shows when the server lists them.
+  final VoidCallback? onRequests;
+
   @override
   State<SupportThreadView> createState() => _SupportThreadViewState();
 }
 
 class _SupportThreadViewState extends State<SupportThreadView> {
   final _text = TextEditingController();
+  late final _focus = FocusNode(onKeyEvent: _onKey);
+
+  /// The message whose questions the user closed without answering.
+  String? _closedQuestions;
 
   /// A "talk to a person" request is in flight.
   bool _asking = false;
@@ -45,6 +56,7 @@ class _SupportThreadViewState extends State<SupportThreadView> {
   void dispose() {
     widget.voice.leaveThread();
     _text.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -57,6 +69,34 @@ class _SupportThreadViewState extends State<SupportThreadView> {
     setState(() {});
     unawaited(widget.controller.send(text));
   }
+
+  /// Enter sends and Shift+Enter starts a new line. Enter that ends an input
+  /// method's composition is left to it.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final enter = event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (!enter || event is KeyUpEvent || _text.value.isComposingRangeValid) return KeyEventResult.ignored;
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      final v = _text.value;
+      final at = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+      setState(() {
+        _text.value = TextEditingValue(
+          text: v.text.replaceRange(at.start, at.end, '\n'),
+          selection: TextSelection.collapsed(offset: at.start + 1),
+        );
+      });
+    } else if (event is KeyDownEvent) {
+      _send();
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// On a phone the keyboard's own key sends. Elsewhere the field takes new
+  /// lines and [_onKey] sends: a "send" action would also take Shift+Enter
+  /// on the web.
+  static TextInputAction get _action => switch (defaultTargetPlatform) {
+        TargetPlatform.android || TargetPlatform.iOS => TextInputAction.send,
+        _ => TextInputAction.newline,
+      };
 
   /// Sends a failed entry again; a voice note's refusal may hide the mic.
   Future<void> _retry(ChatEntry e) async {
@@ -78,6 +118,8 @@ class _SupportThreadViewState extends State<SupportThreadView> {
     final c = widget.controller;
     final ticket = c.current;
     final theme = Theme.of(context);
+    final open = c.openQuestions;
+    final asked = open == null || open.id == _closedQuestions ? null : open;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -92,6 +134,8 @@ class _SupportThreadViewState extends State<SupportThreadView> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (widget.onRequests != null && c.config?.requests == true)
+              IconButton(icon: const Icon(Icons.checklist), tooltip: t('requests'), onPressed: widget.onRequests),
             if (ticket != null && !ticket.isLive)
               TextButton(onPressed: _asking ? null : _talkToPerson, child: Text(t('human'))),
           ],
@@ -104,15 +148,27 @@ class _SupportThreadViewState extends State<SupportThreadView> {
             reverse: true,
             padding: const EdgeInsets.all(12),
             children: [
-              for (final e in c.thread.reversed)
-                _EntryView(
-                  key: ValueKey(e.key),
-                  entry: e,
-                  voice: widget.voice,
+              if (asked != null)
+                SupportQuestionCard(
+                  key: ValueKey('questions-${asked.id}'),
+                  questions: asked.questions,
                   lang: widget.lang,
-                  maxMessageLen: c.config?.maxMessageLen,
-                  onRetry: () => unawaited(_retry(e)),
+                  maxLength: c.config?.maxMessageLen,
+                  onAnswer: (text) => unawaited(c.send(text)),
+                  onClose: () => setState(() => _closedQuestions = asked.id),
                 ),
+              for (final e in c.thread.reversed)
+                // The card asks the questions while they are open.
+                if (asked == null || e.message?.id != asked.id || asked.intro.isNotEmpty)
+                  _EntryView(
+                    introOnly: asked != null && e.message?.id == asked.id,
+                    key: ValueKey(e.key),
+                    entry: e,
+                    voice: widget.voice,
+                    lang: widget.lang,
+                    maxMessageLen: c.config?.maxMessageLen,
+                    onRetry: () => unawaited(_retry(e)),
+                  ),
             ],
           ),
         ),
@@ -150,10 +206,12 @@ class _SupportThreadViewState extends State<SupportThreadView> {
                     ? Text(_clock(voice.elapsed), style: theme.textTheme.bodyLarge)
                     : TextField(
                         controller: _text,
+                        focusNode: _focus,
                         enabled: c.config != null,
                         minLines: 1,
                         maxLines: 5,
-                        textInputAction: TextInputAction.send,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: _action,
                         decoration: InputDecoration(hintText: t('placeholder')),
                         onChanged: (_) => setState(() {}),
                         onSubmitted: (_) => _send(),
@@ -201,6 +259,7 @@ class _EntryView extends StatelessWidget {
     required this.lang,
     required this.maxMessageLen,
     required this.onRetry,
+    this.introOnly = false,
   });
 
   final ChatEntry entry;
@@ -208,6 +267,9 @@ class _EntryView extends StatelessWidget {
   final String lang;
   final int? maxMessageLen;
   final VoidCallback onRetry;
+
+  /// Shows only what the message says before its questions.
+  final bool introOnly;
 
   /// Why the send failed, when the user can tell what to do about it.
   String? _reason() {
@@ -229,6 +291,12 @@ class _EntryView extends StatelessWidget {
       }
     }
     return null;
+  }
+
+  String _content(SupportMessage? m) {
+    if (m == null) return entry.text ?? '';
+    if (introOnly) return m.intro;
+    return m.questions.isEmpty ? m.content : m.content.replaceAll('\u2610 ', '- ');
   }
 
   String _sender(SupportMessage? m) {
@@ -270,7 +338,7 @@ class _EntryView extends StatelessWidget {
                 _PlayControl(voice: voice, recordingId: m.recordingId!, lang: lang)
               else if (m == null && entry.audio != null)
                 const Icon(Icons.mic, size: 20),
-              Text(m?.content ?? entry.text ?? ''),
+              Text(_content(m)),
               if (failed) ...[
                 Text(t('failed'), style: error),
                 if (reason != null) Text(reason, style: error),

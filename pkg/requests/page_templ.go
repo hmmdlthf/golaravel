@@ -45,6 +45,7 @@ var pageTexts = map[string]map[string]string{
 		"reason_required": "A reason is required.", "not_found": "This request is not available.",
 		"invalid": "Please check what you entered.", "too_many": "Too many actions. Please wait a moment.",
 		"state_pending": "Pending", "state_with_developer": "With the developer", "state_accepted": "Accepted",
+		"state_in_progress": "In progress", "start": "Start",
 		"state_quoted": "Quoted", "state_agreed": "Agreed", "state_done": "Done", "state_rejected": "Rejected",
 		"state_merged": "Merged",
 	},
@@ -66,6 +67,7 @@ var pageTexts = map[string]map[string]string{
 		"reason_required": "හේතුවක් අවශ්‍යයි.", "not_found": "මෙම ඉල්ලීම ලබා ගත නොහැක.",
 		"invalid": "කරුණාකර ඔබ ඇතුළත් කළ දේ පරීක්ෂා කරන්න.", "too_many": "ක්‍රියා වැඩියි. මොහොතක් රැඳී සිටින්න.",
 		"state_pending": "පොරොත්තුවෙන්", "state_with_developer": "සංවර්ධකයා සමඟ", "state_accepted": "පිළිගත්",
+		"state_in_progress": "වැඩ කරමින්", "start": "ආරම්භ කරන්න",
 		"state_quoted": "මිල දැක්වූ", "state_agreed": "එකඟ වූ", "state_done": "අවසන්", "state_rejected": "ප්‍රතික්ෂේප කළ",
 		"state_merged": "ඒකාබද්ධ කළ",
 	},
@@ -87,6 +89,7 @@ var pageTexts = map[string]map[string]string{
 		"reason_required": "காரணம் தேவை.", "not_found": "இந்தக் கோரிக்கை கிடைக்கவில்லை.",
 		"invalid": "நீங்கள் உள்ளிட்டதைச் சரிபார்க்கவும்.", "too_many": "மிக அதிக செயல்கள். சிறிது காத்திருக்கவும்.",
 		"state_pending": "காத்திருக்கிறது", "state_with_developer": "உருவாக்குநரிடம்", "state_accepted": "ஏற்கப்பட்டது",
+		"state_in_progress": "வேலை நடக்கிறது", "start": "தொடங்கு",
 		"state_quoted": "விலை கூறப்பட்டது", "state_agreed": "ஒப்புக்கொள்ளப்பட்டது", "state_done": "முடிந்தது", "state_rejected": "நிராகரிக்கப்பட்டது",
 		"state_merged": "இணைக்கப்பட்டது",
 	},
@@ -108,6 +111,7 @@ var pageTexts = map[string]map[string]string{
 		"reason_required": "السبب مطلوب.", "not_found": "هذا الطلب غير متاح.",
 		"invalid": "يرجى التحقق مما أدخلته.", "too_many": "إجراءات كثيرة. يرجى الانتظار قليلاً.",
 		"state_pending": "قيد الانتظار", "state_with_developer": "لدى المطوّر", "state_accepted": "مقبول",
+		"state_in_progress": "قيد التنفيذ", "start": "ابدأ",
 		"state_quoted": "مسعّر", "state_agreed": "متفق عليه", "state_done": "تم", "state_rejected": "مرفوض",
 		"state_merged": "مدموج",
 	},
@@ -129,6 +133,7 @@ var pageTexts = map[string]map[string]string{
 		"reason_required": "Se necesita un motivo.", "not_found": "Esta solicitud no está disponible.",
 		"invalid": "Revise lo que ha escrito.", "too_many": "Demasiadas acciones. Espere un momento.",
 		"state_pending": "Pendiente", "state_with_developer": "Con el desarrollador", "state_accepted": "Aceptada",
+		"state_in_progress": "En curso", "start": "Empezar",
 		"state_quoted": "Con precio", "state_agreed": "Acordada", "state_done": "Hecha", "state_rejected": "Rechazada",
 		"state_merged": "Fusionada",
 	},
@@ -150,6 +155,7 @@ var pageTexts = map[string]map[string]string{
 		"reason_required": "Ein Grund ist erforderlich.", "not_found": "Diese Anfrage ist nicht verfügbar.",
 		"invalid": "Bitte prüfen Sie Ihre Eingabe.", "too_many": "Zu viele Aktionen. Bitte warten Sie einen Moment.",
 		"state_pending": "Ausstehend", "state_with_developer": "Beim Entwickler", "state_accepted": "Angenommen",
+		"state_in_progress": "In Arbeit", "start": "Beginnen",
 		"state_quoted": "Mit Preis", "state_agreed": "Vereinbart", "state_done": "Erledigt", "state_rejected": "Abgelehnt",
 		"state_merged": "Zusammengeführt",
 	},
@@ -231,7 +237,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(pagePrefix(p)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 202, Col: 70}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 208, Col: 70}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
 		if templ_7745c5c3_Err != nil {
@@ -244,7 +250,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(lang).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 202, Col: 89}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 208, Col: 89}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 		if templ_7745c5c3_Err != nil {
@@ -257,7 +263,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(boolAttr(p.Developer)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 202, Col: 130}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 208, Col: 130}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 		if templ_7745c5c3_Err != nil {
@@ -270,7 +276,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var5 string
 		templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(pageDir(lang)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 202, Col: 152}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 208, Col: 152}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 		if templ_7745c5c3_Err != nil {
@@ -283,7 +289,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var6 string
 		templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression(pageLabelsJSON(lang)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 202, Col: 189}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 208, Col: 189}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 		if templ_7745c5c3_Err != nil {
@@ -296,7 +302,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var7 string
 		templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(labels["title"])
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 203, Col: 49}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 209, Col: 49}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 		if templ_7745c5c3_Err != nil {
@@ -309,7 +315,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var8 string
 		templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(labels["waiting"])
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 205, Col: 119}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 211, Col: 119}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 		if templ_7745c5c3_Err != nil {
@@ -322,7 +328,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var9 string
 		templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(labels["decided"])
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 206, Col: 120}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 212, Col: 120}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 		if templ_7745c5c3_Err != nil {
@@ -340,7 +346,7 @@ func Page(p PageProps) templ.Component {
 			var templ_7745c5c3_Var10 string
 			templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(labels["developer"])
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 208, Col: 145}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 214, Col: 145}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
 			if templ_7745c5c3_Err != nil {
@@ -353,7 +359,7 @@ func Page(p PageProps) templ.Component {
 			var templ_7745c5c3_Var11 string
 			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(labels["refusals"])
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 209, Col: 143}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 215, Col: 143}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 			if templ_7745c5c3_Err != nil {
@@ -366,7 +372,7 @@ func Page(p PageProps) templ.Component {
 			var templ_7745c5c3_Var12 string
 			templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(labels["rules"])
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 210, Col: 137}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 216, Col: 137}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 			if templ_7745c5c3_Err != nil {
@@ -379,7 +385,7 @@ func Page(p PageProps) templ.Component {
 			var templ_7745c5c3_Var13 string
 			templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(labels["failed"])
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 211, Col: 139}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 217, Col: 139}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 			if templ_7745c5c3_Err != nil {
@@ -397,7 +403,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var14 string
 		templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(labels["loading"])
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 215, Col: 67}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 221, Col: 67}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 		if templ_7745c5c3_Err != nil {
@@ -410,7 +416,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var15 string
 		templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(pagePrefix(p) + "/page.css").ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 216, Col: 59}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 222, Col: 59}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 		if templ_7745c5c3_Err != nil {
@@ -423,7 +429,7 @@ func Page(p PageProps) templ.Component {
 		var templ_7745c5c3_Var16 string
 		templ_7745c5c3_Var16, templ_7745c5c3_Err = templruntime.NewAttributeExpression(pagePrefix(p) + "/page.js").ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 217, Col: 48}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/requests/page.templ`, Line: 223, Col: 48}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var16)
 		if templ_7745c5c3_Err != nil {

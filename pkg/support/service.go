@@ -67,6 +67,7 @@ type Service struct {
 	appVersion   string
 	instructions func(ctx context.Context, t *Ticket) string
 	boundaries   func(ctx context.Context, t *Ticket) string
+	userRequests func(ctx context.Context, id Identity) ([]UserRequest, error)
 	parent       func(ctx context.Context, t *Ticket) string
 	defaultPanel string
 	guide        Guide

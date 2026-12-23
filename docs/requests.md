@@ -147,7 +147,7 @@ What each call does:
 
 - `Attach` sets the chat's boundaries hook and listens for every recorded or refused intake. It runs inside a chat turn, so it only writes to the queue's store; it never calls the chat service and never calls GitHub.
 - `Run(ctx, every)` calls `Work` every `every` until `ctx` ends. **Your app must start it**, or nothing is ever sent: no notice, no issue, no duplicate check. `Work` also catches up with intakes the live listener missed (for example while the app was down), so a restart loses nothing.
-- `Sync(ctx)` reads the issues that could have changed without telling you and applies them. **Call it on a schedule** (every few minutes is plenty) as the fallback for missed webhooks. It reads items at the developer stage (`with_developer`, `accepted`, `quoted`, `agreed`) updated in the last **90 days**, and `done` or developer-`rejected` items updated in the last **7 days**. Each item it reads costs at least two GitHub API calls (the issue, then its comments, one call per 100), so a run costs at least twice the number of items in those windows; GitHub allows a token 5,000 calls an hour. A webhook syncs its issue whatever the window.
+- `Sync(ctx)` reads the issues that could have changed without telling you and applies them. **Call it on a schedule** (every few minutes is plenty) as the fallback for missed webhooks. It reads items at the developer stage (`with_developer`, `accepted`, `quoted`, `agreed`, `in_progress`) updated in the last **90 days**, and `done` or developer-`rejected` items updated in the last **7 days**. Each item it reads costs at least two GitHub API calls (the issue, then its comments, one call per 100), so a run costs at least twice the number of items in those windows; GitHub allows a token 5,000 calls an hour. A webhook syncs its issue whatever the window.
 - **Upgrading an app that already has intakes.** With no catch-up mark stored yet (the first start of the queue), `Work` starts from `Config.StartFrom`. Left zero, the first pass only records "now" as the starting point and queues nothing recorded before it, so months of old tickets do not all get a "received" notice, an issue and a duplicate check at once. To take in older intakes on purpose, set `StartFrom` to the time to start from before the first start; once a mark is stored, `StartFrom` is ignored. An intake already in the queue is skipped before its ticket is read.
 - Run `Migrate` on both stores at start-up. It is safe to run again, and **it must be run again when you upgrade**: the support tables gain columns (intake `reason`, `recording_id`), and the request tables are new.
 - `Mount` panics when `Options.Approver` is nil.
@@ -163,6 +163,7 @@ What each call does:
 | `Tracker` | The issue tracker. Nil: the developer decides on the requests page. |
 | `Pricing` | `{Enabled, Currency}`. Off by default; currency defaults to `USD`. |
 | `AcceptedLabel` | The tracker label that means "accepted". Default `accepted`. |
+| `InProgressLabel` | The tracker label that means "being worked on". Default `in progress`. |
 | `StartFrom` | Where the first catch-up starts when no mark is stored yet. Zero: from the first start, nothing older (see above). |
 | `Now` | The clock. Default `time.Now`. |
 
@@ -170,7 +171,7 @@ What each call does:
 
 ## The life of a request
 
-The states are `pending`, `with_developer`, `accepted`, `quoted`, `agreed`, `done`, `rejected` and `merged`.
+The states are `pending`, `with_developer`, `accepted`, `quoted`, `agreed`, `in_progress`, `done`, `rejected` and `merged`.
 
 1. A user asks in the chat. The AI calls `report_bug` or `request_feature`, and the chat records an intake.
 2. The queue turns the intake into an item and tells the requester "received".
@@ -179,6 +180,20 @@ The states are `pending`, `with_developer`, `accepted`, `quoted`, `agreed`, `don
 5. After the last stage the item is `with_developer`. With a tracker, an issue is created. The developer then decides (see below).
 
 Notices are posted into the requester's own ticket with `support.Service.PostNotice`, from the worker, in the ticket's language (`en`, `si`, `ta`, `ar`, `es`, `de`; English is the fallback). They are posted once even when a job is retried.
+
+### What the requester sees
+
+`Attach` also gives the chat the list behind its `GET /requests` (see [the support chat](./support-chat.md#the-users-own-requests)): the user's own requests, each with its state and one of five steps.
+
+| Step | Name in the app | States |
+|---|---|---|
+| 1 | Sent | `pending` |
+| 2 | With the developers | `with_developer` |
+| 3 | Planned | `accepted`, `quoted`, `agreed` |
+| 4 | In progress | `in_progress` |
+| 5 | Done | `done` |
+
+A `rejected` request keeps the step it had reached and carries the reason. A `merged` one shows the state of the request it was merged into. The requester never sees who decided, other requesters or the issue. `Queue.UserRequests(ctx, identity)` returns the same list.
 
 ### The ladder hook
 
@@ -216,7 +231,7 @@ An approver acts on an item when the item waits at a stage with the same `Stage`
 
 ### Duplicates
 
-When an item enters a stage, the worker looks for an open item of the same kind to merge it with: at a stage below the developer, items waiting at the same stage with the same remaining ladder; at the developer, items that are `with_developer` or `accepted` (never ones that are priced, done or rejected). It narrows the candidates by keywords, then asks the AI provider one question: is this the same request as one of these?
+When an item enters a stage, the worker looks for an open item of the same kind to merge it with: at a stage below the developer, items waiting at the same stage with the same remaining ladder; at the developer, items that are `with_developer`, `accepted` or `in_progress` (never ones that are priced, done or rejected). It narrows the candidates by keywords, then asks the AI provider one question: is this the same request as one of these?
 
 On a match the newer item becomes `merged`, its requesters move to the older item and are told, and the older item's issue (if any) gets a `+1` and its count updated. With no provider, a provider error or a used-up budget, nothing is merged and the item carries on. A person can also merge by hand (`POST /items/{id}/merge`) under the same rules. There is no way to split a wrong merge in this release.
 
@@ -233,9 +248,10 @@ The issue decides. For an item at the developer stage:
 | Closed as completed | `done` |
 | Closed as not planned | `rejected` (with the text of the closer's last `/reason`, if any) |
 | Label `accepted` (`Config.AcceptedLabel`) | `accepted` |
+| Assigned to someone, or label `in progress` (`Config.InProgressLabel`) | `in_progress`; without both again, back to `accepted` or `with_developer` |
 | Reopened | back `with_developer` |
 
-The developer's buttons on the page (Accept, Done, Reopen, and Reject at the developer stage) answer "decided in the tracker" and change nothing.
+The developer's buttons on the page (Accept, Start, Done, Reopen, and Reject at the developer stage) answer "decided in the tracker" and change nothing.
 
 #### Setting up GitHub
 
@@ -271,7 +287,7 @@ Two comment commands are read from the issue. They count only from people GitHub
 
 ### Without GitHub
 
-Leave `Config.Tracker` nil. No issue is created and nothing leaves your app. The developer decides on the requests page, or with these calls: `Accept`, `Done`, `DeveloperReject` (a reason is required and is shown to the requester) and `Reopen`. They are also routes (below). `TestNoTrackerNoProvider` runs the whole feature path this way.
+Leave `Config.Tracker` nil. No issue is created and nothing leaves your app. The developer decides on the requests page, or with these calls: `Accept`, `Start`, `Done`, `DeveloperReject` (a reason is required and is shown to the requester) and `Reopen`. They are also routes (below). `TestNoTrackerNoProvider` runs the whole feature path this way.
 
 ### What is sent to GitHub, and to the AI
 
@@ -326,7 +342,7 @@ When it is on, `/quote <amount>` on the issue (or `POST /items/{id}/quote`) star
 | `POST /items/{id}/approve` | stage approver | Approve at the item's stage. |
 | `POST /items/{id}/reject` | stage approver, or the developer | Body `{"reason"}`. The developer's reject answers `409 tracker_decides` with a tracker. |
 | `POST /items/{id}/merge` | approver | Body `{"into"}`. |
-| `POST /items/{id}/accept`, `/done`, `/reopen` | the developer | `409 tracker_decides` with a tracker. |
+| `POST /items/{id}/accept`, `/start`, `/done`, `/reopen` | the developer | `409 tracker_decides` with a tracker. |
 | `GET`, `PUT /boundaries` | the developer | Body `{"allowed":[],"refused":[],"notes":""}`. |
 | `GET /refusals` | the developer | The refusal log. |
 | `GET /outbox`, `POST /outbox/{id}/retry` | the developer | Jobs that failed too often and were parked. |

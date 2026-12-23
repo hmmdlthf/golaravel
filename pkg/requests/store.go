@@ -18,10 +18,13 @@ type ItemFilter struct {
 // Reader is the read side of a store, shared by Store and Tx. Values it
 // returns are copies: changing one never changes the store.
 type Reader interface {
-	Item(ctx context.Context, id string) (*Item, error)                   // ErrNotFound
-	ItemByIssue(ctx context.Context, number int) (*Item, error)           // ErrNotFound
-	Items(ctx context.Context, f ItemFilter) ([]*Item, error)             // bugs: urgent, high, normal, low; then oldest first
-	Sources(ctx context.Context, itemID string) ([]*Source, error)        // oldest first
+	Item(ctx context.Context, id string) (*Item, error)            // ErrNotFound
+	ItemByIssue(ctx context.Context, number int) (*Item, error)    // ErrNotFound
+	Items(ctx context.Context, f ItemFilter) ([]*Item, error)      // bugs: urgent, high, normal, low; then oldest first
+	Sources(ctx context.Context, itemID string) ([]*Source, error) // oldest first
+	// UserSources returns the sources of one chat user, newest first; limit 0
+	// returns everything. An empty tenant is a tenant of its own.
+	UserSources(ctx context.Context, tenantID, userKey string, limit int) ([]*Source, error)
 	SourceByIntake(ctx context.Context, intakeID string) (*Source, error) // ErrNotFound
 	History(ctx context.Context, itemID string) ([]*History, error)       // oldest first
 	Decisions(ctx context.Context, itemID string) ([]*Decision, error)

@@ -45,7 +45,7 @@ const (
 //	GET  /items?view=waiting|decided|developer|price&state=   lists, 200 at most
 //	GET  /items/{id}, /items/{id}/sources/{sid}/recording
 //	POST /items/{id}/approve, /reject, /merge      approvers; /reject is also the developer's
-//	POST /items/{id}/accept, /done, /reopen        the developer; 409 tracker_decides with a tracker
+//	POST /items/{id}/accept, /start, /done, /reopen the developer; 409 tracker_decides with a tracker
 //	GET, PUT /boundaries; GET /refusals            the developer
 //	GET /outbox; POST /outbox/{id}/retry           the developer
 //	pricing on:
@@ -92,6 +92,7 @@ func Mount(r router.RouteRegistrar, prefix string, q *Queue, opts Options) {
 	r.POST(prefix+"/outbox/{id}/retry", h.requireApprover, decide, h.retry)
 
 	r.POST(prefix+"/items/{id}/accept", h.requireApprover, decide, h.developerMove((*Queue).Accept))
+	r.POST(prefix+"/items/{id}/start", h.requireApprover, decide, h.developerMove((*Queue).Start))
 	r.POST(prefix+"/items/{id}/done", h.requireApprover, decide, h.developerMove((*Queue).Done))
 	r.POST(prefix+"/items/{id}/reopen", h.requireApprover, decide, h.developerMove((*Queue).Reopen))
 
@@ -363,7 +364,7 @@ func (h *handlers) list(c *gcontext.Context) error {
 
 func validState(s State) bool {
 	switch s {
-	case StatePending, StateWithDeveloper, StateAccepted, StateQuoted, StateAgreed, StateDone, StateRejected, StateMerged:
+	case StatePending, StateWithDeveloper, StateAccepted, StateQuoted, StateAgreed, StateInProgress, StateDone, StateRejected, StateMerged:
 		return true
 	}
 	return false

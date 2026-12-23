@@ -32,6 +32,9 @@ type Config struct {
 	Pricing  Pricing
 	// AcceptedLabel is the tracker label that means "accepted"; default "accepted".
 	AcceptedLabel string
+	// InProgressLabel is the tracker label that means "being worked on",
+	// besides an assignee on the issue; default "in progress".
+	InProgressLabel string
 	// StartFrom is where the first catch-up starts when no mark is stored
 	// yet. Zero means "from now": the first pass ingests nothing recorded
 	// before it, so an app that already has intakes does not get every old
@@ -68,6 +71,9 @@ func New(cfg Config) (*Queue, error) {
 	if cfg.AcceptedLabel == "" {
 		cfg.AcceptedLabel = "accepted"
 	}
+	if cfg.InProgressLabel == "" {
+		cfg.InProgressLabel = "in progress"
+	}
 	if cfg.Pricing.Currency == "" {
 		cfg.Pricing.Currency = "USD"
 	}
@@ -103,12 +109,13 @@ func (q *Queue) emit(event any) {
 	}
 }
 
-// Attach connects the queue to the support chat: it sets the boundaries hook
-// and ingests every recorded or refused intake. The listener runs inside a
+// Attach connects the queue to the support chat: it sets the boundaries hook,
+// lists each user's requests and ingests every recorded or refused intake. The listener runs inside a
 // chat turn that holds the ticket lock, so it only writes to the queue's
 // store and never calls the support service.
 func (q *Queue) Attach() {
 	q.cfg.Support.SetBoundaries(q.boundariesText)
+	q.cfg.Support.SetUserRequests(q.UserRequests)
 	q.cfg.Support.OnEvent(func(event any) {
 		switch ev := event.(type) {
 		case *support.IntakeRecordedEvent:

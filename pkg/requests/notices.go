@@ -58,6 +58,14 @@ var noticeTexts = map[string]map[string]string{
 		"es": `Su solicitud "{summary}" fue aceptada y está planificada.`,
 		"de": `Ihre Anfrage "{summary}" wurde angenommen und ist eingeplant.`,
 	},
+	"in_progress": {
+		"en": `Work on your request "{summary}" has started.`,
+		"si": `ඔබගේ "{summary}" ඉල්ලීමේ වැඩ ආරම්භ කර ඇත.`,
+		"ta": `உங்கள் "{summary}" கோரிக்கைக்கான வேலை தொடங்கிவிட்டது.`,
+		"ar": `بدأ العمل على طلبك "{summary}".`,
+		"es": `Ya se ha empezado a trabajar en su solicitud "{summary}".`,
+		"de": `Die Arbeit an Ihrer Anfrage "{summary}" hat begonnen.`,
+	},
 	"price": {
 		"en": `The developer set a price for your request "{summary}": {amount} {currency}.`,
 		"si": `ඔබගේ "{summary}" ඉල්ලීමට සංවර්ධකයා මිලක් නියම කළා: {amount} {currency}.`,

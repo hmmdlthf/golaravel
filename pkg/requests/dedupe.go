@@ -48,7 +48,7 @@ var sameRequestTool = ai.Tool{
 // waiting at a stage below the developer, or with the developer and not yet
 // priced.
 func canTakeMerges(i *Item) bool {
-	return i.State == StatePending && len(i.Ladder) > 0 || i.State == StateWithDeveloper || i.State == StateAccepted
+	return i.State == StatePending && len(i.Ladder) > 0 || i.State == StateWithDeveloper || i.State == StateAccepted || i.State == StateInProgress
 }
 
 func sameLadder(a, b []Stage) bool {
@@ -192,7 +192,7 @@ func older(a, b *Item) bool {
 // merged with, the ones sharing the most words with its summary first.
 func (q *Queue) candidates(ctx context.Context, item *Item) ([]candidate, error) {
 	items, err := q.cfg.Store.Items(ctx, ItemFilter{
-		Kind: item.Kind, States: []State{StatePending, StateWithDeveloper, StateAccepted},
+		Kind: item.Kind, States: []State{StatePending, StateWithDeveloper, StateAccepted, StateInProgress},
 	})
 	if err != nil {
 		return nil, err

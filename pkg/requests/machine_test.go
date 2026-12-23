@@ -8,7 +8,7 @@ import (
 )
 
 var allStates = []State{StatePending, StateWithDeveloper, StateAccepted, StateQuoted,
-	StateAgreed, StateDone, StateRejected, StateMerged}
+	StateAgreed, StateInProgress, StateDone, StateRejected, StateMerged}
 
 func moves(pairs ...move) map[move]bool {
 	m := map[move]bool{}
@@ -26,12 +26,16 @@ func TestCanMove(t *testing.T) {
 		{StateDone, StateWithDeveloper},
 		{StateRejected, StateWithDeveloper},
 		{StatePending, StateMerged}, {StateWithDeveloper, StateMerged}, {StateAccepted, StateMerged},
+		{StateWithDeveloper, StateInProgress}, {StateAccepted, StateInProgress},
+		{StateInProgress, StateWithDeveloper}, {StateInProgress, StateAccepted},
+		{StateInProgress, StateDone}, {StateInProgress, StateRejected}, {StateInProgress, StateMerged},
 	}
 	priced := []move{
 		{StateWithDeveloper, StateQuoted}, {StateAccepted, StateQuoted},
 		{StateQuoted, StateAgreed}, {StateQuoted, StateRejected}, {StateQuoted, StateDone},
 		{StateQuoted, StateQuoted}, {StateQuoted, StateWithDeveloper}, {StateQuoted, StateAccepted},
 		{StateAgreed, StateDone}, {StateAgreed, StateRejected}, {StateAgreed, StateWithDeveloper},
+		{StateInProgress, StateQuoted}, {StateAgreed, StateInProgress},
 	}
 	cases := []struct {
 		kind    string
@@ -61,7 +65,7 @@ func TestCanMove(t *testing.T) {
 func TestStateStrings(t *testing.T) {
 	want := map[State]string{
 		StatePending: "pending", StateWithDeveloper: "with_developer", StateAccepted: "accepted",
-		StateQuoted: "quoted", StateAgreed: "agreed", StateDone: "done",
+		StateQuoted: "quoted", StateAgreed: "agreed", StateInProgress: "in_progress", StateDone: "done",
 		StateRejected: "rejected", StateMerged: "merged",
 	}
 	for s, str := range want {
@@ -85,7 +89,7 @@ func TestStageOfItem(t *testing.T) {
 	}
 	for _, s := range allStates {
 		it.State = s
-		want := s == StateWithDeveloper || s == StateAccepted || s == StateQuoted || s == StateAgreed
+		want := s == StateWithDeveloper || s == StateAccepted || s == StateQuoted || s == StateAgreed || s == StateInProgress
 		if it.AtDeveloper() != want {
 			t.Errorf("AtDeveloper() in %s = %v, want %v", s, it.AtDeveloper(), want)
 		}
