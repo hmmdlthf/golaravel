@@ -15,6 +15,7 @@ export 'src/guide/runner.dart' show GuideWalkRunner;
 export 'src/guide/support_guide.dart' show SupportGuide;
 export 'src/guide/target.dart' show GuideTarget, GuideStatus;
 export 'src/guide/view.dart' show GuideView, GuideButton;
+export 'src/loading/loading.dart' show AppLoading;
 export 'src/storage.dart';
 export 'src/support/chat.dart' show SupportChat;
 export 'src/support/chat_thread.dart' show SupportTickMark;
