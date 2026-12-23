@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Custom domains (`pkg/customdomain`)** for customers of multi-tenant apps: `Normalize` what they type, `Records` to
+  create at their DNS provider (with the short host name it asks for, and address records for a domain without a
+  subdomain), and `Check` them. See `docs/custom-domains.md`.
 - **Support chat, questions with answers to choose**: the assistant asks with the new `ask_user` tool, and the
   Flutter `SupportChat` shows the questions one by one with answers to tap. Messages carry `intro` and `questions`.
 - **Support chat, the user's requests**: `GET /requests`, `Service.SetUserRequests`, and a "Requests" tab in
