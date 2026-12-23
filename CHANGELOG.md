@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sorting a list with rules, `pkg/sorting`**: finds sizes, colours and amounts in names such as "Acid Tee Blk M",
+  groups the names that are the same without them, and sets fields such as a category or brand. Rules are plain data:
+  `Check` refuses bad ones and `Apply` only says what would happen. `Proposer` has an AI write them from a sample of
+  the names in one to three calls. See [docs/sorting.md](docs/sorting.md).
 - **Support chat, questions with answers to choose**: the assistant asks with the new `ask_user` tool, and the
   Flutter `SupportChat` shows the questions one by one with answers to tap. Messages carry `intro` and `questions`.
 - **Support chat, the user's requests**: `GET /requests`, `Service.SetUserRequests`, and a "Requests" tab in

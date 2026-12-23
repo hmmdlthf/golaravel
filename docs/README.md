@@ -247,3 +247,8 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Screens, page markers, plan checks, what reaches the AI provider, the switch per panel
    - Walk store (memory and SQL), events and an action log, `guide.Mount` routes and the overlay
    - App clients (Flutter): a bearer-token mount for the app's walkthrough overlay
+
+39. **[Sorting a List with Rules (pkg/sorting)](./sorting.md)**
+   - Finds sizes, colours and amounts in names, groups what is the same, sets categories and brands
+   - Rules as data: checked, readable, always the same result; `Apply` is the preview
+   - `Proposer`: an AI writes the rules from a sample, in one to three calls
