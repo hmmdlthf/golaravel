@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`ai.Budgets`**: several budgets as one.
 - **`ai.Usage`** counts cached prompt tokens (`CacheReadTokens`, `CacheWriteTokens`), and the Anthropic driver fills
   them. `Total()` includes them, so daily token budgets now count them too.
+- **Custom domains (`pkg/customdomain`)** for customers of multi-tenant apps: `Normalize` what they type, `Records` to
+  create at their DNS provider (with the short host name it asks for, and address records for a domain without a
+  subdomain), and `Check` them. See `docs/custom-domains.md`.
 - **Support chat, ticks**: messages between a user and staff show one tick (sent), two (delivered) or two blue ones
   (seen), in the Flutter `SupportChat` and the web widget. New: `Ticket.Receipts`, `Ticket.MessageState`,
   `Service.MarkSeen`, the optional `ReceiptStore`, `POST /tickets/{id}/receipt` and the `receipts` event.
