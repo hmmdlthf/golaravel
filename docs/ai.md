@@ -159,8 +159,6 @@ One row per key and day in `<prefix>ai_usage`; every process that uses the datab
 - Any `func(key string) int` works, for example one that looks up the tenant's plan.
 - **Unlimited**: a limit of 0 means unlimited. Return 0 for a key, or use `ai.FixedLimit(0)` for everyone.
 
----
-
 ### Several budgets, and credits
 
 `ai.Budgets(a, b)` is several budgets as one: all must allow a call, and each records it. To sell AI use instead of
@@ -168,6 +166,39 @@ only capping it, see [AI credits](./ai-credits.md), whose `Budget` fits everywhe
 
 `Usage` counts tokens served by or written to the provider's prompt cache apart (`CacheReadTokens`,
 `CacheWriteTokens`), because they cost different prices. `Total()` includes them.
+
+---
+
+## Product texts and photo prompts
+
+`pkg/ai/describe` writes a product's description and its title and description for search engines:
+
+```go
+texts, err := describe.Write(ctx, provider, describe.Item{
+	Name:  "Clay pot, 2 litres",
+	Facts: []describe.Fact{{Label: "Colour", Value: "Terracotta"}},
+	Notes: "handmade in Kandy", // rough notes, or the text to improve
+})
+```
+
+The model is told to use only those facts. It can still be wrong, so let a person read the texts before they are published. A small model is enough: the call is one short request. Errors to handle: `describe.ErrNoName`, `describe.ErrDeclined`, `describe.ErrNoText` and those of the provider, such as `ai.ErrOverBudget`.
+
+`pkg/ai/photoprompt` builds a prompt for an image AI from a `Style` and the product. It is a template, so it costs nothing:
+
+```go
+prompt := photoprompt.Build(photoprompt.Style{
+	Key: "table", Name: "Family table",
+	Scene:      "The product on a dark wooden table, ready to share.",
+	Background: "A plain wall in {background}, softly out of focus.",
+}, photoprompt.Subject{Name: "Clay pot", Description: texts.Description}, photoprompt.Look{
+	Colors: map[string]string{"background": "#fffaf2"},
+	Width: 1600, Height: 1600,
+})
+```
+
+`{background}` is replaced with the shop's colour. `Style.Check("background", "accent")` finds misspelt ones in a test.
+
+---
 
 ## Writing a custom provider
 
