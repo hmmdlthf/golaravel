@@ -227,6 +227,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - One `Provider` interface, a registry, and an Anthropic (Claude) driver
    - Tool calling, opaque provider blocks, and a scripted `Fake` for tests
    - Daily token budgets per tenant (memory and SQL), 200,000 tokens by default
+   - [AI credits (pkg/ai/credits)](./ai-credits.md): sell AI use with a free monthly allowance and your own profit
 
 35. **[AI Support Chat (pkg/support)](./support-chat.md)**
    - AI replies that record bugs and feature requests, or hand the chat to staff
@@ -248,7 +249,10 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Walk store (memory and SQL), events and an action log, `guide.Mount` routes and the overlay
    - App clients (Flutter): a bearer-token mount for the app's walkthrough overlay
 
-39. **[Sorting a List with Rules (pkg/sorting)](./sorting.md)**
+39. **[Custom Domains (pkg/customdomain)](./custom-domains.md)**
+   - The DNS records a customer creates to use their own domain, and the check that they are in place
+
+40. **[Sorting a List with Rules (pkg/sorting)](./sorting.md)**
    - Finds sizes, colours and amounts in names, groups what is the same, sets categories and brands
    - Rules as data: checked, readable, always the same result; `Apply` is the preview
    - `Proposer`: an AI writes the rules from a sample, in one to three calls

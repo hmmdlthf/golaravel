@@ -142,6 +142,8 @@ type responseBody struct {
 	Usage      struct {
 		InputTokens  int `json:"input_tokens"`
 		OutputTokens int `json:"output_tokens"`
+		CacheRead    int `json:"cache_read_input_tokens"`
+		CacheWrite   int `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
 }
 
@@ -227,7 +229,8 @@ func (p *Provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, 
 		return nil, fmt.Errorf("anthropic: decode response: %w", err)
 	}
 	out := &ai.Response{
-		Usage:      ai.Usage{InputTokens: rb.Usage.InputTokens, OutputTokens: rb.Usage.OutputTokens},
+		Usage: ai.Usage{InputTokens: rb.Usage.InputTokens, OutputTokens: rb.Usage.OutputTokens,
+			CacheReadTokens: rb.Usage.CacheRead, CacheWriteTokens: rb.Usage.CacheWrite},
 		StopReason: rb.StopReason,
 	}
 	out.Assistant.Role = ai.RoleAssistant

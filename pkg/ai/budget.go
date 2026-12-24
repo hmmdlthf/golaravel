@@ -23,6 +23,29 @@ type Budget interface {
 	Spend(ctx context.Context, key string, u Usage) error
 }
 
+// Budgets is several budgets as one: a call needs all of them to allow it,
+// and each records it.
+func Budgets(list ...Budget) Budget { return budgets(list) }
+
+type budgets []Budget
+
+func (bs budgets) Allow(ctx context.Context, key string) error {
+	for _, b := range bs {
+		if err := b.Allow(ctx, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (bs budgets) Spend(ctx context.Context, key string, u Usage) error {
+	var errs []error
+	for _, b := range bs {
+		errs = append(errs, b.Spend(ctx, key, u))
+	}
+	return errors.Join(errs...)
+}
+
 // LimitFunc returns the tokens a key may spend per UTC day; 0 means unlimited.
 type LimitFunc func(key string) int
 

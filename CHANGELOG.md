@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   groups the names that are the same without them, and sets fields such as a category or brand. Rules are plain data:
   `Check` refuses bad ones and `Apply` only says what would happen. `Proposer` has an AI write them from a sample of
   the names in one to three calls. See [docs/sorting.md](docs/sorting.md).
+- **AI credits (`pkg/ai/credits`)**: sell AI use. Records the real tokens and cost of every call, adds a profit you
+  can change while the app runs, and charges the account's free monthly credits first, then the ones it bought.
+  Works as an `ai.Budget` or an `ai.Provider`. See [docs/ai-credits.md](docs/ai-credits.md).
+- **`ai.Budgets`**: several budgets as one.
+- **`ai.Usage`** counts cached prompt tokens (`CacheReadTokens`, `CacheWriteTokens`), and the Anthropic driver fills
+  them. `Total()` includes them, so daily token budgets now count them too.
+- **Custom domains (`pkg/customdomain`)** for customers of multi-tenant apps: `Normalize` what they type, `Records` to
+  create at their DNS provider (with the short host name it asks for, and address records for a domain without a
+  subdomain), and `Check` them. See `docs/custom-domains.md`.
 - **Support chat, ticks**: messages between a user and staff show one tick (sent), two (delivered) or two blue ones
   (seen), in the Flutter `SupportChat` and the web widget. New: `Ticket.Receipts`, `Ticket.MessageState`,
   `Service.MarkSeen`, the optional `ReceiptStore`, `POST /tickets/{id}/receipt` and the `receipts` event.
