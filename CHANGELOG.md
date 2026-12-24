@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sorting a list with rules, `pkg/sorting`**: finds sizes, colours and amounts in names such as "Acid Tee Blk M",
+  groups the names that are the same without them, and sets fields such as a category or brand. Rules are plain data:
+  `Check` refuses bad ones and `Apply` only says what would happen. `Proposer` has an AI write them from a sample of
+  the names in one to three calls. See [docs/sorting.md](docs/sorting.md).
 - **AI credits (`pkg/ai/credits`)**: sell AI use. Records the real tokens and cost of every call, adds a profit you
   can change while the app runs, and charges the account's free monthly credits first, then the ones it bought.
   Works as an `ai.Budget` or an `ai.Provider`. See [docs/ai-credits.md](docs/ai-credits.md).
