@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **AI credits (`pkg/ai/credits`)**: sell AI use. Records the real tokens and cost of every call, adds a profit you
+  can change while the app runs, and charges the account's free monthly credits first, then the ones it bought.
+  Works as an `ai.Budget` or an `ai.Provider`. See [docs/ai-credits.md](docs/ai-credits.md).
+- **`ai.Budgets`**: several budgets as one.
+- **`ai.Usage`** counts cached prompt tokens (`CacheReadTokens`, `CacheWriteTokens`), and the Anthropic driver fills
+  them. `Total()` includes them, so daily token budgets now count them too.
 - **Custom domains (`pkg/customdomain`)** for customers of multi-tenant apps: `Normalize` what they type, `Records` to
   create at their DNS provider (with the short host name it asks for, and address records for a domain without a
   subdomain), and `Check` them. See `docs/custom-domains.md`.
