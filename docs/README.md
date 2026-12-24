@@ -248,3 +248,6 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Screens, page markers, plan checks, what reaches the AI provider, the switch per panel
    - Walk store (memory and SQL), events and an action log, `guide.Mount` routes and the overlay
    - App clients (Flutter): a bearer-token mount for the app's walkthrough overlay
+
+39. **[Custom Domains (pkg/customdomain)](./custom-domains.md)**
+   - The DNS records a customer creates to use their own domain, and the check that they are in place
