@@ -251,3 +251,8 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 
 39. **[Custom Domains (pkg/customdomain)](./custom-domains.md)**
    - The DNS records a customer creates to use their own domain, and the check that they are in place
+
+40. **[Sorting a List with Rules (pkg/sorting)](./sorting.md)**
+   - Finds sizes, colours and amounts in names, groups what is the same, sets categories and brands
+   - Rules as data: checked, readable, always the same result; `Apply` is the preview
+   - `Proposer`: an AI writes the rules from a sample, in one to three calls
