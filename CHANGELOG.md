@@ -18,7 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See [docs/app-updates.md](docs/app-updates.md).
 - **`appupdate`**: rules for Windows, macOS and Linux and per app and platform (`till:android`), `LoadEnv` to read them
   from environment variables, and `QueryFrom`.
-
+- **Website visitors: `pkg/visits`.** Where people come from, what they look at and at which step of a funnel they stop,
+  in the app's own database: a small script, a first-party cookie, goals from the server, and reports. No IP address and
+  nothing typed in a form is recorded, and browsers that ask not to be tracked are left out. See
+  [docs/visits.md](docs/visits.md).
 - **Outside couriers: `pkg/courier`.** Book a parcel, print its label, ask for a pickup and read where it is and what the
   courier collected, through one `Courier` interface. `courier/koombiyo` is the first (Koombiyo Delivery, Sri Lanka),
   with its cities and districts, `courier.Guess` to find the city in an address, and `couriertest` to test without an
