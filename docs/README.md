@@ -274,3 +274,10 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 44. **[Website Visitors (pkg/visits)](./visits.md)**
    - Where people come from, what they look at and at which step they stop, without a third party
    - Funnels, form fields, goals from the server, and what is never recorded
+
+45. **[Backups (pkg/backup)](./backups.md)**
+   - A database and its uploads, on the server and off it, read back before they count
+   - A daily job, a monitor, a real restore test, and how to restore
+
+46. **[Confirming an Email First (pkg/pending)](./pending.md)**
+   - Holds a sign-up or other request until the emailed link is confirmed
