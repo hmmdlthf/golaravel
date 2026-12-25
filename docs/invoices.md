@@ -149,7 +149,38 @@ With `Options{Tenancy: true}`, issuers and invoices belong to a tenant, and the 
 
 Other tenants' issuers and invoices answer `ErrNotFound`.
 
-## 10. Testing your store
+## 10. Payments the customer reports (`pkg/invoice/proofs`)
+
+A customer who pays by bank transfer sends what they paid, the reference and photos or PDFs of the receipts. Staff check
+the bank account and accept it, which records the payment, or reject it with a reason the customer sees. Nobody types the
+payment in by hand.
+
+```go
+store, _ := proofs.NewSQLStore(db, database.Postgres) // table invoice_proofs; store.Migrate(ctx) creates it
+m, _ := proofs.New(proofs.Options{Invoices: invoices, Store: store, Disk: "local"})
+
+p, err := m.Submit(ctx, proofs.Submission{InvoiceID: inv.ID, CustomerID: tenantID, Amount: 200_00,
+	Reference: "BOC-778812", Files: []proofs.Upload{{Name: "slip.jpg", Data: data}}, By: "owner@shop.lk"})
+
+list, n, _ := m.Proofs(ctx, proofs.Query{Status: proofs.Pending, Limit: 25}) // or by InvoiceIDs, CustomerID, Search
+p, err = m.Accept(ctx, p.ID, 0, "staff@example.com")                         // 0: the amount reported
+p, err = m.Reject(ctx, p.ID, "This is not in our account", "staff@example.com")
+```
+
+- **Several payments:** an invoice can have any number of proofs, each with its own amount and up to `MaxFiles` receipts
+  (default 3), and each is decided on its own. Those waiting never add up to more than is due.
+- **A reference or a receipt is required.** The same reference, or the same files, can't be sent twice for an invoice
+  unless the first was rejected.
+- **Receipts** are JPEG, PNG, WebP or PDF, checked by content, up to `MaxBytes` (default 10 MB). They go to a private
+  disk. `FileURL` gives a link that expires, `OpenFile` the file itself.
+- **Accept** records the payment once, under `Proof.PaymentRef()`, even when two people press at once or the server stops
+  halfway.
+- **Errors** say what is wrong in words for the user, and match `ErrInvalid`, `ErrDuplicate`, `ErrNothingDue`,
+  `ErrDecided`, `ErrConflict` or `ErrNotFound`.
+- **Events:** `invoice.proof_submitted`, `invoice.proof_accepted` and `invoice.proof_rejected`, with a `proofs.Event`.
+- With `Tenancy: true` the scope comes from the context, as in section 9.
+
+## 11. Testing your store
 
 `pkg/invoice/invoicetest` is the conformance suite the built-in stores pass. It covers the status machine, idempotent payments, credit notes, gapless numbering under concurrency, overdue queries and tenant isolation:
 
