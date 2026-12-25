@@ -256,3 +256,8 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Finds sizes, colours and amounts in names, groups what is the same, sets categories and brands
    - Rules as data: checked, readable, always the same result; `Apply` is the preview
    - `Proposer`: an AI writes the rules from a sample, in one to three calls
+
+41. **[Panel Themes (pkg/paneltheme)](./panel-themes.md)**
+   - How an admin panel looks, as plain data: colours, fonts, corners, spacing, light and dark
+   - Ready-made themes, a check that keeps text readable, a small picture of any theme
+   - `Write`: an AI makes a theme from a few words

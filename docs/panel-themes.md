@@ -12,6 +12,8 @@ theme = theme.Readable()                 // moves colours that are hard to read 
 png, err := theme.Picture(480, 300, paneltheme.Theme{}) // a small drawing of a panel in this theme
 ```
 
+`Clean` answers a wrong value with a `*FieldError`: the field and what is wrong with it, to show beside the input.
+
 Every field is optional. An empty one keeps the panel's own look, so a theme can be one colour.
 
 ## A theme written by an AI

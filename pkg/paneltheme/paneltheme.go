@@ -18,9 +18,23 @@ import (
 	"strings"
 )
 
-// ErrInvalid is wrapped by every problem Clean finds. The text after it can
-// be shown to the person who made the theme.
+// ErrInvalid is what every problem Clean finds is (errors.Is). As a
+// *FieldError it also says which field, for a form.
 var ErrInvalid = errors.New("the theme is not valid")
+
+// FieldError is a value a theme can't have. Problem can be shown to the
+// person who typed it.
+type FieldError struct {
+	Field   string // the field's JSON name, such as "sidebar_text"
+	Problem string
+}
+
+func (e *FieldError) Error() string {
+	return ErrInvalid.Error() + ": " + strings.ReplaceAll(e.Field, "_", " ") + ": " + e.Problem
+}
+
+// Is makes every FieldError an ErrInvalid.
+func (e *FieldError) Is(target error) bool { return target == ErrInvalid }
 
 const (
 	// MaxRadius is the largest corner radius, in pixels.
@@ -101,7 +115,8 @@ func (t *Theme) colours() []struct {
 }
 
 // Clean checks a theme somebody typed and returns it with its colours
-// written as "#RRGGBB". It changes nothing else; see Readable.
+// written as "#RRGGBB". A problem is a *FieldError. It changes nothing else;
+// see Readable.
 func (t Theme) Clean() (Theme, error) {
 	for _, c := range t.colours() {
 		if strings.TrimSpace(*c.v) == "" {
@@ -110,31 +125,34 @@ func (t Theme) Clean() (Theme, error) {
 		}
 		rgb, ok := parse(*c.v)
 		if !ok {
-			return t, fmt.Errorf("%w: %s must be a colour like #4F46E5", ErrInvalid, strings.ReplaceAll(c.name, "_", " "))
+			return t, &FieldError{c.name, "Give a colour like #4F46E5"}
 		}
 		*c.v = rgb.String()
 	}
-	for _, f := range []*string{&t.Font, &t.HeadingFont} {
-		if *f == "" {
+	for _, f := range []struct {
+		name string
+		v    *string
+	}{{"font", &t.Font}, {"heading_font", &t.HeadingFont}} {
+		if *f.v == "" {
 			continue
 		}
-		font, ok := FindFont(*f)
+		font, ok := FindFont(*f.v)
 		if !ok {
-			return t, fmt.Errorf("%w: there is no font %q", ErrInvalid, *f)
+			return t, &FieldError{f.name, fmt.Sprintf("There is no font %q", *f.v)}
 		}
-		*f = font.Name
+		*f.v = font.Name
 	}
 	if t.Radius != nil && (*t.Radius < 0 || *t.Radius > MaxRadius) {
-		return t, fmt.Errorf("%w: corners go from 0 to %d pixels", ErrInvalid, MaxRadius)
+		return t, &FieldError{"radius", fmt.Sprintf("Corners go from 0 to %d pixels", MaxRadius)}
 	}
 	for _, e := range []struct {
 		name string
 		v    *string
 		of   []string
-	}{{"button shape", &t.ButtonShape, ButtonShapes}, {"density", &t.Density, Densities}, {"mode", &t.Mode, Modes}} {
+	}{{"button_shape", &t.ButtonShape, ButtonShapes}, {"density", &t.Density, Densities}, {"mode", &t.Mode, Modes}} {
 		*e.v = strings.ToLower(strings.TrimSpace(*e.v))
 		if *e.v != "" && !slices.Contains(e.of, *e.v) {
-			return t, fmt.Errorf("%w: %s must be one of %s", ErrInvalid, e.name, strings.Join(e.of, ", "))
+			return t, &FieldError{e.name, "Use one of " + strings.Join(e.of, ", ")}
 		}
 	}
 	return t, nil
