@@ -173,7 +173,7 @@ class AppUpdateController extends ChangeNotifier with WidgetsBindingObserver {
     return () {
       if (released || _disposed) return;
       released = true;
-      if (--_holds > 0) return;
+      if (--_holds > 0 || !_started) return;
       _settling = Timer(settle, () {
         _settling = null;
         _changed();
