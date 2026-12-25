@@ -199,6 +199,12 @@ func TestSaleToPayout(t *testing.T) {
 			if list, _, _ = r.w.Movements(bg, shop, payment.ModeTest, 0, 0); list[6].Kind != wallet.KindSale || list[6].Fee != 2500 || list[6].Amount != 97500 {
 				t.Fatalf("the sale: %+v", list[6])
 			}
+			if m, err := r.w.Movement(bg, shop, payment.ModeTest, list[6].ID); err != nil || *m != list[6] {
+				t.Fatalf("one movement: %+v %v", m, err)
+			}
+			if _, err := r.w.Movement(bg, "shop-2", payment.ModeTest, list[6].ID); !errors.Is(err, wallet.ErrNotFound) {
+				t.Fatalf("another shop's movement: %v", err)
+			}
 		})
 	}
 }

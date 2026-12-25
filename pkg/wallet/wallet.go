@@ -37,6 +37,8 @@ import (
 var (
 	// ErrInvalid is returned for wrong input or settings.
 	ErrInvalid = errors.New("wallet: invalid")
+	// ErrNotFound: no such movement in the owner's wallet.
+	ErrNotFound = errors.New("wallet: not found")
 	// ErrOff: the owner has no wallet.
 	ErrOff = errors.New("wallet: not switched on")
 	// ErrNoGateway: no gateway of the platform can take the payment.
@@ -652,24 +654,50 @@ func (w *Wallets) Movements(ctx context.Context, owner string, mode payment.Mode
 	}
 	out := make([]Movement, 0, len(txs))
 	for _, tx := range txs {
-		m := Movement{ID: tx.ID, At: tx.PostedAt, Amount: -entry(tx, acc[Owner]), Fee: -entry(tx, acc[Fees]),
-			Description: tx.Description, PaymentID: tx.Meta["payment"], Reference: tx.Meta["reference"], By: tx.Meta["by"]}
-		if len(tx.Entries) > 0 {
-			m.Currency = tx.Entries[0].Currency
-		}
-		switch kind, _, _ := strings.Cut(tx.Key, ":"); {
-		case kind == "sale":
-			m.Kind = KindSale
-		case kind == "refund":
-			m.Kind = KindRefund
-		case kind == "payout" && m.Amount > 0:
-			m.Kind = KindPayoutBack
-		case kind == "payout":
-			m.Kind = KindPayout
-		default:
-			m.Kind = KindAdjustment
-		}
-		out = append(out, m)
+		out = append(out, movement(tx, acc))
 	}
 	return out, n, nil
+}
+
+// Movement returns one change of an owner's wallet, ErrNotFound for anyone
+// else's.
+func (w *Wallets) Movement(ctx context.Context, owner string, mode payment.Mode, id string) (*Movement, error) {
+	if err := errors.Join(checkOwner(owner), checkMode(mode)); err != nil {
+		return nil, err
+	}
+	ctx = platform(ctx)
+	acc, err := w.accounts(ctx, mode, owner, Owner, Fees)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := w.l.Transaction(ctx, id)
+	if errors.Is(err, ledger.ErrNotFound) || (err == nil && entry(tx, acc[Owner]) == 0) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	m := movement(tx, acc)
+	return &m, nil
+}
+
+func movement(tx *ledger.Transaction, acc map[string]string) Movement {
+	m := Movement{ID: tx.ID, At: tx.PostedAt, Amount: -entry(tx, acc[Owner]), Fee: -entry(tx, acc[Fees]),
+		Description: tx.Description, PaymentID: tx.Meta["payment"], Reference: tx.Meta["reference"], By: tx.Meta["by"]}
+	if len(tx.Entries) > 0 {
+		m.Currency = tx.Entries[0].Currency
+	}
+	switch kind, _, _ := strings.Cut(tx.Key, ":"); {
+	case kind == "sale":
+		m.Kind = KindSale
+	case kind == "refund":
+		m.Kind = KindRefund
+	case kind == "payout" && m.Amount > 0:
+		m.Kind = KindPayoutBack
+	case kind == "payout":
+		m.Kind = KindPayout
+	default:
+		m.Kind = KindAdjustment
+	}
+	return m
 }

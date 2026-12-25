@@ -441,6 +441,12 @@ func (w *Wallets) Terms(ctx context.Context, owner string) (Terms, error) {
 	return s.with(o), nil
 }
 
+// Owners returns every owner with exceptions of their own.
+func (w *Wallets) Owners(ctx context.Context) (map[string]OwnerSettings, error) {
+	_, owners, err := w.allTerms(ctx)
+	return owners, err
+}
+
 // allTerms returns the terms of any owner with two queries.
 func (w *Wallets) allTerms(ctx context.Context) (func(owner string) Terms, map[string]OwnerSettings, error) {
 	all, err := w.store.All(ctx)
