@@ -221,6 +221,12 @@ var gatewayID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 // SaveGateway creates or updates a configured gateway. Secret settings left
 // blank (or sent back as MaskedValue) keep their stored value.
 func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
+	return m.saveGateway(ctx, g, nil, nil)
+}
+
+// saveGateway is SaveGateway; state may add to the gateway's state before
+// the go-live checklist runs, and saved runs once it is stored.
+func (m *Manager) saveGateway(ctx context.Context, g *GatewayConfig, state func(*GatewayConfig), saved func()) error {
 	sc, err := m.scope(ctx)
 	if err != nil {
 		return err
@@ -337,7 +343,10 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 	}
 	g.State = nil
 	if old != nil {
-		g.State = old.State
+		g.State = cloneMap(old.State)
+	}
+	if state != nil {
+		state(g)
 	}
 	if g.Mode == ModeLive && (old == nil || old.Mode != ModeLive) && !m.skipCheck {
 		cand := g.clone()
@@ -358,6 +367,9 @@ func (m *Manager) SaveGateway(ctx context.Context, g *GatewayConfig) error {
 	g.UpdatedAt = time.Now()
 	if err := m.store.SaveGateway(ctx, g); err != nil {
 		return err
+	}
+	if saved != nil {
+		saved()
 	}
 	m.mu.Lock()
 	delete(m.cache, g.ID)
