@@ -271,6 +271,10 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Book, label, track and cancel parcels; ask for a pickup
    - Koombiyo (Sri Lanka), and a stand-in server for tests
 
-44. **[App Updates (pkg/appupdate)](./app-updates.md)**
+44. **[Website Visitors (pkg/visits)](./visits.md)**
+   - Where people come from, what they look at and at which step they stop, without a third party
+   - Funnels, form fields, goals from the server, and what is never recorded
+
+45. **[App Updates (pkg/appupdate)](./app-updates.md)**
    - "A new version is ready" with a Reload button in web apps
    - Offered and required updates of installed apps
