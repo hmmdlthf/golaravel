@@ -266,3 +266,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - How an admin panel looks, as plain data: colours, fonts, corners, spacing, light and dark
    - Ready-made themes, a check that keeps text readable, a small picture of any theme
    - `Write`: an AI makes a theme from a few words
+
+43. **[Backups (pkg/backup)](./backups.md)**
+   - A database and its uploads, on the server and off it, read back before they count
+   - A daily job, a monitor, a real restore test, and how to restore

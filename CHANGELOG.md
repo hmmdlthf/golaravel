@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Backups: `pkg/backup`.** Copies a PostgreSQL database and folders of uploads to a local folder and to any storage
+  driver (S3, R2, MinIO), reads each backup back before it counts, and removes old ones but never the newest three.
+  `Check` restores the newest backup into a test database. Commands in `pkg/backup/backupcmd`: `backup:run`,
+  `backup:list -max-age 26h` for a monitor, and `backup:check`. See [docs/backups.md](docs/backups.md).
+- **S3: `PutReader` streams a file** (any `io.ReadSeeker`) instead of holding it in memory.
 - **Themes for admin panels and apps: `pkg/paneltheme`.** A look as plain data (colours for light and dark mode, side
   menu, top bar, fonts, corners, button shape, spacing), ten ready-made themes, `Readable` to keep text easy to read,
   `Picture` for a small preview, and `Write`, which has an AI make a theme from a description through any `ai.Provider`.
