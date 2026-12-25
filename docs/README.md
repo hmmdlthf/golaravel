@@ -271,5 +271,9 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Book, label, track and cancel parcels; ask for a pickup
    - Koombiyo (Sri Lanka), and a stand-in server for tests
 
-44. **[Seals, Business Papers and Artwork (pkg/brandkit, pkg/artwork)](./brand-kit.md)**
+44. **[Website Visitors (pkg/visits)](./visits.md)**
+   - Where people come from, what they look at and at which step they stop, without a third party
+   - Funnels, form fields, goals from the server, and what is never recorded
+
+45. **[Seals, Business Papers and Artwork (pkg/brandkit, pkg/artwork)](./brand-kit.md)**
    - Seals, stamps, business cards, letterheads and email signatures; print files in SVG, PNG and PDF with Sinhala, Tamil and Arabic text
