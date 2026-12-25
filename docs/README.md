@@ -142,6 +142,8 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
     - Built-in Stripe, PayHere, OnePay, Tabby, Tamara and test gateway drivers
     - Encrypted per-gateway settings with a schema admin panels can render
     - Writing your own gateway plugin (`payment.Driver`)
+    - [Wallets](./wallet.md): collect customers' money for shops and send it on
+    - [Gateway accounts for shops](./merchants.md): apply, open, and put the keys on the shop's gateway
     - [Payouts](./payouts.md): Stripe Connect, PayPal Payouts, manual transfers, batches
 
 21. **[Tagged Cache Engine & Atomic Locks (PRD §7)](./tagged-cache-and-locks.md)**
@@ -275,6 +277,19 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Where people come from, what they look at and at which step they stop, without a third party
    - Funnels, form fields, goals from the server, and what is never recorded
 
-45. **[App Updates (pkg/appupdate)](./app-updates.md)**
+45. **[Receipts and Tickets (pkg/printing)](./printing.md)**
+   - One builder for the browser's print dialog and for printing without one, through TraySpool
+
+46. **[Backups (pkg/backup)](./backups.md)**
+   - A database and its uploads, on the server and off it, read back before they count
+   - A daily job, a monitor, a real restore test, and how to restore
+
+47. **[Confirming an Email First (pkg/pending)](./pending.md)**
+   - Holds a sign-up or other request until the emailed link is confirmed
+
+48. **[Print Designs (pkg/printdesign)](./print-designs.md)**
+   - Users choose what a receipt, invoice or label shows, where, in which words and how big
+
+49. **[App Updates (pkg/appupdate)](./app-updates.md)**
    - "A new version is ready" with a Reload button in web apps
    - Offered and required updates of installed apps
