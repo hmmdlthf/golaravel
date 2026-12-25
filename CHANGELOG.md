@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Requests that wait for an email confirmation: `pkg/pending`.** Holds a sign-up (or anything else) until its emailed
+  link is confirmed, hands it to one caller only, and forgets it when done or expired. See [docs/pending.md](docs/pending.md).
 - **Backups: `pkg/backup`.** Copies a PostgreSQL database and folders of uploads to a local folder and to any storage
   driver (S3, R2, MinIO), reads each backup back before it counts, and removes old ones but never the newest three.
   `Check` restores the newest backup into a test database. Commands in `pkg/backup/backupcmd`: `backup:run`,
