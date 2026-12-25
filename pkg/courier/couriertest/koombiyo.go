@@ -24,7 +24,7 @@ type Koombiyo struct {
 	orders map[string]map[string]any
 	free   []string
 	token  int
-	drop   string
+	drop   map[string]bool
 	// Pickups are the pickups asked for, Received the returns reported.
 	Pickups  []map[string]any
 	Received []string
@@ -70,12 +70,15 @@ func (k *Koombiyo) Expire() {
 	k.token++
 }
 
-// DropAnswer does the next request of an endpoint, but breaks the connection
-// before the answer.
-func (k *Koombiyo) DropAnswer(endpoint string) {
+// DropAnswer does the next request of each endpoint, but breaks the
+// connection before the answer.
+func (k *Koombiyo) DropAnswer(endpoints ...string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.drop = endpoint
+	k.drop = map[string]bool{}
+	for _, e := range endpoints {
+		k.drop[e] = true
+	}
 }
 
 func (k *Koombiyo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -86,8 +89,8 @@ func (k *Koombiyo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	str := func(name string) string { s, _ := in[name].(string); return s }
 	path := r.URL.Path[1:]
 	answer := func(status int, message string, data any) {
-		if k.drop == path {
-			k.drop = ""
+		if k.drop[path] {
+			delete(k.drop, path)
 			panic(http.ErrAbortHandler)
 		}
 		w.Header().Set("Content-Type", "application/json")
