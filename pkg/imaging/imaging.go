@@ -297,6 +297,13 @@ func Resize(img image.Image, w, h int, mode Mode) image.Image {
 	return dst
 }
 
+// Enlarge scales img to exactly w × h pixels, which Resize never does.
+func Enlarge(img image.Image, w, h int) image.Image {
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+	return dst
+}
+
 // DefaultQuality is the lossy quality Encode uses when quality is 0.
 const DefaultQuality = 80
 

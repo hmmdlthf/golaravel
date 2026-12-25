@@ -2,6 +2,7 @@ package flutter
 
 import (
 	"fmt"
+	"html"
 	"strings"
 )
 
@@ -82,6 +83,10 @@ func (c LoadingConfig) RenderHTML() string {
 	if !c.Enabled {
 		return ""
 	}
+
+	// they may be a customer's own words and colours
+	c.BrandName, c.LogoURL, c.Subtitle = html.EscapeString(c.BrandName), html.EscapeString(c.LogoURL), html.EscapeString(c.Subtitle)
+	c.BackgroundColor, c.PrimaryColor, c.TextColor = cssColor(c.BackgroundColor), cssColor(c.PrimaryColor), cssColor(c.TextColor)
 
 	bg := c.BackgroundColor
 	if bg == "" {
@@ -256,17 +261,25 @@ func (c LoadingConfig) RenderHTML() string {
 </script>`, bg, textColor, textColor, textColor, extraCSS, innerContent)
 }
 
+// cssColor drops what could end the declaration a colour is written in.
+func cssColor(v string) string {
+	if strings.ContainsAny(v, ";{}<>\"'\\") {
+		return ""
+	}
+	return v
+}
+
 // InjectLoadingScreen inserts the loading HTML snippet into an index.html content bytes.
-func InjectLoadingScreen(html []byte, config LoadingConfig) []byte {
+func InjectLoadingScreen(page []byte, config LoadingConfig) []byte {
 	if !config.Enabled {
-		return html
+		return page
 	}
 	snippet := config.RenderHTML()
 	if snippet == "" {
-		return html
+		return page
 	}
 
-	str := string(html)
+	str := string(page)
 	if strings.Contains(str, `<body`) {
 		idx := strings.Index(str, "<body")
 		endIdx := strings.Index(str[idx:], ">")
@@ -275,5 +288,5 @@ func InjectLoadingScreen(html []byte, config LoadingConfig) []byte {
 			return []byte(str[:insertPos] + "\n" + snippet + "\n" + str[insertPos:])
 		}
 	}
-	return append(html, []byte("\n"+snippet)...)
+	return append(page, []byte("\n"+snippet)...)
 }

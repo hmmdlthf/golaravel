@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SyncInvoice` records an invoice with its payments, credit notes, refunds and write-offs, for its seller or its
   buyer. See [docs/books.md](docs/books.md).
 - **Ledger**: `TxQuery.Search`.
+- **Page titles, icons and link previews: `pkg/seo`.** `seo.Page` writes the head tags that search engines, browser
+  tabs and messaging apps read, `seo.Apply` puts them in a finished document (a theme's page, a build's index.html),
+  and `seo.ShareImage` makes the 1200 × 630 JPEG of a link preview. See [docs/seo.md](docs/seo.md).
+- **`flutter.Options.PageUsing` and `LoadingUsing`**: one Flutter build shows each host's own title, icon, link preview
+  and loading screen. The loading screen now escapes its texts and drops unsafe colours.
+- `imaging.Enlarge` scales a picture up, which `Resize` never does.
 - **Product descriptions with AI: `pkg/ai/describe`.** `describe.Write` turns a name, known facts and the owner's
   notes into a description, a search title and a search description, in any language, through any `ai.Provider`.
 - **Prompts for product photos: `pkg/ai/photoprompt`.** Fills a designer's photo style, the shop's colours, the
