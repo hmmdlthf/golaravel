@@ -1,6 +1,6 @@
 # Seals, business papers and artwork
 
-`pkg/brandkit` draws what a business puts its name on: seals and stamps, business cards, letterheads, envelopes and email
+`pkg/brandkit` draws what a business puts its name on: leaflets and posters, seals and stamps, business cards, letterheads, envelopes and email
 signatures. `pkg/artwork` is the drawing underneath, for anything else that gets printed.
 
 ```go
@@ -23,6 +23,26 @@ a4, err := artwork.PDF(artwork.PDFOptions{}, brandkit.CardSheet(pages[0], pages[
 - `LetterheadDOCX` is the letterhead as a Word file, `Paper.SignatureHTML` an email signature.
 - A company seal must have a registration number, because company law commonly asks for the name and number on it. A
   business stamp doesn't. Drawing a seal proves nothing: let only trusted people make and download them.
+
+## Leaflets, posters and online posts
+
+```go
+item := brandkit.Item{Name: "Butter cake, 1 kg", Price: "Rs. 1,250", OldPrice: "Rs. 1,500", Photo: jpeg, Link: url}
+
+ad := brandkit.NewAd(shop)
+ad.Size, ad.Style = brandkit.A4, brandkit.BoldAd
+ad.Headline, ad.Action = "Fresh from the oven at 7", "Order today"
+page, err := ad.Draw(shop, item)
+pdf, err := page.PDF(artwork.PDFOptions{Bleed: brandkit.Bleed}) // A5, A4 and A3
+png, err := page.PNG(brandkit.AdDPI(ad.Size))                   // posts are 1080 pixels wide
+```
+
+- `AdSizes` and `AdStyles` are the options with labels. `Printed` tells paper from online posts.
+- The item is read when the ad is drawn, so a new price reaches it. `PriceOf` is the price an ad shows: compare it with
+  the one it showed at the last download to find prints that are out of date.
+- Long words get smaller letters, then fewer lines. Online posts have no QR code, because they are read on the phone.
+- A story keeps its top and bottom free, where apps put their own buttons.
+- `PicturePrompts` and `DesignPrompt` are texts to give another AI: for a photo to use in the ad, or for a whole design.
 
 ## Drawing something else
 

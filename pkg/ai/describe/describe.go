@@ -1,5 +1,6 @@
 // Package describe writes the texts of a product, dish or service with AI:
-// its description, and the title and description search engines show.
+// its description, the title and description search engines show, and the
+// words of an advert (Advertise).
 //
 //	texts, err := describe.Write(ctx, provider, describe.Item{
 //		Name:  "Clay pot, 2 litres",
@@ -107,40 +108,47 @@ func Write(ctx context.Context, p ai.Provider, item Item) (Texts, error) {
 	if strings.TrimSpace(item.Name) == "" {
 		return Texts{}, ErrNoName
 	}
+	get, err := call(ctx, p, system, message(item), tool)
+	if err != nil {
+		return Texts{}, err
+	}
+	out := Texts{
+		Description:   paragraphs(get("description")),
+		SearchTitle:   shorten(get("search_title"), MaxTitle),
+		SearchSummary: shorten(get("search_description"), MaxSummary),
+	}
+	if out.Description == "" {
+		return Texts{}, ErrNoText
+	}
+	return out, nil
+}
+
+// call asks p for one call of t and returns its arguments by name.
+func call(ctx context.Context, p ai.Provider, system, ask string, t ai.Tool) (func(name string) string, error) {
 	res, err := p.Complete(ctx, ai.Request{
 		System:    system,
-		Messages:  []ai.Message{ai.Text(ai.RoleUser, message(item))},
-		Tools:     []ai.Tool{tool},
+		Messages:  []ai.Message{ai.Text(ai.RoleUser, ask)},
+		Tools:     []ai.Tool{t},
 		MaxTokens: maxTokens,
 	})
 	if err != nil {
-		return Texts{}, fmt.Errorf("describe: %w", err)
+		return nil, fmt.Errorf("describe: %w", err)
 	}
 	if res == nil {
-		return Texts{}, ErrNoText
+		return nil, ErrNoText
 	}
 	switch res.StopReason {
 	case "refusal":
-		return Texts{}, ErrDeclined
+		return nil, ErrDeclined
 	case "max_tokens": // the texts may be cut short
-		return Texts{}, ErrNoText
+		return nil, ErrNoText
 	}
-	for _, call := range res.ToolCalls {
-		if call.Name != toolName {
-			continue
+	for _, c := range res.ToolCalls {
+		if c.Name == t.Name {
+			return func(name string) string { s, _ := c.Args[name].(string); return s }, nil
 		}
-		get := func(k string) string { s, _ := call.Args[k].(string); return s }
-		out := Texts{
-			Description:   paragraphs(get("description")),
-			SearchTitle:   shorten(get("search_title"), MaxTitle),
-			SearchSummary: shorten(get("search_description"), MaxSummary),
-		}
-		if out.Description == "" {
-			return Texts{}, ErrNoText
-		}
-		return out, nil
 	}
-	return Texts{}, ErrNoText
+	return nil, ErrNoText
 }
 
 func message(item Item) string {
