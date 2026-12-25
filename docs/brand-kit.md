@@ -1,0 +1,44 @@
+# Seals, business papers and artwork
+
+`pkg/brandkit` draws what a business puts its name on: seals and stamps, business cards, letterheads, envelopes and email
+signatures. `pkg/artwork` is the drawing underneath, for anything else that gets printed.
+
+```go
+shop := brandkit.Business{Name: "Clay & Co", LegalName: "Clay & Co (Pvt) Ltd", CompanyNo: "PV 00123456", Logo: png}
+
+seal := brandkit.NewSeal(brandkit.CompanySeal, shop) // a design to start from, kept as JSON
+page, err := seal.Draw(shop)                         // *artwork.Page in its real size
+svg, err := page.SVG()                               // for the stamp maker
+png, err := page.PNG(600)                            // clear background, to put on a document
+
+card := brandkit.NewPaper(brandkit.Card, shop)
+pages, err := card.Draw(shop)                                        // front and back
+pdf, err := artwork.PDF(artwork.PDFOptions{Bleed: brandkit.Bleed}, pages...) // for a print shop
+a4, err := artwork.PDF(artwork.PDFOptions{}, brandkit.CardSheet(pages[0], pages[1])...) // to print and cut
+```
+
+- A design holds only what differs from the `Business`, so a new phone number reaches every paper.
+- `Clean` (called by `Draw`) answers a wrong value with a `*FieldError`: the field and what is wrong with it.
+- `SealKinds`, `SealShapes`, `PaperKinds`, `PaperStyles` and `CardSizes` are the options with labels, for a form.
+- `LetterheadDOCX` is the letterhead as a Word file, `Paper.SignatureHTML` an email signature.
+- A company seal must have a registration number, because company law commonly asks for the name and number on it. A
+  business stamp doesn't. Drawing a seal proves nothing: let only trusted people make and download them.
+
+## Drawing something else
+
+```go
+p := artwork.New(210, 297) // millimetres
+p.Fill(artwork.Rect(0, 0, 210, 60), "#9A3412")
+p.Text("සිංහල, தமிழ், العربية", 20, 40, artwork.Style{Size: 24, Bold: true, Color: "#FFFFFF"})
+y := p.Paragraph(long, 20, 80, 170, artwork.Style{Size: 11})
+p.Image(photo, 20, y, 80, 60, artwork.Cover)
+p.QR("https://example.com", 150, 240, 40, "#000000", "#FFFFFF")
+pdf, err := p.PDF(artwork.PDFOptions{Title: "Leaflet", Bleed: 3})
+```
+
+- Text becomes shapes, so files look the same everywhere and need no fonts. Latin, Greek, Cyrillic, Sinhala, Tamil and
+  Arabic letters are bundled (Noto, OFL licence); `Drawable` says whether a text can be drawn. The fonts add about 4 MB to
+  a program that uses the package.
+- The first problem is kept and returned when the page is saved, so drawing calls need no checks.
+- Colours are RGB. Print shops convert them; ask for a proof when a colour must match exactly.
+- `PDFOptions.Scale` makes the file of a large board smaller, such as 0.1 for one to ten.
