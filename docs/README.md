@@ -270,3 +270,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 43. **[Outside Couriers (pkg/courier)](./couriers.md)**
    - Book, label, track and cancel parcels; ask for a pickup
    - Koombiyo (Sri Lanka), and a stand-in server for tests
+
+44. **[Shop Offers (pkg/offers)](./offers.md)**
+   - Percent, amount, special price, "3 for 10.00", "buy 2, get 1 free"; everyone or members only
+   - Dates, days and hours, with the window an offer is on; the best offer for a line
