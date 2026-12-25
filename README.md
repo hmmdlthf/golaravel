@@ -128,6 +128,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - ☁️ **[Cloud Filesystem (S3, MinIO, Local Disk) & Presigned URLs](./docs/cloud-storage-and-s3.md)**
 - 🔳 **[QR Codes (SVG, PNG, data: URIs)](./docs/qr-codes.md)**
 - 🌍 **[Custom Domains for Your Customers](./docs/custom-domains.md)**
+- 🔎 **[Page Titles, Icons & Link Previews](./docs/seo.md)**
 - 🤖 **[AI Connector: MCP Server](./docs/mcp.md)**
 - 🧪 **[Full-Stack HTTP Testing Harness & Assertion Toolkit](./docs/testing.md)**
 - 🌐 **[Fluent HTTP Client & Mocking Engine](./docs/fluent-http-client.md)**

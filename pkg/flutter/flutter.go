@@ -13,6 +13,7 @@ import (
 
 	"github.com/hmmdlthf/golaravel/pkg/context"
 	"github.com/hmmdlthf/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/seo"
 )
 
 func init() {
@@ -35,6 +36,14 @@ type Options struct {
 	LoadingConfig LoadingConfig // visual pre-Flutter HTML/CSS loading screen configuration
 	Version       string        // application semantic version (e.g. "1.4.0")
 	BuildID       string        // deployed build identifier / timestamp
+
+	// PageUsing is what the page says about itself, per request: its title,
+	// icon and link preview, instead of the build's. For apps served to
+	// several brands, by host for example. nil keeps the build's.
+	PageUsing func(c *context.Context) seo.Page
+	// LoadingUsing changes the loading screen per request (its name, logo
+	// and colours). cfg is a copy of LoadingConfig.
+	LoadingUsing func(c *context.Context, cfg *LoadingConfig)
 }
 
 // DefaultOptions provides default settings for Flutter Web serving.
@@ -128,9 +137,17 @@ func ServeWeb(r *router.Router, opts ...Options) {
 			}
 		}
 
+		if config.PageUsing != nil {
+			content = seo.Apply(content, config.PageUsing(c))
+		}
+
 		// Inject customizable pre-loader screen into index.html
-		if config.LoadingConfig.Enabled {
-			content = InjectLoadingScreen(content, config.LoadingConfig)
+		loading := config.LoadingConfig
+		if config.LoadingUsing != nil {
+			config.LoadingUsing(c, &loading)
+		}
+		if loading.Enabled {
+			content = InjectLoadingScreen(content, loading)
 		}
 
 		noStore(c)
