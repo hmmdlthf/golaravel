@@ -275,6 +275,9 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Where people come from, what they look at and at which step they stop, without a third party
    - Funnels, form fields, goals from the server, and what is never recorded
 
-45. **[App Updates (pkg/appupdate)](./app-updates.md)**
+45. **[Receipts and Tickets (pkg/printing)](./printing.md)**
+   - One builder for the browser's print dialog and for printing without one, through TraySpool
+
+46. **[App Updates (pkg/appupdate)](./app-updates.md)**
    - "A new version is ready" with a Reload button in web apps
    - Offered and required updates of installed apps
