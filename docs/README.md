@@ -267,9 +267,13 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Ready-made themes, a check that keeps text readable, a small picture of any theme
    - `Write`: an AI makes a theme from a few words
 
-43. **[Backups (pkg/backup)](./backups.md)**
+43. **[Outside Couriers (pkg/courier)](./couriers.md)**
+   - Book, label, track and cancel parcels; ask for a pickup
+   - Koombiyo (Sri Lanka), and a stand-in server for tests
+
+44. **[Backups (pkg/backup)](./backups.md)**
    - A database and its uploads, on the server and off it, read back before they count
    - A daily job, a monitor, a real restore test, and how to restore
 
-44. **[Confirming an Email First (pkg/pending)](./pending.md)**
+45. **[Confirming an Email First (pkg/pending)](./pending.md)**
    - Holds a sign-up or other request until the emailed link is confirmed

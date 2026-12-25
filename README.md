@@ -125,6 +125,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - 📒 **[Double-Entry Ledger](./docs/ledger.md)**
 - 📚 **[Accounting: Journal, Bills & Reports](./docs/books.md)**
 - 🧾 **[Invoices & Credit Notes](./docs/invoices.md)**
+- 📦 **[Outside Couriers](./docs/couriers.md)**
 - 💱 **[Money: Currencies & Daily Exchange Rates](./docs/money.md)**
 - ⚡ **[Tagged Cache Engine & Atomic Locks](./docs/tagged-cache-and-locks.md)**
 - ☁️ **[Cloud Filesystem (S3, MinIO, Local Disk) & Presigned URLs](./docs/cloud-storage-and-s3.md)**
