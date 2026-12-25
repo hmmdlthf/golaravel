@@ -122,6 +122,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - 💳 **[Payment Gateways & Gateway Plugins (Stripe, PayHere, OnePay, Tabby, Tamara)](./docs/payment-gateways.md)**
 - 💸 **[Payouts (Stripe Connect, PayPal Payouts, Manual Transfers)](./docs/payouts.md)**
 - 📒 **[Double-Entry Ledger](./docs/ledger.md)**
+- 📚 **[Accounting: Journal, Bills & Reports](./docs/books.md)**
 - 🧾 **[Invoices & Credit Notes](./docs/invoices.md)**
 - 💱 **[Money: Currencies & Daily Exchange Rates](./docs/money.md)**
 - ⚡ **[Tagged Cache Engine & Atomic Locks](./docs/tagged-cache-and-locks.md)**
