@@ -14,6 +14,7 @@ import (
 
 	"github.com/hmmdlthf/golaravel/pkg/context"
 	"github.com/hmmdlthf/golaravel/pkg/router"
+	"github.com/hmmdlthf/golaravel/pkg/seo"
 )
 
 func TestFlutter_ServeWeb(t *testing.T) {
@@ -170,5 +171,40 @@ func TestFlutter_ServeWebDownloadsTheAppOnce(t *testing.T) {
 	build["main.dart.js"] = &fstest.MapFile{Data: []byte(js + "//2")}
 	if strings.Contains(text(t, serve(t, r, "/app/flutter_bootstrap.js", nil).Body), m+`"`) {
 		t.Fatal("a changed app kept its old address")
+	}
+}
+
+func TestFlutter_PagePerRequest(t *testing.T) {
+	build := fstest.MapFS{"index.html": {Data: []byte(`<html><head><base href="/"><title>Platform</title><link rel="icon" href="favicon.png"></head><body></body></html>`)}}
+	r := router.New()
+	ServeWeb(r, Options{
+		MountPath: "/app", FS: build, FallbackSPA: true,
+		LoadingConfig: LoadingConfig{Enabled: true, BrandName: "Platform", PrimaryColor: "#111111"},
+		PageUsing: func(c *context.Context) seo.Page {
+			if c.Request.Host != "shop.test" {
+				return seo.Page{}
+			}
+			return seo.Page{Title: "Tom's", Icon: "/tom.png"}
+		},
+		LoadingUsing: func(c *context.Context, cfg *LoadingConfig) {
+			if c.Request.Host == "shop.test" {
+				cfg.BrandName, cfg.PrimaryColor = `<b>Tom's</b>`, `red;}</style>`
+			}
+		},
+	})
+	get := func(host string) string {
+		return text(t, serve(t, r, "http://"+host+"/app/", nil).Body)
+	}
+	shop := get("shop.test")
+	for _, want := range []string{"<title>Tom&#39;s</title>", `<link rel="icon" href="/tom.png">`, `<base href="/app/">`, "&lt;b&gt;Tom&#39;s&lt;/b&gt;"} {
+		if !strings.Contains(shop, want) {
+			t.Errorf("missing %s in\n%s", want, shop)
+		}
+	}
+	if strings.Contains(shop, "Platform") || strings.Contains(shop, "red;}") || strings.Contains(shop, "favicon.png") {
+		t.Errorf("the platform's page or an unsafe colour is left:\n%s", shop)
+	}
+	if other := get("app.test"); !strings.Contains(other, "<title>Platform</title>") || strings.Contains(other, "Tom") || !strings.Contains(other, "#111111") {
+		t.Errorf("another host changed:\n%s", other)
 	}
 }
