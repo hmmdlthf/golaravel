@@ -270,3 +270,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 43. **[Outside Couriers (pkg/courier)](./couriers.md)**
    - Book, label, track and cancel parcels; ask for a pickup
    - Koombiyo (Sri Lanka), and a stand-in server for tests
+
+44. **[App Updates (pkg/appupdate)](./app-updates.md)**
+   - "A new version is ready" with a Reload button in web apps
+   - Offered and required updates of installed apps

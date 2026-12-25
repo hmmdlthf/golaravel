@@ -1,8 +1,16 @@
+// Package appupdate tells apps that a newer version of them is out.
+//
+// A web app compares the build it was served with (the page's app-build-id)
+// with the server's, and offers to reload. An installed app (Android, iOS,
+// Windows, macOS, Linux) compares its version with the rule for it: a newer
+// one is offered, and below the minimum it has to be installed first.
+//
+// The Flutter client (AppUpdateController and AppUpdateGate) shows both.
 package appupdate
 
 import (
-	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +27,9 @@ const (
 	PlatformWeb     Platform = "web"
 	PlatformAndroid Platform = "android"
 	PlatformIOS     Platform = "ios"
+	PlatformWindows Platform = "windows"
+	PlatformMacOS   Platform = "macos"
+	PlatformLinux   Platform = "linux"
 	PlatformAll     Platform = "all"
 )
 
@@ -43,7 +54,7 @@ type WebRule struct {
 	ForceReload   bool          `json:"force_reload,omitempty"`   // If true, clients must reload immediately (blocking overlay)
 	CheckInterval time.Duration `json:"check_interval,omitempty"` // Polling interval for web clients (default 5m)
 	Title         string        `json:"title,omitempty"`          // e.g. "System Update Available"
-	Message       string        `json:"message,omitempty"`        // e.g. "A new version of the system is live. Please reload."
+	Message       string        `json:"message,omitempty"`        // e.g. "Reload to start using it."
 }
 
 // CheckQuery represents a client version check request.
@@ -51,27 +62,37 @@ type CheckQuery struct {
 	Platform string `json:"platform"`           // "web", "android", "ios"
 	App      string `json:"app"`                // e.g. "user_app", "partner_worker", "admin"
 	Version  string `json:"version"`            // Client's current semantic version (e.g. "1.3.1")
-	Build    int    `json:"build,omitempty"`   // Client's current build number (e.g. 12)
-	BuildID  string `json:"build_id,omitempty"`// Client's current web build ID
+	Build    int    `json:"build,omitempty"`    // Client's current build number (e.g. 12)
+	BuildID  string `json:"build_id,omitempty"` // Client's current web build ID
 }
 
 // CheckResult is returned by the update check API.
 type CheckResult struct {
 	UpdateAvailable      bool   `json:"update_available"`
-	ForceUpdate          bool   `json:"force_update"`          // If true, client cannot proceed without updating / reloading
+	ForceUpdate          bool   `json:"force_update"` // If true, client cannot proceed without updating / reloading
 	LatestVersion        string `json:"latest_version"`
 	LatestBuild          int    `json:"latest_build,omitempty"`
 	MinimumVersion       string `json:"minimum_version,omitempty"`
 	MinimumBuild         int    `json:"minimum_build,omitempty"`
 	CurrentVersion       string `json:"current_version,omitempty"`
 	CurrentBuild         int    `json:"current_build,omitempty"`
-	BuildID              string `json:"build_id,omitempty"`    // Returned for web applications
+	BuildID              string `json:"build_id,omitempty"` // Returned for web applications
 	Title                string `json:"title,omitempty"`
 	Message              string `json:"message,omitempty"`
 	UpdateURL            string `json:"update_url,omitempty"`
 	ReleaseNotes         string `json:"release_notes,omitempty"`
 	CheckIntervalSeconds int    `json:"check_interval_seconds,omitempty"`
 }
+
+// The words used when a rule has none of its own.
+const (
+	DefaultWebTitle        = "A new version is ready"
+	DefaultWebMessage      = "Reload to start using it."
+	DefaultAppTitle        = "A new version is ready"
+	DefaultAppMessage      = "Update the app to get the latest improvements."
+	DefaultRequiredTitle   = "Update to continue"
+	DefaultRequiredMessage = "This version of the app no longer works. Install the new one to continue."
+)
 
 // Manager manages system update policies for web and mobile clients.
 type Manager struct {
@@ -85,8 +106,8 @@ func New() *Manager {
 	return &Manager{
 		web: WebRule{
 			CheckInterval: 5 * time.Minute,
-			Title:         "System Update Available",
-			Message:       "A new version of the application is available. Please reload to apply updates.",
+			Title:         DefaultWebTitle,
+			Message:       DefaultWebMessage,
 		},
 		mobile: make(map[string]AppRule),
 	}
@@ -100,10 +121,10 @@ func (m *Manager) SetWeb(rule WebRule) *Manager {
 		rule.CheckInterval = 5 * time.Minute
 	}
 	if rule.Title == "" {
-		rule.Title = "System Update Available"
+		rule.Title = DefaultWebTitle
 	}
 	if rule.Message == "" {
-		rule.Message = "A new version of the application is available. Please reload to apply updates."
+		rule.Message = DefaultWebMessage
 	}
 	m.web = rule
 	return m
@@ -116,26 +137,47 @@ func (m *Manager) GetWeb() WebRule {
 	return m.web
 }
 
-// SetMobile sets the update rule for a specific app identifier or platform ("android", "ios", "default", etc.).
+// SetMobile sets the rule of an installed app. key is an app identifier
+// ("till"), a platform ("android", "ios", "windows", "macos", "linux"), both
+// ("till:android", for an app with a download address per platform), or
+// "default". The most exact one is used.
 func (m *Manager) SetMobile(key string, rule AppRule) *Manager {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if rule.Title == "" {
-		if rule.ForceUpdate {
-			rule.Title = "Mandatory Update Required"
-		} else {
-			rule.Title = "Update Available"
-		}
-	}
-	if rule.Message == "" {
-		if rule.ForceUpdate {
-			rule.Message = fmt.Sprintf("A required update (%s) is needed to continue using the application.", rule.LatestVersion)
-		} else {
-			rule.Message = fmt.Sprintf("Version %s is now available with new features and improvements.", rule.LatestVersion)
-		}
-	}
-	m.mobile[strings.ToLower(strings.TrimSpace(key))] = rule
+	m.mobile[normalKey(key)] = rule
 	return m
+}
+
+func normalKey(key string) string { return strings.ToLower(strings.TrimSpace(key)) }
+
+// LoadEnv sets the rules of installed apps from environment variables, per
+// platform: <prefix>ANDROID_LATEST, _MINIMUM (below it the update is
+// required), _URL (where to get it) and _NOTES; likewise IOS, WINDOWS, MACOS,
+// LINUX and DEFAULT. A platform without LATEST or MINIMUM gets no rule.
+func (m *Manager) LoadEnv(prefix string) *Manager {
+	for _, key := range []string{"default", string(PlatformAndroid), string(PlatformIOS), string(PlatformWindows), string(PlatformMacOS), string(PlatformLinux)} {
+		get := func(name string) string {
+			return strings.TrimSpace(os.Getenv(prefix + strings.ToUpper(key) + "_" + name))
+		}
+		rule := AppRule{LatestVersion: get("LATEST"), MinimumVersion: get("MINIMUM"), UpdateURL: get("URL"), ReleaseNotes: get("NOTES")}
+		if rule.LatestVersion != "" || rule.MinimumVersion != "" {
+			m.SetMobile(key, rule)
+		}
+	}
+	return m
+}
+
+// rule finds the rule for an app on a platform, the most exact first.
+func (m *Manager) rule(app, platform string) (AppRule, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	app, platform = normalKey(app), normalKey(platform)
+	for _, key := range []string{app + ":" + platform, app, platform, "default", "all"} {
+		if rule, ok := m.mobile[key]; ok && key != "" {
+			return rule, true
+		}
+	}
+	return AppRule{}, false
 }
 
 // GetMobile retrieves the update rule for the given app key or platform.
@@ -188,7 +230,7 @@ func (m *Manager) Check(q CheckQuery) CheckResult {
 
 		return CheckResult{
 			UpdateAvailable:      updateAvailable,
-			ForceUpdate:          web.ForceReload,
+			ForceUpdate:          updateAvailable && web.ForceReload,
 			LatestVersion:        web.Version,
 			BuildID:              web.BuildID,
 			CurrentVersion:       q.Version,
@@ -198,78 +240,52 @@ func (m *Manager) Check(q CheckQuery) CheckResult {
 		}
 	}
 
-	// 2. Mobile client check
-	// Try finding rule by app name first, then by platform (e.g. "android", "ios"), then "default"
-	var rule AppRule
-	var found bool
-
-	if q.App != "" {
-		rule, found = m.GetMobile(q.App)
-	}
-	if !found && platform != "" {
-		rule, found = m.GetMobile(platform)
-	}
+	// 2. Installed app
+	rule, found := m.rule(q.App, platform)
 	if !found {
-		rule, found = m.GetMobile("default")
+		return CheckResult{CurrentVersion: q.Version, CurrentBuild: q.Build}
 	}
 
-	if !found {
-		return CheckResult{
-			UpdateAvailable: false,
-			ForceUpdate:     false,
-			CurrentVersion:  q.Version,
-			CurrentBuild:    q.Build,
+	older := func(version string, build int) bool {
+		if q.Build > 0 && build > 0 {
+			return q.Build < build
+		}
+		return q.Version != "" && version != "" && CompareVersions(q.Version, version) < 0
+	}
+	belowMinimum := older(rule.MinimumVersion, rule.MinimumBuild)
+	updateAvailable := belowMinimum || older(rule.LatestVersion, rule.LatestBuild)
+	forceUpdate := belowMinimum || (updateAvailable && rule.ForceUpdate)
+
+	title, message := rule.Title, rule.Message
+	if title == "" {
+		title = DefaultAppTitle
+		if forceUpdate {
+			title = DefaultRequiredTitle
 		}
 	}
-
-	updateAvailable := false
-	forceUpdate := false
-
-	// Compare build numbers first if both are provided (> 0)
-	if q.Build > 0 && rule.LatestBuild > 0 {
-		if q.Build < rule.LatestBuild {
-			updateAvailable = true
-			if rule.MinimumBuild > 0 && q.Build < rule.MinimumBuild {
-				forceUpdate = true
-			} else if rule.ForceUpdate {
-				forceUpdate = true
-			}
-		}
-	} else if q.Version != "" && rule.LatestVersion != "" {
-		// Compare semantic version strings
-		cmpLatest := CompareVersions(q.Version, rule.LatestVersion)
-		if cmpLatest < 0 {
-			updateAvailable = true
-
-			if rule.MinimumVersion != "" {
-				cmpMin := CompareVersions(q.Version, rule.MinimumVersion)
-				if cmpMin < 0 {
-					forceUpdate = true
-				} else if rule.ForceUpdate {
-					forceUpdate = true
-				}
-			} else if rule.ForceUpdate {
-				forceUpdate = true
-			}
+	if message == "" {
+		message = DefaultAppMessage
+		if forceUpdate {
+			message = DefaultRequiredMessage
 		}
 	}
-
-	title := rule.Title
-	if forceUpdate && !strings.Contains(strings.ToLower(title), "required") && !strings.Contains(strings.ToLower(title), "mandatory") {
-		title = "Update Required"
+	// a rule may only say the minimum
+	latest := rule.LatestVersion
+	if latest == "" {
+		latest = rule.MinimumVersion
 	}
 
 	return CheckResult{
 		UpdateAvailable: updateAvailable,
 		ForceUpdate:     forceUpdate,
-		LatestVersion:   rule.LatestVersion,
+		LatestVersion:   latest,
 		LatestBuild:     rule.LatestBuild,
 		MinimumVersion:  rule.MinimumVersion,
 		MinimumBuild:    rule.MinimumBuild,
 		CurrentVersion:  q.Version,
 		CurrentBuild:    q.Build,
 		Title:           title,
-		Message:         rule.Message,
+		Message:         message,
 		UpdateURL:       rule.UpdateURL,
 		ReleaseNotes:    rule.ReleaseNotes,
 	}
@@ -332,40 +348,7 @@ func (m *Manager) RegisterRoutes(r *router.Router, pathPrefix ...string) {
 	}
 
 	handler := func(c *context.Context) error {
-		// Read parameters from Query String or HTTP Headers
-		platform := c.Query("platform")
-		if platform == "" {
-			platform = c.Header("X-App-Platform")
-		}
-
-		app := c.Query("app")
-		if app == "" {
-			app = c.Header("X-App-ID")
-		}
-
-		version := c.Query("version")
-		if version == "" {
-			version = c.Header("X-App-Version")
-		}
-
-		buildStr := c.Query("build")
-		if buildStr == "" {
-			buildStr = c.Header("X-App-Build")
-		}
-		build, _ := strconv.Atoi(buildStr)
-
-		buildID := c.Query("build_id")
-		if buildID == "" {
-			buildID = c.Header("X-App-Build-ID")
-		}
-
-		result := m.Check(CheckQuery{
-			Platform: platform,
-			App:      app,
-			Version:  version,
-			Build:    build,
-			BuildID:  buildID,
-		})
+		result := m.Check(QueryFrom(c))
 
 		// Set informational headers
 		if result.UpdateAvailable {
@@ -420,5 +403,24 @@ func (m *Manager) Middleware() context.HandlerFunc {
 		}
 
 		return c.Next()
+	}
+}
+
+// QueryFrom reads what a client says about itself: the query parameters
+// platform, app, version, build and build_id, else the X-App-* headers.
+func QueryFrom(c *context.Context) CheckQuery {
+	value := func(name, header string) string {
+		if v := c.Query(name); v != "" {
+			return v
+		}
+		return c.Header(header)
+	}
+	build, _ := strconv.Atoi(value("build", "X-App-Build"))
+	return CheckQuery{
+		Platform: value("platform", "X-App-Platform"),
+		App:      value("app", "X-App-ID"),
+		Version:  value("version", "X-App-Version"),
+		Build:    build,
+		BuildID:  value("build_id", "X-App-Build-ID"),
 	}
 }
