@@ -63,6 +63,7 @@ type Area struct {
 	About string `json:"about,omitempty"`
 	Own   bool   `json:"own,omitempty"`   // users can add their own blocks
 	Plain bool   `json:"plain,omitempty"` // blocks have words but no style, such as a table's columns
+	Rows  bool   `json:"rows,omitempty"`  // blocks are lines with an amount at the end, so they can't be aligned
 }
 
 // Field is a detail the document can show.
