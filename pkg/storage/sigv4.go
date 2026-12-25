@@ -71,12 +71,17 @@ func getSigV4Key(secretKey, dateStamp, region, service string) []byte {
 
 // SignS3Request signs an outgoing HTTP request with AWS SigV4 Authorization headers.
 func SignS3Request(req *http.Request, payload []byte, accessKey, secretKey, region, service string, signTime time.Time) {
+	signS3Hashed(req, sha256Hex(payload), accessKey, secretKey, region, service, signTime)
+}
+
+// signS3Hashed signs a request whose body has the SHA-256 payloadHash, for
+// bodies that are streamed instead of held in memory.
+func signS3Hashed(req *http.Request, payloadHash, accessKey, secretKey, region, service string, signTime time.Time) {
 	timestamp := signTime.UTC().Format(iso8601Format)
 	dateStamp := signTime.UTC().Format(dateStampFormat)
 
 	req.Header.Set("x-amz-date", timestamp)
 
-	payloadHash := sha256Hex(payload)
 	req.Header.Set("x-amz-content-sha256", payloadHash)
 
 	// Collect and sort headers to sign
