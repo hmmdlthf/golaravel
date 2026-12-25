@@ -263,7 +263,9 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - One Flutter build under several brands
 
 42. **[Panel Themes (pkg/paneltheme)](./panel-themes.md)**
-43. **[Receipts and Tickets (pkg/printing)](./printing.md)**
    - How an admin panel looks, as plain data: colours, fonts, corners, spacing, light and dark
    - Ready-made themes, a check that keeps text readable, a small picture of any theme
    - `Write`: an AI makes a theme from a few words
+
+43. **[Receipts and Tickets (pkg/printing)](./printing.md)**
+   - One builder for the browser's print dialog and for printing without one, through TraySpool

@@ -24,10 +24,10 @@ func TestRollIsAPageAndDocuments(t *testing.T) {
 	r := NewRoll(58).Title("INV <1>").
 		Image("/logo.png").Text("Shop & Co", Center, Bold, Large).Divider().
 		Pair("Total LKR", "10.00", Bold).Indent("no sugar").Text("").Text("</script><b>", Strike).
-		Next().Next().Text("VOID", Invert, Huge).Space(2)
+		Next().Next().Text("VOID", Invert, Huge).Space(2).QR("https://shop.example/r/7")
 	page := r.HTML()
 	for _, want := range []string{"<title>INV &lt;1&gt;</title>", "size: 58mm 297mm", "width: 48mm", "Shop &amp; Co", `<td class="right">10.00</td>`,
-		`<table class="bold">`, `<img src="/logo.png"`, `class="text strike"`} {
+		`<table class="bold">`, `<img src="/logo.png"`, `class="text strike"`, `<div class="qr"><svg`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}

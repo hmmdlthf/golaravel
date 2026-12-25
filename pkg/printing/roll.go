@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"html"
 	"strings"
+
+	"github.com/hmmdlthf/golaravel/pkg/qrcode"
 )
 
 // Roll is one or more receipts for a roll of paper.
@@ -36,6 +38,7 @@ type block struct {
 	Strike  bool     `json:"strike,omitempty"`
 	Columns []column `json:"columns,omitempty"`
 	Lines   int      `json:"lines,omitempty"`
+	Value   string   `json:"value,omitempty"`
 	Src     string   `json:"src,omitempty"` // image: its address; the client puts the picture in "image"
 	MaxW    float64  `json:"maxWidthMM,omitempty"`
 	MaxH    float64  `json:"maxHeightMM,omitempty"`
@@ -132,6 +135,17 @@ func (r *Roll) Image(src string) *Roll {
 	return r.add(block{Type: "image", Src: src, Align: "center", MaxW: float64(r.widthMM-8) * .6, MaxH: 22}, nil)
 }
 
+// QR adds a centred QR code. An empty value, or one too long for a code, adds nothing.
+func (r *Roll) QR(value string) *Roll {
+	if value == "" || len(value) > maxQR {
+		return r
+	}
+	return r.add(block{Type: "qr", Value: value}, nil)
+}
+
+// maxQR is the most bytes of a QR code at the correction level the printed ones use.
+const maxQR = 2331
+
 // Drawer opens the cash drawer after printing. The print dialog cannot do it.
 func (r *Roll) Drawer() *Roll { return r.add(block{Type: "drawer"}, nil) }
 
@@ -173,6 +187,7 @@ body { margin: 0; color: #000; font: %dpx/1.35 ui-monospace, Menlo, Consolas, mo
 .strike { text-decoration: line-through }
 table { width: 100%%; border-collapse: collapse; table-layout: fixed } td { vertical-align: top; padding: 1px 0; overflow-wrap: anywhere; white-space: pre-wrap }
 hr { border: 0; border-top: 1px dashed #000; margin: 6px 0 }
+.qr svg { display: block; width: 50%%; height: auto; margin: 4px auto }
 img { display: block; margin: 0 auto 4px; max-width: 60%%; max-height: 22mm }
 </style></head><body>`, html.EscapeString(r.title), RollCSS(r.widthMM), font, body)
 	for _, s := range r.sheets {
@@ -241,6 +256,10 @@ func (b block) html(out *strings.Builder) {
 		out.WriteString("<hr>")
 	case "space":
 		fmt.Fprintf(out, `<div style="height:%.2fem"></div>`, float64(max(b.Lines, 1))*1.35)
+	case "qr":
+		if svg, err := qrcode.SVG(b.Value); err == nil {
+			out.WriteString(`<div class="qr">` + svg + `</div>`)
+		}
 	case "image":
 		fmt.Fprintf(out, `<img src="%s" alt="">`, html.EscapeString(b.Src))
 	}
