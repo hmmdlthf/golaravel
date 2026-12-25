@@ -178,6 +178,15 @@ func Run(t *testing.T, store ledger.Store) {
 		if err != nil || n != 2 || len(list) != 2 || len(list[0].Entries) != 2 {
 			t.Fatalf("by ref: %d %v", n, err)
 		}
+		if _, err := l.Post(ctx, ledger.Transaction{Key: "off:1", Description: "Rent 50% off",
+			Entries: []ledger.Entry{ledger.Debit(cash.ID, 5, "EUR"), ledger.Credit(sales.ID, 5, "EUR")}}); err != nil {
+			t.Fatal(err)
+		}
+		for search, want := range map[string]int{"rent 50%": 1, "50_ off": 0, "SALE:2": 1, "nothing like it": 0} {
+			if _, n, err := l.Transactions(ctx, ledger.TxQuery{Search: search}); err != nil || n != want {
+				t.Fatalf("search %q: %d, want %d (%v)", search, n, want, err)
+			}
+		}
 	})
 
 	t.Run("statement", func(t *testing.T) {
@@ -197,6 +206,9 @@ func Run(t *testing.T, store ledger.Store) {
 		post("mar-1", day(5), 300)
 		post("clawback", day(20), -100) // a refund after the commission
 		post("apr", day(1).AddDate(0, 1, 0), 50)
+		if all, err := l.Statement(ctx, acct.ID, "USD", time.Time{}, time.Time{}); err != nil || all.Opening != 0 || all.Closing != 1250 {
+			t.Fatalf("statement from the start: %+v %v", all, err)
+		}
 		st, err := l.Statement(ctx, acct.ID, "USD", day(1), day(1).AddDate(0, 1, 0))
 		if err != nil {
 			t.Fatal(err)

@@ -164,12 +164,19 @@ func (s *MemoryStore) TransactionByKey(_ context.Context, tenant, key string) (*
 	return nil, ErrNotFound
 }
 
+func matches(t *Transaction, search string) bool {
+	search = strings.ToLower(search)
+	return strings.Contains(strings.ToLower(t.Description), search) || strings.Contains(strings.ToLower(t.Ref), search) ||
+		strings.Contains(strings.ToLower(t.Key), search)
+}
+
 func (s *MemoryStore) Transactions(_ context.Context, q TxQuery) ([]*Transaction, int, error) {
 	s.mu.Lock()
 	var out []*Transaction
 	for _, t := range s.txs {
 		if !(q.AllTenants || t.TenantID == q.TenantID) || (q.Ref != "" && t.Ref != q.Ref) ||
 			(q.ReversalOf != "" && t.ReversalOf != q.ReversalOf) ||
+			(q.Search != "" && !matches(t, q.Search)) ||
 			(!q.From.IsZero() && t.PostedAt.Before(q.From)) || (!q.To.IsZero() && !t.PostedAt.Before(q.To)) {
 			continue
 		}

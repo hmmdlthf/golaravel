@@ -359,6 +359,9 @@ func (s *SQLStore) TransactionByKey(ctx context.Context, tenant, key string) (*T
 	return s.one(ctx, "tenant_id = ? AND idem_key = ?", tenant, key)
 }
 
+// likeEscaper keeps % and _ in a search literal.
+var likeEscaper = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+
 func (s *SQLStore) Transactions(ctx context.Context, q TxQuery) ([]*Transaction, int, error) {
 	var w where
 	if !q.AllTenants {
@@ -366,6 +369,10 @@ func (s *SQLStore) Transactions(ctx context.Context, q TxQuery) ([]*Transaction,
 	}
 	if q.Ref != "" {
 		w.add("ref = ?", q.Ref)
+	}
+	if q.Search != "" {
+		like := "%" + likeEscaper.Replace(strings.ToLower(q.Search)) + "%"
+		w.add("(LOWER(description) LIKE ? ESCAPE '!' OR LOWER(ref) LIKE ? ESCAPE '!' OR LOWER(idem_key) LIKE ? ESCAPE '!')", like, like, like)
 	}
 	if q.ReversalOf != "" {
 		w.add("reversal_of = ?", q.ReversalOf)
