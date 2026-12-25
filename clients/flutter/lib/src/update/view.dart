@@ -137,7 +137,9 @@ class AppUpdateGate extends StatelessWidget {
                 enabled: !required,
                 child: Column(children: [
                   if (bar) KeyedSubtree(key: const ValueKey('update'), child: _bar(update)),
-                  Expanded(key: const ValueKey('app'), child: _below(bar)),
+                  // its own container: an app's routes hide what was drawn before
+                  // them from screen readers, which would be the bar
+                  Expanded(key: const ValueKey('app'), child: Semantics(container: true, child: _below(bar))),
                 ]),
               ),
             ),

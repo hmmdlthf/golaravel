@@ -100,6 +100,10 @@ class AppUpdateController extends ChangeNotifier with WidgetsBindingObserver {
   /// not appear between two steps of the same work.
   final Duration settle;
 
+  /// Called just before the page reloads, e.g. to put the screen the user is
+  /// on in the address, so that the new version opens there.
+  VoidCallback? beforeReload;
+
   final Future<void> Function() _reload;
   final http.Client _client;
   final bool _ownClient;
@@ -253,6 +257,7 @@ class AppUpdateController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       if (isWeb) {
         if (await check()) {
+          beforeReload?.call();
           await _reload();
         } else {
           _unreachable = true;

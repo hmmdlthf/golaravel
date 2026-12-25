@@ -78,11 +78,13 @@ void main() {
     await tester.pump();
     expect(find.text('A new version is ready'), findsOneWidget);
     expect(find.text('typed'), findsOneWidget, reason: 'the app keeps its state');
+    expect(find.semantics.byLabel('Reload'), findsOne, reason: 'screen readers reach it');
     expect(done, isEmpty, reason: 'it never reloads by itself');
 
+    updates.beforeReload = () => done.add('before');
     await tester.tap(find.text('Reload'));
     await tester.pump();
-    expect(done, ['reload']);
+    expect(done, ['before', 'reload']);
     await end(tester, updates);
   });
 
