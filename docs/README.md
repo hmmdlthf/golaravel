@@ -275,3 +275,6 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 44. **[Website Visitors (pkg/visits)](./visits.md)**
    - Where people come from, what they look at and at which step they stop, without a third party
    - Funnels, form fields, goals from the server, and what is never recorded
+
+45. **[Receipts and Tickets (pkg/printing)](./printing.md)**
+   - One builder for the browser's print dialog and for printing without one, through TraySpool

@@ -11,10 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Apps that work offline.** `flutter.Options.Offline` lets a Flutter web app open when the server can't be reached.
-  `pkg/mirror` with the Dart `Mirror` keeps a searchable copy of a server list on the device and fetches only what
-  changed. The Dart `Outbox` keeps what could not be sent until the server has it, and `OfflineStore` is the storage
-  under both (IndexedDB on the web, files elsewhere). See [docs/offline-apps.md](docs/offline-apps.md).
+- **Receipts and tickets: `pkg/printing`.** Build a receipt once with `NewRoll(80).Text(…).Pair(…)`; `HTML()` is a page of
+  the paper's real size for the browser's print dialog, and holds the same receipt for TraySpool, which prints it without
+  a dialog. `BridgeScript` lets other pages print through TraySpool. See [docs/printing.md](docs/printing.md).
 - **Website visitors: `pkg/visits`.** Where people come from, what they look at and at which step of a funnel they stop,
   in the app's own database: a small script, a first-party cookie, goals from the server, and reports. No IP address and
   nothing typed in a form is recorded, and browsers that ask not to be tracked are left out. See
@@ -73,6 +72,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Flutter web, `flutter.Options.FS`**: `ServeWeb` serves a build compiled into the binary (`embed.FS`) like one on disk.
 - **Flutter web, `AppLoading`** (Flutter package): `hold()` keeps the page's loading screen after the app's first frame
   until `release()`, for apps that still fetch their data then.
+- **Apps that work offline.** `flutter.Options.Offline` lets a Flutter web app open when the server can't be reached.
+  `pkg/mirror` with the Dart `Mirror` keeps a searchable copy of a server list on the device and fetches only what
+  changed. The Dart `Outbox` keeps what could not be sent until the server has it, and `OfflineStore` is the storage
+  under both (IndexedDB on the web, files elsewhere). See [docs/offline-apps.md](docs/offline-apps.md).
 
 ### Fixed
 
