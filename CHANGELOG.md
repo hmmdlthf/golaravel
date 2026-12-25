@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the app's own database: a small script, a first-party cookie, goals from the server, and reports. No IP address and
   nothing typed in a form is recorded, and browsers that ask not to be tracked are left out. See
   [docs/visits.md](docs/visits.md).
+- **Money a platform collects for others: `pkg/wallet`.** Customers pay into the platform's own gateway, each shop sees
+  what is theirs (on hold, available, on the way), and the money is sent on when they ask, or daily, weekly or monthly.
+  Refunds, fees, corrections, test money apart from real money, and no real money until someone records that the
+  platform may hold it. See [docs/wallet.md](docs/wallet.md).
+- **Gateway accounts opened for others: `pkg/payment/merchants`.** A shop applies, the platform opens the account at the
+  provider (by hand, or by API through a `Provider`), and the keys go straight onto the shop's own gateway. See
+  [docs/merchants.md](docs/merchants.md).
+- **Payments**: `Manager.IssueGateway` saves a gateway whose keys the provider handed out for its owner.
+- **Ledger**: `Transaction.Floor` refuses one posting that would take an account below a value.
 - **Outside couriers: `pkg/courier`.** Book a parcel, print its label, ask for a pickup and read where it is and what the
   courier collected, through one `Courier` interface. `courier/koombiyo` is the first (Koombiyo Delivery, Sri Lanka),
   with its cities and districts, `courier.Guess` to find the city in an address, and `couriertest` to test without an
@@ -79,6 +88,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Payments**: the page that posts a customer to a gateway now names the site it comes from (`strict-origin`), without
+  the payment's address. PayHere refuses checkouts that don't come from an approved domain.
+- **Payments**: a gateway without a connection test for the keys given (PayHere without a business app) can go live
+  without skipping a step of the checklist.
 - **Ledger: a `Statement` from the beginning (zero `from`)** started with the closing balance instead of zero, so its
   running balance was wrong.
 - **Flutter web: no empty page while the app loads.** The loading screen left after 3.5 seconds, ready or not. It now
