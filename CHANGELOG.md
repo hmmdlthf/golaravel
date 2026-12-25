@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Themes for admin panels and apps: `pkg/paneltheme`.** A look as plain data (colours for light and dark mode, side
+  menu, top bar, fonts, corners, button shape, spacing), ten ready-made themes, `Readable` to keep text easy to read,
+  `Picture` for a small preview, and `Write`, which has an AI make a theme from a description through any `ai.Provider`.
+  See [docs/panel-themes.md](docs/panel-themes.md).
 - **Product descriptions with AI: `pkg/ai/describe`.** `describe.Write` turns a name, known facts and the owner's
   notes into a description, a search title and a search description, in any language, through any `ai.Provider`.
 - **Prompts for product photos: `pkg/ai/photoprompt`.** Fills a designer's photo style, the shop's colours, the
