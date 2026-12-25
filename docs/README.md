@@ -267,3 +267,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - How an admin panel looks, as plain data: colours, fonts, corners, spacing, light and dark
    - Ready-made themes, a check that keeps text readable, a small picture of any theme
    - `Write`: an AI makes a theme from a few words
+
+43. **[Outside Couriers (pkg/courier)](./couriers.md)**
+   - Book, label, track and cancel parcels; ask for a pickup
+   - Koombiyo (Sri Lanka), and a stand-in server for tests

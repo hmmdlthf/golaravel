@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **API keys for an API you sell: `pkg/apikeys`.** Keys of an account instead of a person, with scopes, a speed limit
   per key, a check of the account's plan on every request, and one JSON shape for lists and errors. See
   [docs/api-keys.md](docs/api-keys.md).
+- **Outside couriers: `pkg/courier`.** Book a parcel, print its label, ask for a pickup and read where it is and what the
+  courier collected, through one `Courier` interface. `courier/koombiyo` is the first (Koombiyo Delivery, Sri Lanka),
+  with its cities and districts, `courier.Guess` to find the city in an address, and `couriertest` to test without an
+  account. See [docs/couriers.md](docs/couriers.md).
 - **Themes for admin panels and apps: `pkg/paneltheme`.** A look as plain data (colours for light and dark mode, side
   menu, top bar, fonts, corners, button shape, spacing), ten ready-made themes, `Readable` to keep text easy to read,
   `Picture` for a small preview, and `Write`, which has an AI make a theme from a description through any `ai.Provider`.
