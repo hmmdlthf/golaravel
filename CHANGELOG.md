@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See [docs/app-updates.md](docs/app-updates.md).
 - **`appupdate`**: rules for Windows, macOS and Linux and per app and platform (`till:android`), `LoadEnv` to read them
   from environment variables, and `QueryFrom`.
+- **Seals and business papers: `pkg/brandkit`.** Company, secretary and director seals, address and Paid stamps, business
+  cards (also ten on an A4), letterheads (PDF and Word), envelopes and email signatures, from plain designs kept as data.
+- **Print files: `pkg/artwork`.** Shapes, pictures, QR codes and text in Latin, Sinhala, Tamil and Arabic letters, straight
+  or around a circle, saved as SVG, PNG or PDF with bleed. See [docs/brand-kit.md](docs/brand-kit.md).
 - **Print designs: `pkg/printdesign`.** Describe what a printed document can show, and users choose which details appear,
   where, in what order, in which words and how big, and add texts and QR codes of their own.
   See [docs/print-designs.md](docs/print-designs.md).
