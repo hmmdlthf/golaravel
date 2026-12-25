@@ -1,6 +1,6 @@
 // Package backupcmd holds Artisan commands for pkg/backup:
 //
-//	backup:run    [-label "before v1.2.0"]
+//	backup:run    [-label "before v1.2.0"] [-local] [-database-only]
 //	backup:list   [-max-age 26h]
 //	backup:check
 //
@@ -48,10 +48,19 @@ func Commands(c Config) []*artisan.Command {
 func (c Config) Run(args []string) error {
 	fs := flag.NewFlagSet("backup:run", flag.ContinueOnError)
 	label := fs.String("label", "", "added to the file names")
+	local := fs.Bool("local", false, "keep it on this server only (before a migration, when a bucket that is down must not stop it)")
+	databaseOnly := fs.Bool("database-only", false, "without the folders of files")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	res, err := c.Backup.Run(context.Background(), *label)
+	b := *c.Backup
+	if *local {
+		b.Offsite = nil
+	}
+	if *databaseOnly {
+		b.Files = nil
+	}
+	res, err := b.Run(context.Background(), *label)
 	if res != nil {
 		fmt.Fprintf(c.out(), "database: %s (%s)\n", res.Database, storagecmd.HumanBytes(res.DatabaseSize))
 		if res.Files != "" {
@@ -63,7 +72,7 @@ func (c Config) Run(args []string) error {
 	}
 	if res.Offsite {
 		fmt.Fprintln(c.out(), "copied off the server")
-	} else {
+	} else if !*local {
 		fmt.Fprintln(c.out(), "WARNING: only on this server; set up a copy somewhere else")
 	}
 	if res.Removed > 0 {

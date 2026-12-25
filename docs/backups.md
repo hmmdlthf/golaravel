@@ -44,7 +44,8 @@ for _, c := range backupcmd.Commands(backupcmd.Config{Backup: b, CheckQuery: "SE
 
 | Command | What it does |
 | --- | --- |
-| `backup:run [-label "before v1.2.0"]` | Makes a backup. Run it daily, and before every migration. |
+| `backup:run [-label "before v1.2.0"]` | Makes a backup. Run it daily. |
+| `backup:run -local -database-only -label "before v1.2.0"` | The quick kind to make before a migration: no files, no copy off the server. |
 | `backup:list [-max-age 26h]` | Lists the local backups. With `-max-age` it fails when the newest is older: run it from a monitor. |
 | `backup:check` | Restores the newest backup into a database of its own, runs `CheckQuery` there, and drops it. Run it weekly. |
 
