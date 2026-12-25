@@ -25,6 +25,9 @@ type Style struct {
 	// Summary tells the shop owner what the pictures look like. It is not
 	// part of the prompt.
 	Summary string `json:"summary,omitempty"`
+	// Image is the address of an example picture in this style, to choose by.
+	// It is not part of the prompt.
+	Image string `json:"image,omitempty"`
 
 	Scene      string `json:"scene"`
 	Background string `json:"background,omitempty"`
