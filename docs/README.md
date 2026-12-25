@@ -215,6 +215,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Accounting on top of it: chart of accounts, journal, invoices, reports ([pkg/books](./books.md))
 
 32. **[Invoices & Credit Notes (pkg/invoice)](./invoices.md)**
+33. **[Outside Couriers (pkg/courier)](./couriers.md)**
    - Issuers with gapless number sequences, tax (inclusive, exclusive, reverse charge)
    - Draft → open → paid / void / uncollectible, idempotent payments, credit notes
    - Events, templ HTML and Chrome PDF rendering, per-tenant issuers
