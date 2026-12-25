@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **API keys for an API you sell: `pkg/apikeys`.** Keys of an account instead of a person, with scopes, a speed limit
   per key, a check of the account's plan on every request, and one JSON shape for lists and errors. See
   [docs/api-keys.md](docs/api-keys.md).
+- **Seals and business papers: `pkg/brandkit`.** Company, secretary and director seals, address and Paid stamps, business
+  cards (also ten on an A4), letterheads (PDF and Word), envelopes and email signatures, from plain designs kept as data.
+- **Print files: `pkg/artwork`.** Shapes, pictures, QR codes and text in Latin, Sinhala, Tamil and Arabic letters, straight
+  or around a circle, saved as SVG, PNG or PDF with bleed. See [docs/brand-kit.md](docs/brand-kit.md).
 - **Print designs: `pkg/printdesign`.** Describe what a printed document can show, and users choose which details appear,
   where, in what order, in which words and how big, and add texts and QR codes of their own.
   See [docs/print-designs.md](docs/print-designs.md).
