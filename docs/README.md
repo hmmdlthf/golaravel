@@ -287,5 +287,8 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 47. **[Confirming an Email First (pkg/pending)](./pending.md)**
    - Holds a sign-up or other request until the emailed link is confirmed
 
-48. **[Seals, Business Papers and Artwork (pkg/brandkit, pkg/artwork)](./brand-kit.md)**
+48. **[Print Designs (pkg/printdesign)](./print-designs.md)**
+   - Users choose what a receipt, invoice or label shows, where, in which words and how big
+
+49. **[Seals, Business Papers and Artwork (pkg/brandkit, pkg/artwork)](./brand-kit.md)**
    - Seals, stamps, business cards, letterheads and email signatures; print files in SVG, PNG and PDF with Sinhala, Tamil and Arabic text
