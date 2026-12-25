@@ -530,9 +530,11 @@ type TxQuery struct {
 	AccountID  string
 	Ref        string
 	ReversalOf string
-	From, To   time.Time // on PostedAt, To exclusive
-	Limit      int
-	Offset     int
+	// Search matches part of the description, reference or key, in any case.
+	Search   string
+	From, To time.Time // on PostedAt, To exclusive
+	Limit    int
+	Offset   int
 	// set by the ledger
 	TenantID   string
 	AllTenants bool
@@ -684,9 +686,11 @@ func (l *Ledger) Statement(ctx context.Context, accountID, currency string, from
 		return nil, err
 	}
 	cur := strings.ToUpper(currency)
-	open, err := l.Balance(ctx, accountID, cur, from)
-	if err != nil {
-		return nil, err
+	open := Balance{}
+	if !from.IsZero() { // a zero time would count everything, not nothing
+		if open, err = l.Balance(ctx, accountID, cur, from); err != nil {
+			return nil, err
+		}
 	}
 	lines, err := l.store.Lines(ctx, accountID, cur, from, to)
 	if err != nil {

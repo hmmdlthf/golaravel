@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   menu, top bar, fonts, corners, button shape, spacing), ten ready-made themes, `Readable` to keep text easy to read,
   `Picture` for a small preview, and `Write`, which has an AI make a theme from a description through any `ai.Provider`.
   See [docs/panel-themes.md](docs/panel-themes.md).
+- **Accounting (`pkg/books`)**: a chart of accounts, a journal, money in and out, bills, transfers between accounts and
+  currencies, closed periods, and reports (profit and loss, balance sheet, trial balance), per owner, on `pkg/ledger`.
+  `SyncInvoice` records an invoice with its payments, credit notes, refunds and write-offs, for its seller or its
+  buyer. See [docs/books.md](docs/books.md).
+- **Ledger**: `TxQuery.Search`.
 - **Page titles, icons and link previews: `pkg/seo`.** `seo.Page` writes the head tags that search engines, browser
   tabs and messaging apps read, `seo.Apply` puts them in a finished document (a theme's page, a build's index.html),
   and `seo.ShareImage` makes the 1200 × 630 JPEG of a link preview. See [docs/seo.md](docs/seo.md).
@@ -59,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Ledger: a `Statement` from the beginning (zero `from`)** started with the closing balance instead of zero, so its
+  running balance was wrong.
 - **Flutter web: no empty page while the app loads.** The loading screen left after 3.5 seconds, ready or not. It now
   stays until the app's first frame, and offers a Reload link when the app cannot be downloaded or takes 45 seconds.
 - **Flutter web: reloads no longer download the whole app.** `ServeWeb` sent the build uncompressed and forbade
