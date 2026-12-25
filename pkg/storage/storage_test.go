@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -264,6 +265,10 @@ func TestStorage_S3Driver_And_SigV4(t *testing.T) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
+			if sum := r.Header.Get("x-amz-content-sha256"); sum != "" && sum != "UNSIGNED-PAYLOAD" && sum != sha256Hex(data) {
+				http.Error(w, "XAmzContentSHA256Mismatch", http.StatusBadRequest)
+				return
+			}
 			contentType := r.Header.Get("Content-Type")
 			if contentType == "" {
 				contentType = "application/octet-stream"
@@ -338,6 +343,29 @@ func TestStorage_S3Driver_And_SigV4(t *testing.T) {
 	}
 	if !bytes.Equal(got, payload) {
 		t.Fatalf("content mismatch, expected %s, got %s", payload, got)
+	}
+
+	// A file is streamed from where it stands, and stays open for its owner
+	f, err := os.Create(filepath.Join(t.TempDir(), "big.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	big := bytes.Repeat([]byte("0123456789"), 300_000)
+	if _, err := f.Write(append([]byte("skip"), big...)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Seek(4, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.PutReader("backups/big.bin", f); err != nil {
+		t.Fatalf("S3 PutReader failed: %v", err)
+	}
+	if got, err := driver.Get("backups/big.bin"); err != nil || !bytes.Equal(got, big) {
+		t.Fatalf("streamed file: %d bytes, %v", len(got), err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("the file was closed by PutReader: %v", err)
 	}
 
 	// Test 2: Size & LastModified & MimeType
