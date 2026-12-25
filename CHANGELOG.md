@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Money a platform collects for others: `pkg/wallet`.** Customers pay into the platform's own gateway, each shop sees
+  what is theirs (on hold, available, on the way), and the money is sent on when they ask, or daily, weekly or monthly.
+  Refunds, fees, corrections, test money apart from real money, and no real money until someone records that the
+  platform may hold it. See [docs/wallet.md](docs/wallet.md).
+- **Gateway accounts opened for others: `pkg/payment/merchants`.** A shop applies, the platform opens the account at the
+  provider (by hand, or by API through a `Provider`), and the keys go straight onto the shop's own gateway. See
+  [docs/merchants.md](docs/merchants.md).
+- **Payments**: `Manager.IssueGateway` saves a gateway whose keys the provider handed out for its owner.
+- **Ledger**: `Transaction.Floor` refuses one posting that would take an account below a value.
 - **Themes for admin panels and apps: `pkg/paneltheme`.** A look as plain data (colours for light and dark mode, side
   menu, top bar, fonts, corners, button shape, spacing), ten ready-made themes, `Readable` to keep text easy to read,
   `Picture` for a small preview, and `Write`, which has an AI make a theme from a description through any `ai.Provider`.
@@ -64,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Payments**: the page that posts a customer to a gateway now names the site it comes from (`strict-origin`), without
+  the payment's address. PayHere refuses checkouts that don't come from an approved domain.
+- **Payments**: a gateway without a connection test for the keys given (PayHere without a business app) can go live
+  without skipping a step of the checklist.
 - **Ledger: a `Statement` from the beginning (zero `from`)** started with the closing balance instead of zero, so its
   running balance was wrong.
 - **Flutter web: no empty page while the app loads.** The loading screen left after 3.5 seconds, ready or not. It now

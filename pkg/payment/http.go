@@ -187,7 +187,9 @@ func WriteAction(w http.ResponseWriter, r *http.Request, a *Action) error {
 	case ActionPostForm:
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		// the origin only: PayHere, for one, accepts a checkout only from a
+		// domain it approved, and the payment's id stays out of it
+		w.Header().Set("Referrer-Policy", "strict-origin")
 		_, err := io.WriteString(w, AutoPostPage(a.URL, a.Fields))
 		return err
 	case ActionClientSecret:

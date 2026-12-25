@@ -131,7 +131,11 @@ func (m *Manager) checklist(ctx context.Context, cfg *GatewayConfig, d *Driver, 
 	} else if t, ok := gw.(ConnectionTester); !ok {
 		conn.Done, conn.Required = true, false
 		conn.Detail = d.Label + " has no connection test; check the keys in its dashboard."
-	} else if err := t.TestConnection(ctx); err != nil {
+	} else if err := t.TestConnection(ctx); errors.Is(err, ErrNotSupported) {
+		// PayHere without a business app: nothing to call
+		conn.Done, conn.Required = true, false
+		conn.Detail = strings.TrimPrefix(err.Error(), ErrNotSupported.Error()+": ")
+	} else if err != nil {
 		conn.Detail = err.Error()
 	} else {
 		conn.Done, conn.Detail = true, "Test connection succeeded."
@@ -275,6 +279,40 @@ func (m *Manager) OverrideCheck(ctx context.Context, gatewayID, key, by, reason 
 	}
 	_ = m.events.Dispatch(EventCheckOverridden, o)
 	return nil
+}
+
+// IssueGateway saves a gateway whose keys the provider handed out for this
+// owner, in ctx's scope: a shop's own account that the platform opened for
+// it. The sandbox steps of the go-live checklist make no sense there, so
+// they are recorded as done by hand, by whom and why; the live keys must
+// still be complete, belong to live mode, and be accepted by the provider
+// when it has a connection test.
+func (m *Manager) IssueGateway(ctx context.Context, g *GatewayConfig, by, reason string) error {
+	if strings.TrimSpace(by) == "" || strings.TrimSpace(reason) == "" {
+		return errors.New("payment: issuing a gateway needs who and why")
+	}
+	var done []CheckOverride
+	return m.saveGateway(ctx, g, func(g *GatewayConfig) {
+		if g.Mode != ModeLive {
+			return // in test mode the owner still has the sandbox steps to do
+		}
+		if g.State == nil {
+			g.State = map[string]string{}
+		}
+		for _, key := range []string{CheckWebhook, CheckSandboxPayment, CheckSandboxRefund, CheckSandboxPayout} {
+			if g.State[stateOverridePrefix+key] != "" {
+				continue
+			}
+			o := CheckOverride{GatewayID: g.ID, Key: key, By: by, Reason: reason, At: time.Now()}
+			b, _ := json.Marshal(o)
+			g.State[stateOverridePrefix+key] = string(b)
+			done = append(done, o)
+		}
+	}, func() {
+		for _, o := range done {
+			_ = m.events.Dispatch(EventCheckOverridden, o)
+		}
+	})
 }
 
 // ClearOverride removes an override.
