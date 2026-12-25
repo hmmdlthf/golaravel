@@ -75,6 +75,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
     - Built-in Middlewares (CSRF, CORS, RateLimiter, SecureHeaders)
     - Signed, expiring links (`pkg/auth/signed`; see **[Signed URLs](./signed-urls.md)**)
     - JWT revocation, personal access tokens and logout everywhere (`pkg/auth/tokens`; see **[Access tokens](./access-tokens.md)**)
+    - Keys, scopes and limits for an API you sell to customers (`pkg/apikeys`; see **[API keys](./api-keys.md)**)
     - Sign in as another user, session only (`pkg/auth/impersonate`; see **[Impersonation](./impersonation.md)**)
     - Password confirmation for sessions and tokens (`pkg/auth/confirm`; see **[Password confirmation](./password-confirmation.md)**)
     - Login, two-factor, reset and verification logic shared by JSON and HTML transports (`auth.Accounts`; see **[Accounts](./accounts.md)**)
