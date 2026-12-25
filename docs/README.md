@@ -267,7 +267,15 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Ready-made themes, a check that keeps text readable, a small picture of any theme
    - `Write`: an AI makes a theme from a few words
 
-43. **[Receipts and Tickets (pkg/printing)](./printing.md)**
+43. **[Outside Couriers (pkg/courier)](./couriers.md)**
+   - Book, label, track and cancel parcels; ask for a pickup
+   - Koombiyo (Sri Lanka), and a stand-in server for tests
+
+44. **[Website Visitors (pkg/visits)](./visits.md)**
+   - Where people come from, what they look at and at which step they stop, without a third party
+   - Funnels, form fields, goals from the server, and what is never recorded
+
+45. **[Receipts and Tickets (pkg/printing)](./printing.md)**
    - One builder for the browser's print dialog and for printing without one, through TraySpool
 
 44. **[Print Designs (pkg/printdesign)](./print-designs.md)**
