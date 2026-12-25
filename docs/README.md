@@ -269,3 +269,6 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 
 43. **[Receipts and Tickets (pkg/printing)](./printing.md)**
    - One builder for the browser's print dialog and for printing without one, through TraySpool
+
+44. **[Print Designs (pkg/printdesign)](./print-designs.md)**
+   - Users choose what a receipt, invoice or label shows, where, in which words and how big
