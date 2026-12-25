@@ -151,6 +151,17 @@ class AppUpdateController extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(check());
   }
 
+  /// Stops asking, until [start].
+  void stop() {
+    if (_started) WidgetsBinding.instance.removeObserver(this);
+    _started = false;
+    _poll?.cancel();
+    _settling?.cancel();
+    _settling = null;
+    _reminder?.cancel();
+    _laterKey = null;
+  }
+
   /// Keeps the message back while the user has unfinished work that a reload
   /// would lose, such as a sale. Call the result once it is done.
   VoidCallback hold() {
@@ -281,11 +292,8 @@ class AppUpdateController extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    stop();
     _disposed = true;
-    if (_started) WidgetsBinding.instance.removeObserver(this);
-    _poll?.cancel();
-    _settling?.cancel();
-    _reminder?.cancel();
     if (_ownClient) _client.close();
     super.dispose();
   }
