@@ -287,6 +287,9 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 47. **[Confirming an Email First (pkg/pending)](./pending.md)**
    - Holds a sign-up or other request until the emailed link is confirmed
 
-48. **[App Updates (pkg/appupdate)](./app-updates.md)**
+48. **[Print Designs (pkg/printdesign)](./print-designs.md)**
+   - Users choose what a receipt, invoice or label shows, where, in which words and how big
+
+49. **[App Updates (pkg/appupdate)](./app-updates.md)**
    - "A new version is ready" with a Reload button in web apps
    - Offered and required updates of installed apps
