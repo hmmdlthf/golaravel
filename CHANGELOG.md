@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`flutter.Options.PageUsing` and `LoadingUsing`**: one Flutter build shows each host's own title, icon, link preview
   and loading screen. The loading screen now escapes its texts and drops unsafe colours.
 - `imaging.Enlarge` scales a picture up, which `Resize` never does.
+- **Payments customers report on an invoice: `pkg/invoice/proofs`.** They send the amount, the reference and photos or
+  PDFs of the receipts, as often as they need for one invoice. Staff accept, which records the payment once, or reject
+  with a reason. See [docs/invoices.md](docs/invoices.md).
 - **Product descriptions with AI: `pkg/ai/describe`.** `describe.Write` turns a name, known facts and the owner's
   notes into a description, a search title and a search description, in any language, through any `ai.Provider`.
 - **Prompts for product photos: `pkg/ai/photoprompt`.** Fills a designer's photo style, the shop's colours, the
