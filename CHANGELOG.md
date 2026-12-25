@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Apps that work offline.** `flutter.Options.Offline` lets a Flutter web app open when the server can't be reached.
+  `pkg/mirror` with the Dart `Mirror` keeps a searchable copy of a server list on the device and fetches only what
+  changed. The Dart `Outbox` keeps what could not be sent until the server has it, and `OfflineStore` is the storage
+  under both (IndexedDB on the web, files elsewhere). See [docs/offline-apps.md](docs/offline-apps.md).
 - **Themes for admin panels and apps: `pkg/paneltheme`.** A look as plain data (colours for light and dark mode, side
   menu, top bar, fonts, corners, button shape, spacing), ten ready-made themes, `Readable` to keep text easy to read,
   `Picture` for a small preview, and `Write`, which has an AI make a theme from a description through any `ai.Provider`.

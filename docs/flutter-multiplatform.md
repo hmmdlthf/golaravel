@@ -56,6 +56,7 @@ GoLaravel includes `flutter.ServeWeb()`, which:
 - Shows a loading screen (`LoadingConfig`) until the app's first frame. If your app still fetches data then, call
   `AppLoading.hold()` before the first frame and `AppLoading.release()` when there is something to show
   (`package:golaravel`, `clients/flutter`), and the same screen stays until that moment.
+- Lets the app open without a connection when you set `Options.Offline`: see [Apps That Work Offline](./offline-apps.md).
 - Serves a build compiled into the binary when you set `Options.FS` instead of `DistDir`.
 
 ```go
