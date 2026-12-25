@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cards (also ten on an A4), letterheads (PDF and Word), envelopes and email signatures, from plain designs kept as data.
 - **Print files: `pkg/artwork`.** Shapes, pictures, QR codes and text in Latin, Sinhala, Tamil and Arabic letters, straight
   or around a circle, saved as SVG, PNG or PDF with bleed. See [docs/brand-kit.md](docs/brand-kit.md).
+- **Receipts and tickets: `pkg/printing`.** Build a receipt once with `NewRoll(80).Text(…).Pair(…)`; `HTML()` is a page of
+  the paper's real size for the browser's print dialog, and holds the same receipt for TraySpool, which prints it without
+  a dialog. `BridgeScript` lets other pages print through TraySpool. See [docs/printing.md](docs/printing.md).
 - **Website visitors: `pkg/visits`.** Where people come from, what they look at and at which step of a funnel they stop,
   in the app's own database: a small script, a first-party cookie, goals from the server, and reports. No IP address and
   nothing typed in a form is recorded, and browsers that ask not to be tracked are left out. See

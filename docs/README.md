@@ -275,5 +275,8 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Where people come from, what they look at and at which step they stop, without a third party
    - Funnels, form fields, goals from the server, and what is never recorded
 
-45. **[Seals, Business Papers and Artwork (pkg/brandkit, pkg/artwork)](./brand-kit.md)**
+45. **[Receipts and Tickets (pkg/printing)](./printing.md)**
+   - One builder for the browser's print dialog and for printing without one, through TraySpool
+
+46. **[Seals, Business Papers and Artwork (pkg/brandkit, pkg/artwork)](./brand-kit.md)**
    - Seals, stamps, business cards, letterheads and email signatures; print files in SVG, PNG and PDF with Sinhala, Tamil and Arabic text
