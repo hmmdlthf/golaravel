@@ -130,6 +130,13 @@ type Transaction struct {
 	// now). It may be in the past, for a late webhook.
 	PostedAt  time.Time `json:"posted_at"`
 	CreatedAt time.Time `json:"created_at"`
+	// Floor refuses this posting (ErrInsufficientFunds) when it would leave
+	// an account's balance, on its normal side, below a value, by account id.
+	// It is checked with the accounts locked, so of two withdrawals made at
+	// once only what is there leaves. Unlike NoNegative it binds one posting:
+	// a wallet that refunds may take below zero still can't be overdrawn by
+	// a withdrawal. Not stored.
+	Floor map[string]int64 `json:"-"`
 	// Duplicate is set (not stored) when Post found the key already
 	// posted and returned the earlier transaction.
 	Duplicate bool `json:"-"`
@@ -355,7 +362,11 @@ func (l *Ledger) Post(ctx context.Context, tx Transaction) (*Transaction, error)
 	}
 	guard := func(balance func(accountID, currency string) (int64, error)) error {
 		for _, a := range accounts {
-			if !a.NoNegative {
+			floor, given := tx.Floor[a.ID]
+			if a.NoNegative && (!given || floor < 0) {
+				floor, given = 0, true
+			}
+			if !given {
 				continue
 			}
 			for cur := range touched(&tx, a.ID) {
@@ -363,7 +374,7 @@ func (l *Ledger) Post(ctx context.Context, tx Transaction) (*Transaction, error)
 				if err != nil {
 					return err
 				}
-				if normal(a.Type, net) < 0 {
+				if normal(a.Type, net) < floor {
 					return fmt.Errorf("%w: %s (%s)", ErrInsufficientFunds, a.Code, cur)
 				}
 			}
