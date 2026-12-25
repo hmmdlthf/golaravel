@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-var table = Style{Key: "table", Name: "Family table", Summary: "for the owner only",
+var table = Style{Key: "table", Name: "Family table", Summary: "for the owner only", Image: "/table.webp",
 	Scene: "The product on a wooden table.", Background: "A plain wall in {background}, with a touch of {accent}."}
 
 func TestBuild(t *testing.T) {
@@ -17,7 +17,7 @@ func TestBuild(t *testing.T) {
 			t.Errorf("misses %q:\n%s", want, got)
 		}
 	}
-	for _, no := range []string{"Category:", "Light:", "for the owner only", "{"} {
+	for _, no := range []string{"Category:", "Light:", "for the owner only", "table.webp", "{"} {
 		if strings.Contains(got, no) {
 			t.Errorf("has %q:\n%s", no, got)
 		}
