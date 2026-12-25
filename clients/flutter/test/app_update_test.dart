@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+// Flutter 3.47 deprecates this library for package:material_ui; it stays
+// until the package's Flutter floor (3.22) can use the replacement.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:golaravel/golaravel.dart';
@@ -78,11 +81,13 @@ void main() {
     await tester.pump();
     expect(find.text('A new version is ready'), findsOneWidget);
     expect(find.text('typed'), findsOneWidget, reason: 'the app keeps its state');
+    expect(find.semantics.byLabel('Reload'), findsOne, reason: 'screen readers reach it');
     expect(done, isEmpty, reason: 'it never reloads by itself');
 
+    updates.beforeReload = () => done.add('before');
     await tester.tap(find.text('Reload'));
     await tester.pump();
-    expect(done, ['reload']);
+    expect(done, ['before', 'reload']);
     await end(tester, updates);
   });
 

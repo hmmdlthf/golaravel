@@ -1,3 +1,6 @@
+// Flutter 3.47 deprecates this library for package:material_ui; it stays
+// until the package's Flutter floor (3.22) can use the replacement.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -137,7 +140,9 @@ class AppUpdateGate extends StatelessWidget {
                 enabled: !required,
                 child: Column(children: [
                   if (bar) KeyedSubtree(key: const ValueKey('update'), child: _bar(update)),
-                  Expanded(key: const ValueKey('app'), child: _below(bar)),
+                  // its own container: an app's routes hide what was drawn before
+                  // them from screen readers, which would be the bar
+                  Expanded(key: const ValueKey('app'), child: Semantics(container: true, child: _below(bar))),
                 ]),
               ),
             ),
