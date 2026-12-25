@@ -64,8 +64,11 @@ func TestBackendStoresValuesAndTTL(t *testing.T) {
 			t.Fatalf("%s: nested values: %v", name, m)
 		}
 
+		// a slow machine can take longer than the TTL between the two calls:
+		// a value may only be missing when its time is really up
+		put := time.Now()
 		_ = a.Put("short", "x", 30*time.Millisecond)
-		if _, ok := b.Get("short"); !ok {
+		if _, ok := b.Get("short"); !ok && time.Since(put) < 30*time.Millisecond {
 			t.Fatalf("%s: value missing before TTL", name)
 		}
 		time.Sleep(60 * time.Millisecond)
