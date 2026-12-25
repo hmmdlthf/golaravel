@@ -2,6 +2,8 @@ package storage
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"mime"
@@ -137,13 +139,62 @@ func (d *S3Driver) Put(path string, contents []byte) error {
 	return nil
 }
 
-// PutReader writes an io.Reader stream to the S3 bucket path.
+// PutReader writes an io.Reader stream to the S3 bucket path. A reader that
+// can seek (an *os.File) is streamed, so a large file isn't held in memory;
+// any other is read whole first, as S3 needs its size and checksum.
 func (d *S3Driver) PutReader(path string, r io.Reader) error {
+	if rs, ok := r.(io.ReadSeeker); ok {
+		return d.putSeeker(path, rs)
+	}
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return fmt.Errorf("storage: failed to read stream: %w", err)
 	}
 	return d.Put(path, data)
+}
+
+func (d *S3Driver) putSeeker(path string, r io.ReadSeeker) error {
+	start, err := r.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return fmt.Errorf("storage: failed to read stream: %w", err)
+	}
+	h := sha256.New()
+	size, err := io.Copy(h, r)
+	if err != nil {
+		return fmt.Errorf("storage: failed to read stream: %w", err)
+	}
+	if _, err := r.Seek(start, io.SeekStart); err != nil {
+		return fmt.Errorf("storage: failed to read stream: %w", err)
+	}
+	if size == 0 {
+		return d.Put(path, nil)
+	}
+	targetURL, err := d.buildURL(path)
+	if err != nil {
+		return err
+	}
+	// NopCloser: the caller closes its own file
+	req, err := http.NewRequest(http.MethodPut, targetURL.String(), io.NopCloser(io.LimitReader(r, size)))
+	if err != nil {
+		return fmt.Errorf("storage: failed to build put request: %w", err)
+	}
+	req.ContentLength = size
+	mimeType := mime.TypeByExtension(filepath.Ext(path))
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	req.Header.Set("Content-Type", mimeType)
+	signS3Hashed(req, hex.EncodeToString(h.Sum(nil)), d.cfg.AccessKey, d.cfg.SecretKey, d.cfg.Region, "s3", time.Now())
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("storage: put failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusNoContent {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("storage: s3 put failed with status %d: %s", resp.StatusCode, string(body))
+	}
+	return nil
 }
 
 // Get reads the file contents from S3.
