@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Whop payments: the `whop` driver.** One-off payments on Whop's checkout page, with signed webhooks, status lookup and
   full and partial refunds. The nightly *Payment sandboxes* workflow pays, declines and refunds for real in Whop's sandbox.
   See [docs/payment-gateways.md](docs/payment-gateways.md).
+- **Campaigns: `pkg/campaigns`.** A link for each post, ad or leaflet, and what it brought: only numbers, nothing about
+  who opened it. See [docs/campaigns.md](docs/campaigns.md).
+- **Landing pages: `pkg/landing`.** One page with a form, prices and answers, without JavaScript or cookies. See
+  [docs/landing-pages.md](docs/landing-pages.md).
+- **Leads that come by themselves, and messages to many: `leads.Arrive`, `leads.Mail`.** Emails go out in the background
+  with a limit a day, and never to someone who said no. See [docs/leads.md](docs/leads.md).
+- **`visits.IsBot`** tells programs from people, and link previews made by WhatsApp are no longer counted as visits.
+- **Support chat: `Service.PassOn` and `Service.SetAnswerer`.** A partner can answer its customers' tickets first and pass
+  them on, and the user is told each time who answers. `escalated_reason` is now in the staff answers only, not in the
+  user's, because it can hold a note between staff.
+- **Training: `pkg/training`.** Short lessons with questions that are asked until they are answered right, and who finished
+  which. See [docs/training.md](docs/training.md).
 - **Sales messages: `pkg/saleskit`.** The messages an owner sells with, with placeholders such as `{link}` and `{price}`
   that are filled in when a message is used. See [docs/sales-kit.md](docs/sales-kit.md).
 - **Price lists: `brandkit.PriceList`.** One A4 page with plans side by side, terms, contact and a QR code, in the colours

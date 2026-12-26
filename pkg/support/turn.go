@@ -156,7 +156,7 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 func (s *Service) turnReply(ctx context.Context, t *Ticket, run *toolRun, text string) (*SupportMessage, error) {
 	reply, err := s.aiReply(ctx, t, text, run.lang)
 	if err == nil && run.handedOff {
-		if _, err := s.systemNotice(ctx, t, noticeEscalated(run.lang), run.lang); err != nil {
+		if _, err := s.handOffNotice(ctx, t, run.lang); err != nil {
 			s.reportError(t.ID, "store", err)
 		}
 	}
@@ -190,7 +190,7 @@ func (s *Service) aiReply(ctx context.Context, t *Ticket, text, lang string) (*S
 func (s *Service) turnFailed(ctx context.Context, t *Ticket, run *toolRun) (*SupportMessage, error) {
 	switch {
 	case run.handedOff:
-		return s.systemNotice(ctx, t, noticeEscalated(run.lang), run.lang)
+		return s.handOffNotice(ctx, t, run.lang)
 	case run.recorded:
 		return s.systemNotice(ctx, t, noticeRecorded(run.lang), run.lang)
 	}

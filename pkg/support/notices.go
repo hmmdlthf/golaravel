@@ -1,5 +1,7 @@
 package support
 
+import "strings"
+
 // notice returns the text for lang, falling back to English.
 func notice(texts map[string]string, lang string) string {
 	if t, ok := texts[NormalizeLanguage(lang)]; ok {
@@ -19,6 +21,18 @@ func noticeEscalated(lang string) string {
 		"es": "Una persona del equipo de soporte responderá aquí.",    // unreviewed
 		"de": "Eine Person aus dem Support-Team wird hier antworten.", // unreviewed
 	}, lang)
+}
+
+// noticeAnsweredBy is noticeEscalated with the name of who answers.
+func noticeAnsweredBy(name, lang string) string {
+	return strings.ReplaceAll(notice(map[string]string{
+		"en": "{name} will answer here.",
+		"si": "{name} මෙහි පිළිතුරු දෙනු ඇත.", // unreviewed
+		"ta": "{name} இங்கே பதிலளிப்பார்.",    // unreviewed
+		"ar": "سيرد عليك هنا {name}.",         // unreviewed
+		"es": "{name} responderá aquí.",       // unreviewed
+		"de": "{name} wird hier antworten.",   // unreviewed
+	}, lang), "{name}", name)
 }
 
 func noticeUnavailable(lang string) string {

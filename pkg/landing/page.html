@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="{{or .Lang "en"}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.ShareTitle}}</title>
+<meta name="description" content="{{.Text}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{.Name}}">
+<meta property="og:title" content="{{.ShareTitle}}">
+<meta property="og:description" content="{{.Text}}">
+{{- with .Address}}
+<meta property="og:url" content="{{.}}">
+<link rel="canonical" href="{{.}}">{{end}}
+{{- with .SharePhoto}}
+<meta property="og:image" content="{{.}}">
+<meta name="twitter:card" content="summary_large_image">{{end}}
+<style>:root{--accent:{{.Accent}}}</style>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    {{if .Logo}}<img class="logo" src="{{.Logo}}" alt="{{.Name}}">{{else}}<strong class="name">{{.Name}}</strong>{{end}}
+    {{with .Contact.Phone}}<a class="call" href="{{tel .}}">{{.}}</a>{{end}}
+  </div>
+</header>
+<main>
+  <section class="hero">
+    <div class="wrap two">
+      <div>
+        <h1>{{.Headline}}</h1>
+        {{with .Text}}<p class="lead">{{.}}</p>{{end}}
+        {{with .Price}}<p class="price">{{.}}</p>{{end}}
+        {{if .Buttons}}<p class="buttons">{{range .Buttons}}<a class="button{{if not .Primary}} quiet{{end}}" href="{{.URL}}">{{.Label}}</a>{{end}}</p>{{end}}
+      </div>
+      {{if .Photo}}<img class="photo" src="{{.Photo}}" alt="{{.PhotoAlt}}">{{end}}
+    </div>
+  </section>
+  {{if .Points}}<section>
+    <div class="wrap grid">{{range .Points}}
+      <div class="point"><h2>{{.Title}}</h2><p>{{.Text}}</p></div>{{end}}
+    </div>
+  </section>{{end}}
+  {{with .Form}}<section class="form" id="form">
+    <div class="wrap narrow">
+      {{if $.Sent}}<div class="thanks" role="status"><h2>Thank you!</h2><p>{{or .Thanks "We got your message and will get back to you soon."}}</p></div>
+      {{else}}<h2>{{.Title}}</h2>
+      {{with .Text}}<p>{{.}}</p>{{end}}
+      {{with index $.Errors ""}}<p class="error" role="alert">{{.}}</p>{{end}}
+      <form method="post" action="#form">
+        <input type="hidden" name="form_token" value="{{$.Token}}">
+        <div class="trap" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+        {{range .Fields}}{{$error := index $.Errors .Name}}{{$value := index $.Values .Name}}<div class="field">
+          <label for="f-{{.Name}}">{{.Label}}{{if not .Required}} <span class="optional">(optional)</span>{{end}}</label>
+          {{if .Options}}<select id="f-{{.Name}}" name="{{.Name}}"{{if .Required}} required{{end}}{{if $error}} aria-invalid="true" aria-describedby="e-{{.Name}}"{{end}}>
+            <option value="">Choose…</option>{{range .Options}}
+            <option{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}
+          </select>
+          {{else if eq .Type "textarea"}}<textarea id="f-{{.Name}}" name="{{.Name}}" rows="3"{{if .Required}} required{{end}}{{if $error}} aria-invalid="true" aria-describedby="e-{{.Name}}"{{end}}>{{$value}}</textarea>
+          {{else}}<input id="f-{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{$value}}"{{with .Autocomplete}} autocomplete="{{.}}"{{end}}{{if .Required}} required{{end}}{{if $error}} aria-invalid="true" aria-describedby="e-{{.Name}}"{{end}}>{{end}}
+          {{if $error}}<p class="error" id="e-{{.Name}}">{{$error}}</p>{{end}}
+        </div>
+        {{end}}<button class="button" type="submit">{{or .Button "Send"}}</button>
+        <p class="small">{{.Privacy}}{{with .PrivacyURL}} <a href="{{.}}">Privacy policy</a>{{end}}</p>
+      </form>{{end}}
+    </div>
+  </section>{{end}}
+  {{if .Plans}}<section>
+    <div class="wrap">
+      <h2 class="center">What it costs</h2>
+      <div class="grid plans">{{range .Plans}}
+        <div class="plan{{if .Featured}} featured{{end}}"><h3>{{.Name}}</h3>
+          <p class="amount"><strong>{{.Price}}</strong> {{.Period}}</p>
+          {{with .Text}}<p>{{.}}</p>{{end}}
+          {{if .Features}}<ul>{{range .Features}}<li>{{.}}</li>{{end}}</ul>{{end}}
+        </div>{{end}}
+      </div>
+      {{with .Terms}}<p class="small center">{{.}}</p>{{end}}
+    </div>
+  </section>{{end}}
+  {{if .Questions}}<section>
+    <div class="wrap narrow">
+      <h2>Questions and answers</h2>{{range .Questions}}
+      <details><summary>{{.Title}}</summary><p>{{.Text}}</p></details>{{end}}
+    </div>
+  </section>{{end}}
+</main>
+<footer>
+  <div class="wrap">
+    {{with .Contact}}<p><strong>{{or .Name $.Name}}</strong>{{with .Address}}<br>{{.}}{{end}}</p>
+    <p>{{with .Phone}}<a href="{{tel .}}">{{.}}</a>{{end}}{{if and .Phone .Email}} · {{end}}{{with .Email}}<a href="mailto:{{.}}">{{.}}</a>{{end}}</p>{{end}}
+  </div>
+</footer>
+</body>
+</html>

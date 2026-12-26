@@ -67,6 +67,8 @@ type Lead struct {
 	Place    string `json:"place,omitempty"`
 	Business string `json:"business,omitempty"` // "Grocery"
 	Source   string `json:"source,omitempty"`   // "Visit", "Facebook"
+	// Campaign is what brought them, such as the ID of a pkg/campaigns link.
+	Campaign string `json:"campaign,omitempty"`
 	Stage    string `json:"stage"`
 	// Value is what winning them is worth, in minor units of Currency.
 	Value    int64  `json:"value,omitempty"`
@@ -88,6 +90,8 @@ type Lead struct {
 	// From is the owner who passed the lead on, FromID its lead there.
 	From   string `json:"from,omitempty"`
 	FromID string `json:"from_id,omitempty"`
+	// NoMail says they don't want messages sent to many (Mailing).
+	NoMail bool `json:"no_mail,omitempty"`
 	// Reminded is the follow-up day Remind last told about.
 	Reminded  string    `json:"reminded,omitempty"`
 	Log       []Entry   `json:"log,omitempty"` // newest first
@@ -303,6 +307,49 @@ func (s *Leads) Add(ctx context.Context, owner string, l Lead, by string) (*Lead
 	}
 	l.From, l.FromID, l.PassedTo, l.PassedID = "", "", "", ""
 	return s.add(ctx, owner, l, strings.ToLower(rand.Text()), by)
+}
+
+// Arrive writes down someone who got in touch by themselves, such as with a
+// form on a website, and what they wrote. Someone who is on the owner's list
+// already, by phone number or email address, stays the lead they were: they
+// get a note, and are open again if they were lost. Either way they are due
+// today. isNew says whether a lead was added.
+func (s *Leads) Arrive(ctx context.Context, owner string, l Lead, text string) (lead *Lead, isNew bool, err error) {
+	text = strings.TrimSpace(text)
+	if len([]rune(text)) > 5000 {
+		return nil, false, invalid("text", "that is too long")
+	}
+	list, err := s.List(ctx, owner)
+	if err != nil {
+		return nil, false, err
+	}
+	note := func(l *Lead) error {
+		l.add(Entry{At: s.o.Now(), What: "Got in touch", Text: text})
+		return nil
+	}
+	known := same(slices.DeleteFunc(list, func(x *Lead) bool { return x.Kind != l.Kind }), l.Phone, l.Email)
+	if known != nil {
+		lead, err = s.Update(ctx, owner, known.ID, "", func(x *Lead) error {
+			if x.Stage == StageLost {
+				x.Stage = StageNew
+			}
+			if x.Open() && x.PassedTo == "" {
+				x.NextAt = s.Today()
+			}
+			x.Phone, x.Email, x.Contact = cmp.Or(x.Phone, l.Phone), cmp.Or(x.Email, l.Email), cmp.Or(x.Contact, l.Contact)
+			x.Campaign = cmp.Or(x.Campaign, l.Campaign)
+			return note(x)
+		})
+		return lead, false, err
+	}
+	l.NextAt = cmp.Or(l.NextAt, s.Today())
+	if lead, err = s.Add(ctx, owner, l, ""); err != nil {
+		return nil, false, err
+	}
+	if text != "" {
+		lead, err = s.Update(ctx, owner, lead.ID, "", note)
+	}
+	return lead, true, err
 }
 
 func (s *Leads) add(ctx context.Context, owner string, l Lead, id, by string) (*Lead, error) {

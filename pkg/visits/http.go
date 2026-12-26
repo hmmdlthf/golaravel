@@ -86,8 +86,13 @@ func (r *Recorder) handleOn(c *gcontext.Context) error {
 
 var (
 	idRe  = regexp.MustCompile(`^[A-Z2-7]{26}$`)
-	botRe = regexp.MustCompile(`(?i)bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|monitor|curl|wget|python|http-client`)
+	botRe = regexp.MustCompile(`(?i)bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|^whatsapp/|monitor|curl|wget|python|http-client`)
 )
+
+// IsBot reports whether a User-Agent is a known program instead of a person,
+// such as a search engine or the preview WhatsApp makes of a link. An empty one
+// is a program too.
+func IsBot(userAgent string) bool { return userAgent == "" || botRe.MatchString(userAgent) }
 
 // id is the visitor of a request ("": none, or it isn't recorded).
 func (r *Recorder) id(req *http.Request) string {
@@ -139,7 +144,7 @@ type report struct {
 func (r *Recorder) handleReport(c *gcontext.Context) error {
 	c.SetHeader("Cache-Control", "no-store")
 	ua := c.Request.UserAgent()
-	if !sameSite(c.Request) || !r.allowed(c.Request) || ua == "" || botRe.MatchString(ua) {
+	if !sameSite(c.Request) || !r.allowed(c.Request) || IsBot(ua) {
 		return c.NoContent(http.StatusNoContent)
 	}
 	if res, err := ratelimit.GetStore().Hit("visits:"+c.ClientIP(), hitsPerIP, hitsWindow); err == nil && !res.Allowed {

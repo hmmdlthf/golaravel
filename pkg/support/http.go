@@ -433,7 +433,6 @@ func (h *handlers) ticketJSON(t *Ticket, withMessages bool) map[string]any {
 	}
 	if t.EscalatedAt != nil {
 		out["escalated_at"] = t.EscalatedAt
-		out["escalated_reason"] = t.EscalatedReason
 	}
 	if t.Feasibility != "" {
 		out["feasibility"] = t.Feasibility
@@ -447,6 +446,16 @@ func (h *handlers) ticketJSON(t *Ticket, withMessages bool) map[string]any {
 			msgs = append(msgs, h.messageJSON(&t.Messages[i]))
 		}
 		out["messages"] = msgs
+	}
+	return out
+}
+
+// staffJSON is ticketJSON for staff: with why the ticket was handed to them,
+// which is a note between staff and never sent to the user.
+func (h *handlers) staffJSON(t *Ticket, withMessages bool) map[string]any {
+	out := h.ticketJSON(t, withMessages)
+	if t.EscalatedAt != nil {
+		out["escalated_reason"] = t.EscalatedReason
 	}
 	return out
 }
@@ -817,7 +826,7 @@ func (h *handlers) staffList(c *gcontext.Context) error {
 	for _, t := range list {
 		if t.Mode == ModeLive && h.staffMay(s, t) {
 			h.delivered(c, t, SideStaff, now)
-			out = append(out, h.ticketJSON(t, false))
+			out = append(out, h.staffJSON(t, false))
 		}
 	}
 	return c.JSON(http.StatusOK, map[string]any{"tickets": out})
@@ -832,7 +841,7 @@ func (h *handlers) staffShow(c *gcontext.Context) error {
 	if err := h.svc.MarkSeen(c.Context(), t, SideStaff, true, time.Time{}); err != nil {
 		h.svc.reportError(t.ID, "store", err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{"ticket": h.ticketJSON(t, true)})
+	return c.JSON(http.StatusOK, map[string]any{"ticket": h.staffJSON(t, true)})
 }
 
 // notLive answers 409 not_live: staff write only to tickets in live mode.
@@ -880,9 +889,9 @@ func (h *handlers) staffResolve(c *gcontext.Context) error {
 	if err := h.svc.ResolveTicket(c.Context(), t.ID, strings.TrimSpace(body.Notes)); err != nil {
 		return h.serverError(c, t.ID, err)
 	}
-	tj, err := h.reload(c, t.ID)
+	now, err := h.svc.Store().GetTicket(c.Context(), t.ID)
 	if err != nil {
 		return h.serverError(c, t.ID, err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{"ticket": tj})
+	return c.JSON(http.StatusOK, map[string]any{"ticket": h.staffJSON(now, true)})
 }

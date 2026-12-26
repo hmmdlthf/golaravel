@@ -166,6 +166,8 @@ If the routes sit behind `middleware.CSRF()`, the widget passes its check. On ev
 | `SetApp(name, version)` | Recorded on each bug or feature intake, and told to the assistant. |
 | `SetInstructions(fn)` | A hook returning extra instructions for a ticket (for example the user's plan). |
 | `SetParent(fn)` | A hook returning the panel a ticket is handed to. |
+| `SetAnswerer(fn)` | A hook returning the name of who answers a handed-off ticket, for the notice "Kandy Computers will answer here." |
+| `PassOn(ctx, id, panel, reason)` | Moves a ticket a person has to another panel, with its conversation, and tells the user who answers now. |
 | `SetBoundaries(fn)` | A hook returning the request rules for a ticket: what the assistant must refuse to record. When it returns text, the rules join the system prompt and the assistant gets the `refuse_request` tool. Without the hook, or when it returns only whitespace, the chat is exactly as before. The [request queue](./requests.md) sets it for you with `Queue.Attach`. |
 | `SetGuide(g)` | A [guide](./guide.md) (`pkg/guide`) that leads users through the pages of your app. Without one, or where it is switched off for a ticket, the chat is exactly as before. `BudgetKey(ticket)` returns the key a ticket's tokens are charged to; the guide uses it for its planning calls. |
 | `SetDefaultPanel(panel)` | The hand-off panel when no parent answers. Default `super_admin` (`support.DefaultTargetPanel`). |
