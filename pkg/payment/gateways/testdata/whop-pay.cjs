@@ -60,12 +60,12 @@ const [url, card, back] = process.argv.slice(2);
     const submit = page.getByRole('button', { name: /^(Pay|Subscribe|Get access|Continue)$/ }).last();
     const declined = page.getByText('could not be processed');
     const again = page.getByText(/card details are incomplete or invalid|status code 429/); // nothing was charged
-    for (let n = 0; n < 3 && !returned; n++) {
+    for (let n = 0; n < 4 && !returned; n++) {
       await submit.click({ timeout: 5000 });
       await page.waitForTimeout(1500);
       for (let i = 0; i < 60 && !returned && !(await declined.count().catch(() => 0)) && !(await again.count().catch(() => 0)); i++) await page.waitForTimeout(500);
       if (returned || !(await again.count().catch(() => 0))) break;
-      await page.waitForTimeout(3000 * (n + 1));
+      await page.waitForTimeout(6000 * (n + 1));
       await typeCard();
     }
     const text = returned ? '' : (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(-400);

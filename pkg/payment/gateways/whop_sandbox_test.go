@@ -90,7 +90,7 @@ func (w *whopRun) buyer(kind string) payment.Customer {
 type whopVisit struct{ Returned, Page string }
 
 // whopBrowsers limits the pages open at once: Whop answers 429 to more.
-var whopBrowsers = make(chan struct{}, 3)
+var whopBrowsers = make(chan struct{}, 2)
 
 func (w *whopRun) browse(a *payment.Action, card string) (r whopVisit, err error) {
 	whopBrowsers <- struct{}{}
