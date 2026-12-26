@@ -50,6 +50,20 @@ png, err := page.PNG(brandkit.AdDPI(ad.Size))                   // posts are 108
 - `Item.Text` is a sentence about the item, printed when the ad has no `Text`, except on billboards.
 - `PicturePrompts` and `DesignPrompt` are texts to give another AI: for a photo to use in the ad, or for a whole design. `PicturePrompt` is one of them with its size and a wish of the user, for [pkg/ai/images](ai-images.md).
 
+## Price lists
+
+`brandkit.PriceList` is one A4 page with plans or packages side by side, what comes on top of the prices, how to reach the business and a QR code:
+
+```go
+page, err := brandkit.PriceList{
+	Title: "Prices", Terms: "Tax is added.", QR: "https://example.com/start", QRText: "Scan to start",
+	Plans: []brandkit.PricePlan{{Name: "Pro", Price: "Rs. 4,900", Period: "a month", Features: []string{"Two tills"}, Featured: true}},
+}.Draw(shop)
+pdf, err := page.PDF(artwork.PDFOptions{})
+```
+
+It holds up to nine plans. The letters get smaller when there is much to say, so nothing is ever cut off.
+
 ## Drawing something else
 
 ```go

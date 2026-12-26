@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sales messages: `pkg/saleskit`.** The messages an owner sells with, with placeholders such as `{link}` and `{price}`
+  that are filled in when a message is used. See [docs/sales-kit.md](docs/sales-kit.md).
+- **Price lists: `brandkit.PriceList`.** One A4 page with plans side by side, terms, contact and a QR code, in the colours
+  of the business. See [docs/brand-kit.md](docs/brand-kit.md).
 - **Pictures made by AI: `pkg/ai/images`**, from words and photos, with Google's Gemini image models in
   `pkg/ai/images/gemini` and a `Fake` for tests. `images.Charged` takes the price from an `ai.Budget`. New in credits:
   `Meter.Estimate`, the price of a call beforehand, and `Prices.With`. New in brandkit: `Ad.PicturePrompt`. See
