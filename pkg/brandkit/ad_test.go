@@ -123,6 +123,12 @@ func TestAdPrompts(t *testing.T) {
 	if strings.Contains(p, "1,250") {
 		t.Error("the prompt has the hidden price")
 	}
+	if p := (Ad{Size: Story}).PicturePrompt(b, it, "in-use", "  on a\nwooden table "); p.Key != "in-use" || p.Height != 1800 || !strings.HasSuffix(p.Text, "\non a wooden table") {
+		t.Fatalf("one picture: %+v", p)
+	}
+	if p := (Ad{}).PicturePrompt(b, it, "nonsense", ""); p.Key != PictureLooks()[0].Value || strings.Contains(p.Text, "WISH") {
+		t.Fatalf("the usual look: %+v", p)
+	}
 	list := Ad{}.PicturePrompts(b, it)
 	if len(list) != 3 || !strings.Contains(list[2].Text, "#B45309") || !strings.Contains(list[0].Text, "No added text") {
 		t.Errorf("picture prompts = %+v", list)

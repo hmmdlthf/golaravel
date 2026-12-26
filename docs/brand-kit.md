@@ -48,7 +48,7 @@ png, err := page.PNG(brandkit.AdDPI(ad.Size))                   // posts are 108
 - An offer is an `Item` with its discount as the `Price`, such as "20% off", and a `Code` or `Terms`. The terms are always
   printed.
 - `Item.Text` is a sentence about the item, printed when the ad has no `Text`, except on billboards.
-- `PicturePrompts` and `DesignPrompt` are texts to give another AI: for a photo to use in the ad, or for a whole design.
+- `PicturePrompts` and `DesignPrompt` are texts to give another AI: for a photo to use in the ad, or for a whole design. `PicturePrompt` is one of them with its size and a wish of the user, for [pkg/ai/images](ai-images.md).
 
 ## Drawing something else
 
