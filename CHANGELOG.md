@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Shop offers: `pkg/offers`.** Percent or amount off, special prices, bundles and buy-some-get-some, for everyone or
   members only, always on or on a schedule of dates, days and hours. `Best` finds the offer that saves a buyer the most
   on a line, never below its lowest price. See [docs/offers.md](docs/offers.md).
+- **Salaries: `pkg/payroll`.** People with a salary per month or day, allowances and deductions, salary advances that are
+  taken back by the next payslips, payslips as PDF, and what is owed on them to funds and the tax office. Payments go into
+  `pkg/books` and can be undone. `SriLanka()` has the rules for EPF, ETF and APIT. See [docs/payroll.md](docs/payroll.md).
 - **Apps tell their users when a new version is out** (`pkg/appupdate`, and `AppUpdateController` with `AppUpdateGate` in
   the Flutter client). A web app shows a bar with a Reload button while it is open. An installed app offers the new
   version and, below the minimum one, can't be used until it is updated. The message waits while the user has unfinished
