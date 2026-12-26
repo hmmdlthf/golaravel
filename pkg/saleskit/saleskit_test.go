@@ -83,4 +83,11 @@ func TestFill(t *testing.T) {
 	if got := Unknown("{nmae} {app} {nmae} {Name}", values); !slices.Equal(got, []string{"{nmae}"}) {
 		t.Errorf("unknown %v", got)
 	}
+	// what goes with it is one empty line
+	if got := Fill("Hello!\n\nPass it on:\n\n{link}\n\nThank you", map[string]string{"link": ""}); got != "Hello!\n\nPass it on:\n\nThank you" {
+		t.Errorf("%q", got)
+	}
+	if got := Fill("Hello!\n\n\nBye", nil); got != "Hello!\n\n\nBye" {
+		t.Errorf("%q", got)
+	}
 }

@@ -165,6 +165,7 @@ var placeholder = regexp.MustCompile(`\{[a-z][a-z_]*\}`)
 // placeholder that isn't in values stays as it is.
 func Fill(text string, values map[string]string) string {
 	var out []string
+	gone := false // the line before was left out
 	for _, line := range strings.Split(text, "\n") {
 		empty := false
 		line = placeholder.ReplaceAllStringFunc(line, func(p string) string {
@@ -175,9 +176,16 @@ func Fill(text string, values map[string]string) string {
 			empty = empty || v == ""
 			return v
 		})
-		if !empty {
-			out = append(out, line)
+		if empty {
+			gone = true
+			continue
 		}
+		// a paragraph that is gone leaves one empty line, not two
+		if gone && strings.TrimSpace(line) == "" && len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
+			continue
+		}
+		gone = false
+		out = append(out, line)
 	}
 	return strings.TrimSpace(strings.Join(out, "\n"))
 }
