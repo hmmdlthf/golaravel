@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Apps tell their users when a new version is out** (`pkg/appupdate`, and `AppUpdateController` with `AppUpdateGate` in
+  the Flutter client). A web app shows a bar with a Reload button while it is open. An installed app offers the new
+  version and, below the minimum one, can't be used until it is updated. The message waits while the user has unfinished
+  work (`hold()`, and open dialogs with `AppUpdateRouteObserver`). `AppNoticeBar` is the bar on its own, for other news.
+  See [docs/app-updates.md](docs/app-updates.md).
+- **`appupdate`**: rules for Windows, macOS and Linux and per app and platform (`till:android`), `LoadEnv` to read them
+  from environment variables, and `QueryFrom`.
 - **Seals and business papers: `pkg/brandkit`.** Company, secretary and director seals, address and Paid stamps, business
   cards (also ten on an A4), letterheads (PDF and Word), envelopes and email signatures, from plain designs kept as data.
 - **Print files: `pkg/artwork`.** Shapes, pictures, QR codes and text in Latin, Sinhala, Tamil and Arabic letters, straight
@@ -99,6 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`appupdate`**: a web app that already runs the newest build is no longer told `force_update`; the rule for a
+  platform is found when there is also a `default` one; a minimum version is enforced without a latest version, and for
+  clients that send a build number.
 - **Payments**: the page that posts a customer to a gateway now names the site it comes from (`strict-origin`), without
   the payment's address. PayHere refuses checkouts that don't come from an approved domain.
 - **Payments**: a gateway without a connection test for the keys given (PayHere without a business app) can go live
