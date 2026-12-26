@@ -306,6 +306,21 @@ func (m *Meter) Charge(ctx context.Context, account, feature, model string, u ai
 	return m.cfg.Store.Record(ctx, use, month, free)
 }
 
+// Estimate is what a call that uses u would take from an account that pays,
+// at the current profit. Show it before a call that costs a lot, such as a
+// picture.
+func (m *Meter) Estimate(ctx context.Context, model string, u ai.Usage) (Amount, error) {
+	price, err := m.cfg.Prices.Of(model)
+	if err != nil {
+		return 0, err
+	}
+	set, err := m.Settings(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return m.credits(set.Profit.Sell(price.Cost(u))), nil
+}
+
 // credits turns a selling price into credits, rounded up.
 func (m *Meter) credits(sell Nano) Amount {
 	n := new(big.Int).Mul(big.NewInt(int64(sell)), big.NewInt(int64(Credit)))

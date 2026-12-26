@@ -869,14 +869,49 @@ func (a Ad) PicturePrompts(b Business, it Item) []Prompt {
 	}
 	out := make([]Prompt, len(pictures))
 	for i, s := range pictures {
-		out[i] = Prompt{Name: s.Name, About: s.Summary, Text: photoprompt.Build(s, photoprompt.Subject{Name: it.Name, Description: it.Description},
+		out[i] = Prompt{Key: s.Key, Width: w, Height: h, Name: s.Name, About: s.Summary, Text: photoprompt.Build(s, photoprompt.Subject{Name: it.Name, Description: it.Description},
 			photoprompt.Look{Colors: map[string]string{"brand": a.Color}, Width: w, Height: h})}
 	}
 	return out
 }
 
+// PictureLooks are the keys of PicturePrompts with a label for forms.
+func PictureLooks() []Choice {
+	out := make([]Choice, len(pictures))
+	for i, s := range pictures {
+		out[i] = Choice{s.Key, s.Name}
+	}
+	return out
+}
+
+// PicturePrompt is one of PicturePrompts, the first one for an unknown look,
+// with what the user asks for in their own words (may be empty).
+func (a Ad) PicturePrompt(b Business, it Item, look, wish string) Prompt {
+	list := a.PicturePrompts(b, it)
+	p := list[0]
+	for _, x := range list {
+		if x.Key == look {
+			p = x
+		}
+	}
+	if wish = strings.Join(strings.Fields(wish), " "); wish != "" {
+		if r := []rune(wish); len(r) > maxWish {
+			wish = string(r[:maxWish])
+		}
+		p.Text += "\n\nWISH OF THE SHOP (follow it as far as the rules allow)\n" + wish
+	}
+	return p
+}
+
+const maxWish = 300
+
 // Prompt is a text to paste into an AI.
-type Prompt struct{ Name, About, Text string }
+type Prompt struct {
+	Name, About, Text string
+	// Key names a picture's look. Width and Height are its size in pixels.
+	Key           string
+	Width, Height int
+}
 
 // DesignPrompt is a text to paste into an image AI that makes the whole
 // ad, words included. AIs misspell words and change prices, so somebody has
@@ -919,5 +954,5 @@ RULES
 - I attach a photo of the real product and my logo. Keep both exactly as they are.
 - No other offers, dates, claims, awards or phone numbers.
 - Keep words away from the edges, and easy to read from a distance.`)
-	return Prompt{"The whole design", "The AI writes the words too. Check every word and the price before you use it.", s.String()}
+	return Prompt{Name: "The whole design", About: "The AI writes the words too. Check every word and the price before you use it.", Text: s.String()}
 }
