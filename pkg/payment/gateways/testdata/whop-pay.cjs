@@ -1,0 +1,60 @@
+// Pays a Whop sandbox checkout with a test card, as a customer would:
+//   node whop-pay.cjs <checkout url> <card number> <return url prefix>
+// Prints {"returned": "<url or empty>", "page": "<what the page says>"}.
+// Needs playwright-core and Chrome (or playwright with its Chromium).
+let pw, channel;
+try { pw = require('playwright-core'); channel = 'chrome'; } catch { pw = require('playwright'); }
+const [url, card, back] = process.argv.slice(2);
+
+(async () => {
+  const browser = await pw.chromium.launch({ channel });
+  try {
+    const page = await browser.newPage();
+    let returned = '';
+    page.on('request', (r) => { if (r.isNavigationRequest() && r.url().startsWith(back)) returned = r.url(); });
+    await page.goto(url, { waitUntil: 'load', timeout: 30000 });
+
+    // the card fields are three frames of Whop's card vault
+    const vault = () => page.frames().filter((f) => f.url().includes('basistheory'));
+    for (let i = 0; i < 40 && vault().length < 3; i++) await page.waitForTimeout(500);
+    await page.waitForTimeout(2000);
+    for (const [label, value] of [['1234 1234 1234 1234', card], ['MM / YY', '1235'], ['CVC', '123']]) {
+      let typed = false;
+      for (const f of vault()) {
+        const field = f.getByPlaceholder(label, { exact: true });
+        if (await field.count()) {
+          await field.click();
+          await field.pressSequentially(value, { delay: 30 });
+          typed = true;
+        }
+      }
+      if (!typed) throw new Error(`no card field "${label}"`);
+    }
+
+    // every payment method has its own hidden copy of these fields
+    const fill = async (name, value) => {
+      for (const f of await page.locator(`[name="${name}"]`).all()) {
+        if (!(await f.isVisible())) continue;
+        if ((await f.evaluate((e) => e.tagName)) === 'SELECT') await f.selectOption(value);
+        else await f.fill(value);
+        return;
+      }
+    };
+    await fill('name', 'Test Buyer');
+    await page.getByText('Enter address manually').first().click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(800);
+    await fill('country', 'US');
+    await fill('line1', '1 Main St');
+    await fill('city', 'New York');
+    await fill('state', 'NY');
+    await fill('postal_code', '10001');
+
+    await page.getByRole('button', { name: 'Pay', exact: true }).last().click({ timeout: 5000 });
+    const declined = page.getByText('could not be processed');
+    for (let i = 0; i < 60 && !returned && !(await declined.count().catch(() => 0)); i++) await page.waitForTimeout(500);
+    const text = returned ? '' : (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(-400);
+    console.log(JSON.stringify({ returned, page: text }));
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => { console.error(e.message); process.exit(1); });

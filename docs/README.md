@@ -140,7 +140,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 
 20. **[Payment Gateways & Gateway Plugins (pkg/payment)](./payment-gateways.md)**
     - One API for any gateway: checkout, verified webhooks, refunds, captures, payment history
-    - Built-in Stripe, PayHere, OnePay, Tabby, Tamara and test gateway drivers
+    - Built-in Stripe, PayHere, OnePay, Tabby, Tamara, Whop and test gateway drivers
     - Encrypted per-gateway settings with a schema admin panels can render
     - Writing your own gateway plugin (`payment.Driver`)
     - [Wallets](./wallet.md): collect customers' money for shops and send it on

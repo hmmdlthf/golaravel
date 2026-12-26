@@ -20,6 +20,7 @@ import (
 	"github.com/hmmdlthf/golaravel/pkg/payment/stripe"
 	"github.com/hmmdlthf/golaravel/pkg/payment/tabby"
 	"github.com/hmmdlthf/golaravel/pkg/payment/tamara"
+	"github.com/hmmdlthf/golaravel/pkg/payment/whop"
 )
 
 // Every built-in driver passes the conformance suite against a fake of its
@@ -346,7 +347,7 @@ func TestSandboxes(t *testing.T) {
 		d        *payment.Driver
 		currency string
 	}{{stripe.Driver(), "USD"}, {paypal.Driver(), "USD"}, {payhere.Driver(), "LKR"}, {tabby.Driver(), "AED"},
-		{tamara.Driver(), "SAR"}, {onepay.Driver(), "LKR"}} {
+		{tamara.Driver(), "SAR"}, {onepay.Driver(), "LKR"}, {whop.Driver(), "USD"}} {
 		t.Run(c.d.Name, func(t *testing.T) { paymenttest.Sandbox(t, c.d, c.currency) })
 	}
 }
