@@ -214,14 +214,18 @@ schedule.Call(func(ctx context.Context) error {
 }).EveryFifteenMinutes()
 ```
 
-Subscription statuses: `pending → active ⇄ past_due → canceled / completed / failed`.
+Subscription statuses: `pending → active ⇄ past_due → canceled / completed / failed`. An active or past due subscription can also be `paused` and resumed.
 
 - **Renewals**: every paid period is recorded as an ordinary payment with `SubscriptionID` set, so refunds and history work on it. `mgr.SubscriptionPayments(ctx, id, page, perPage)` lists them.
 - **Retries for manager-billed subscriptions**: a declined renewal makes the subscription `past_due`. It's retried after 1, 3 and 5 days (`payment.DefaultRetryPolicy`), and then it's `failed`.
 - **Retries for gateway-billed subscriptions**: the gateway runs its own retries.
 - **Finishing**: when the last of `Cycles` is paid, the subscription is `completed` and the manager cancels it at the gateway. This covers gateways that bill until canceled, such as Stripe.
+- **Free trials**: `SubscriptionRequest.TrialDays` starts with free days, and the first charge comes after them. The subscription is `active` during the trial; `sub.Trialing()` and `sub.TrialEndsAt` tell them apart.
+- **Pausing**: `mgr.PauseSubscription` stops the billing and `mgr.ResumeSubscription` starts it again. On a manager-billed subscription, time spent paused is not charged later: a period that was already paid for keeps its end date, and otherwise the next period starts (and is charged) when it is resumed.
+- **Changing the plan**: `mgr.ChangeSubscription(ctx, id, payment.SubscriptionChange{Reference: "PRO", Amount: 2500})` sets a new price or period from the next renewal on. Nothing is charged or paid back for the period that is running.
+- Trials, pausing and changes work on every manager-billed subscription. On a gateway-billed one the driver has to support them (`Features.Trials`, `PauseSubscriptions`, `ChangeSubscriptions`), and otherwise the call returns `payment.ErrNotSupported`.
 - `mgr.CancelSubscription`, `mgr.RetrySubscription` (a failed renewal, now) and `mgr.SyncSubscription` (read it from the gateway).
-- **Events**: `subscription.renewed` for every paid period, `subscription.updated` and `subscription.<status>` for every change, and `payment_method.updated` and `payment_method.<status>` for saved cards.
+- **Events**: `subscription.renewed` for every paid period, `subscription.changed` for a new price or period, `subscription.updated` and `subscription.<status>` for every change of status, and `payment_method.updated` and `payment_method.<status>` for saved cards.
 
 Gateway notes:
 
@@ -340,7 +344,7 @@ A driver is a `*payment.Driver` with a settings schema and a constructor. The ga
 - `ReturnHandler`
 - `ConnectionTester`
 - for saved cards and charging: `Preapprover`, `Charger`, `MethodRevoker`
-- for subscriptions: `Subscriber`, `SubscriptionCanceler`, `SubscriptionRetrier`, `SubscriptionFetcher`
+- for subscriptions: `Subscriber`, `SubscriptionCanceler`, `SubscriptionRetrier`, `SubscriptionFetcher`, `SubscriptionPauser`, `SubscriptionChanger`
 - for saved-card and subscription return visits: `RecordReturnHandler`
 
 A webhook `Update` can carry a `Method` or `Subscription` part, and a subscription part can carry an `Installment` (one period's payment). Record ids tell drivers what a gateway reference points at: `pay_…`, `pm_…` and `sub_…` (`payment.Kind(id)`).

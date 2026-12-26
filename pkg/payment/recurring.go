@@ -174,6 +174,8 @@ const (
 	SubActive SubscriptionStatus = "active"
 	// SubPastDue: the last renewal failed; it is being retried.
 	SubPastDue SubscriptionStatus = "past_due"
+	// SubPaused: nothing is billed until it is resumed.
+	SubPaused SubscriptionStatus = "paused"
 	// SubCanceled: stopped by the customer or the merchant.
 	SubCanceled SubscriptionStatus = "canceled"
 	// SubCompleted: all its billing cycles are paid.
@@ -184,7 +186,7 @@ const (
 
 // SubscriptionStatuses lists the statuses in lifecycle order.
 func SubscriptionStatuses() []SubscriptionStatus {
-	return []SubscriptionStatus{SubPending, SubActive, SubPastDue, SubCanceled, SubCompleted, SubFailed}
+	return []SubscriptionStatus{SubPending, SubActive, SubPastDue, SubPaused, SubCanceled, SubCompleted, SubFailed}
 }
 
 // Label is the status in words.
@@ -204,8 +206,10 @@ func CanTransitionSub(from, to SubscriptionStatus) bool {
 	case SubPending:
 		return true
 	case SubActive:
-		return to == SubPastDue || to == SubCanceled || to == SubCompleted || to == SubFailed
+		return to == SubPastDue || to == SubPaused || to == SubCanceled || to == SubCompleted || to == SubFailed
 	case SubPastDue:
+		return to == SubActive || to == SubPaused || to == SubCanceled || to == SubFailed || to == SubCompleted
+	case SubPaused:
 		return to == SubActive || to == SubCanceled || to == SubFailed || to == SubCompleted
 	case SubFailed:
 		return to == SubActive // a gateway retry that went through
@@ -250,7 +254,11 @@ type Subscription struct {
 	// Cycles is how many periods to bill; 0 means until canceled.
 	Cycles int `json:"cycles"`
 	// CyclesPaid counts the periods paid so far.
-	CyclesPaid      int               `json:"cycles_paid"`
+	CyclesPaid int `json:"cycles_paid"`
+	// TrialDays is how many free days came first. TrialEndsAt is set once
+	// the trial has started.
+	TrialDays       int               `json:"trial_days,omitempty"`
+	TrialEndsAt     *time.Time        `json:"trial_ends_at,omitempty"`
 	FailedAttempts  int               `json:"failed_attempts"`
 	Description     string            `json:"description,omitempty"`
 	GatewayRef      string            `json:"gateway_ref,omitempty"`
@@ -275,6 +283,11 @@ type Subscription struct {
 
 // Money formats the amount per period, for example "LKR 1,500.00".
 func (s *Subscription) Money() string { return FormatMoney(s.Amount, s.Currency) }
+
+// Trialing reports whether the free days are still running.
+func (s *Subscription) Trialing() bool {
+	return !s.Status.Final() && s.TrialEndsAt != nil && time.Now().Before(*s.TrialEndsAt)
+}
 
 // Schedule describes the period: "every month", "every 3 months, 12 times".
 func (s *Subscription) Schedule() string {
@@ -321,9 +334,12 @@ type SubscriptionRequest struct {
 	// is charged straight away unless StartAt is in the future.
 	PaymentMethodID string
 	StartAt         time.Time
-	SuccessURL      string
-	CancelURL       string
-	Metadata        map[string]string
+	// TrialDays are free days before the first period is charged. On a
+	// gateway-run subscription the driver needs Features.Trials.
+	TrialDays  int
+	SuccessURL string
+	CancelURL  string
+	Metadata   map[string]string
 }
 
 func (r *SubscriptionRequest) validate() error {
@@ -347,6 +363,9 @@ func (r *SubscriptionRequest) validate() error {
 	}
 	if r.Cycles < 0 {
 		r.Cycles = 0
+	}
+	if r.TrialDays < 0 {
+		r.TrialDays = 0
 	}
 	r.Currency = strings.ToUpper(r.Currency)
 	return nil
@@ -376,8 +395,11 @@ type SubscriptionUpdate struct {
 	GatewayRef     string
 	Status         SubscriptionStatus
 	NextBillingAt  *time.Time
-	FailureReason  string
-	Data           map[string]string
+	// TrialEndsAt, when the gateway says it; otherwise the manager counts
+	// TrialDays from the sign-up.
+	TrialEndsAt   *time.Time
+	FailureReason string
+	Data          map[string]string
 	// Installment, when set, records a period's payment (paid or failed).
 	Installment *Installment
 }
@@ -390,6 +412,54 @@ type Subscriber interface {
 // SubscriptionCanceler stops a gateway-run subscription.
 type SubscriptionCanceler interface {
 	CancelSubscription(ctx context.Context, s *Subscription) (*SubscriptionUpdate, error)
+}
+
+// SubscriptionPauser pauses a gateway-run subscription and resumes it.
+type SubscriptionPauser interface {
+	PauseSubscription(ctx context.Context, s *Subscription) (*SubscriptionUpdate, error)
+	ResumeSubscription(ctx context.Context, s *Subscription) (*SubscriptionUpdate, error)
+}
+
+// SubscriptionChange is a new price or period for a subscription. It counts
+// from the next renewal: nothing is charged or paid back for the period that
+// is running. Zero values keep what the subscription has.
+type SubscriptionChange struct {
+	Amount        int64
+	Interval      Interval
+	IntervalCount int
+	// Reference and Description, for a move to another plan.
+	Reference   string
+	Description string
+}
+
+// fill completes the change with what s has, and checks it.
+func (c SubscriptionChange) fill(s *Subscription) (SubscriptionChange, error) {
+	if c.Amount < 0 || c.IntervalCount < 0 {
+		return c, errors.New("payment: the new amount and period can't be negative")
+	}
+	if c.Amount == 0 {
+		c.Amount = s.Amount
+	}
+	if c.IntervalCount == 0 {
+		if c.IntervalCount = 1; c.Interval == "" {
+			c.IntervalCount = s.IntervalCount
+		}
+	}
+	switch c.Interval {
+	case "":
+		c.Interval = s.Interval
+	case Day, Week, Month, Year:
+	default:
+		return c, errors.New("payment: interval must be day, week, month or year")
+	}
+	c.Reference, c.Description = Pick(c.Reference, s.Reference), Pick(c.Description, s.Description)
+	return c, nil
+}
+
+// SubscriptionChanger changes a gateway-run subscription from its next
+// renewal on. Every field of c is filled in; s is the subscription before.
+type SubscriptionChanger interface {
+	ChangeSubscription(ctx context.Context, s *Subscription, c SubscriptionChange) (*SubscriptionUpdate, error)
 }
 
 // SubscriptionRetrier retries a failed renewal at the gateway.

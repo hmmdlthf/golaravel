@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Whop payments: the `whop` driver.** One-off payments on Whop's checkout page, with signed webhooks, status lookup and
   full and partial refunds. The nightly *Payment sandboxes* workflow pays, declines and refunds for real in Whop's sandbox.
   See [docs/payment-gateways.md](docs/payment-gateways.md).
+- **Subscriptions: free trials, pausing and plan changes.** `SubscriptionRequest.TrialDays`, `Manager.PauseSubscription`,
+  `ResumeSubscription` and `ChangeSubscription` work on every subscription the app bills itself, and on gateway-run ones
+  where the driver supports them.
 - **Campaigns: `pkg/campaigns`.** A link for each post, ad or leaflet, and what it brought: only numbers, nothing about
   who opened it. See [docs/campaigns.md](docs/campaigns.md).
 - **Landing pages: `pkg/landing`.** One page with a form, prices and answers, without JavaScript or cookies. See

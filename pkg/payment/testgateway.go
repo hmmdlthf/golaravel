@@ -34,7 +34,8 @@ func TestDriver() *Driver {
 			"Payouts of an amount ending in .13 fail; a sync reports the rest paid, or returned for amounts ending in .66.",
 		}},
 		Features: Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
-			Preapproval: true, Charging: true, Subscriptions: true, Payouts: true, PayoutOnboarding: true},
+			Preapproval: true, Charging: true, Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
+			Payouts: true, PayoutOnboarding: true},
 		Fields: []Field{
 			{Name: "signing_secret", Label: "Signing secret", Type: FieldSecret, Required: true,
 				Help: "Any random string; it signs the pretend checkout result."},
@@ -187,6 +188,8 @@ func (g *testGateway) update(ref, outcome string) *Update {
 		case "pay", "renew":
 			su.Status = SubActive
 			su.Installment = &Installment{GatewayRef: NewID("test_inv"), Status: StatusPaid}
+		case "trial": // signed up, and the first charge comes later
+			su.Status = SubActive
 		case "renew_fail", "decline":
 			if outcome == "decline" {
 				su.Status, su.FailureReason = SubFailed, "Card declined (test)"
@@ -225,7 +228,7 @@ func (g *testGateway) update(ref, outcome string) *Update {
 
 // ParseWebhook accepts {"ref":..,"outcome":..,"sig":..} signed with the
 // secret, so tests can simulate notifications. Outcomes: pay, decline,
-// cancel; for subscriptions also renew and renew_fail.
+// cancel; for subscriptions also trial, renew and renew_fail.
 func (g *testGateway) ParseWebhook(_ context.Context, _ *http.Request, body []byte) (*Update, error) {
 	var v struct {
 		Ref, Outcome, Sig string
@@ -285,6 +288,18 @@ func (g *testGateway) RevokeMethod(context.Context, *PaymentMethod) error { retu
 
 func (g *testGateway) CancelSubscription(_ context.Context, s *Subscription) (*SubscriptionUpdate, error) {
 	return &SubscriptionUpdate{Status: SubCanceled}, nil
+}
+
+func (g *testGateway) PauseSubscription(context.Context, *Subscription) (*SubscriptionUpdate, error) {
+	return nil, nil
+}
+
+func (g *testGateway) ResumeSubscription(context.Context, *Subscription) (*SubscriptionUpdate, error) {
+	return nil, nil
+}
+
+func (g *testGateway) ChangeSubscription(context.Context, *Subscription, SubscriptionChange) (*SubscriptionUpdate, error) {
+	return nil, nil
 }
 
 func (g *testGateway) RetrySubscription(_ context.Context, s *Subscription) (*SubscriptionUpdate, error) {
@@ -350,7 +365,7 @@ func (g *testGateway) CancelPayout(_ context.Context, p *Payout) (*PayoutUpdate,
 
 // TestWebhookBody builds a signed notification body for the test gateway.
 // ref is the record's GatewayRef ("test_" + its id). Outcomes: pay,
-// decline, insufficient, cancel; for subscriptions also renew and
+// decline, insufficient, cancel; for subscriptions also trial, renew and
 // renew_fail. Every body is a new event.
 func TestWebhookBody(secret, ref, outcome string) []byte {
 	g := &testGateway{secret: secret}
@@ -382,6 +397,7 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 	ref := q.Get("ref")
 	id := strings.TrimPrefix(ref, "test_")
 	var gatewayID, title, subtitle, payLabel, scenario string
+	pay := "pay" // the outcome of the first button
 	ctx, err := m.scopeOfID(r.Context(), id)
 	if err != nil {
 		http.Error(w, "Unknown test record", http.StatusNotFound)
@@ -414,6 +430,9 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 		gatewayID, title = sub.GatewayID, sub.Money()
 		subtitle = sub.Reference + " · " + sub.Schedule()
 		payLabel = "Subscribe: " + sub.Money() + " " + sub.Schedule()
+		if sub.TrialDays > 0 {
+			pay, payLabel = "trial", fmt.Sprintf("Start %d free days, then %s %s", sub.TrialDays, sub.Money(), sub.Schedule())
+		}
 	default:
 		http.Error(w, "Unknown test record", http.StatusNotFound)
 		return
@@ -435,7 +454,7 @@ func (m *Manager) testGatewayPage(w http.ResponseWriter, r *http.Request) {
 		u.RawQuery = v.Encode()
 		return `<a class="btn ` + style + `" href="` + html.EscapeString(u.String()) + `">` + html.EscapeString(label) + `</a>`
 	}
-	buttons := button(q.Get("ret"), "pay", payLabel, "pay") +
+	buttons := button(q.Get("ret"), pay, payLabel, "pay") +
 		button(q.Get("fail"), "decline", "Decline card", "decline")
 	if Kind(id) == "payment" {
 		buttons += button(q.Get("fail"), "insufficient", "Insufficient funds", "decline")
