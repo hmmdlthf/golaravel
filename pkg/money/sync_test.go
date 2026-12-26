@@ -114,8 +114,10 @@ func TestSyncKeepsOldRatesOnBadResponse(t *testing.T) {
 
 func TestStartSyncsOnlyWhenStale(t *testing.T) {
 	var hits atomic.Int32
+	served := make(chan struct{}) // the server answers after the stored rates were read
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
+		<-served
 		io.WriteString(w, goodBody)
 	}))
 	defer srv.Close()
@@ -137,8 +139,10 @@ func TestStartSyncsOnlyWhenStale(t *testing.T) {
 	}
 	s2 := NewSyncer(NewOpenERAPI(srv.URL, nil), store, quiet())
 	s2.Start(ctx, time.Hour, 24*time.Hour)
-	if s2.Current().PerUSD["LKR"] != 299 {
-		t.Fatal("stored rates must be served at once", s2.Current())
+	stored := s2.Current()
+	close(served)
+	if stored.PerUSD["LKR"] != 299 {
+		t.Fatal("stored rates must be served at once", stored)
 	}
 	waitFor(t, func() bool { return s2.Current().PerUSD["LKR"] == 300.5 })
 	if hits.Load() != 1 {

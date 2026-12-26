@@ -290,6 +290,9 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 48. **[Print Designs (pkg/printdesign)](./print-designs.md)**
    - Users choose what a receipt, invoice or label shows, where, in which words and how big
 
-49. **[App Updates (pkg/appupdate)](./app-updates.md)**
+49. **[Seals, Business Papers and Artwork (pkg/brandkit, pkg/artwork)](./brand-kit.md)**
+   - Seals, stamps, business cards, letterheads and email signatures; print files in SVG, PNG and PDF with Sinhala, Tamil and Arabic text
+
+50. **[App Updates (pkg/appupdate)](./app-updates.md)**
    - "A new version is ready" with a Reload button in web apps
    - Offered and required updates of installed apps

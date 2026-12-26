@@ -18,10 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See [docs/app-updates.md](docs/app-updates.md).
 - **`appupdate`**: rules for Windows, macOS and Linux and per app and platform (`till:android`), `LoadEnv` to read them
   from environment variables, and `QueryFrom`.
-
 - **Seasonal looks: `paneltheme.Seasons`.** Seven decorations to put on top of a panel's theme for some days (New Year,
   Valentine's Day, Ramadan and Eid, Sinhala and Tamil New Year, Vesak, Deepavali, Christmas), with their usual days where
   they have fixed ones. See [docs/panel-themes.md](docs/panel-themes.md).
+- **Seals and business papers: `pkg/brandkit`.** Company, secretary and director seals, address and Paid stamps, business
+  cards (also ten on an A4), letterheads (PDF and Word), envelopes and email signatures, from plain designs kept as data.
+- **Leaflets, posters and online posts: `brandkit.Ad`.** Three looks in A5, A4, A3 and the sizes of social posts, drawn
+  from an item's photo, name and price, and prompts to make a picture or a design with another AI.
+  `describe.Advertise` suggests the words. See [docs/brand-kit.md](docs/brand-kit.md).
+- **Print files: `pkg/artwork`.** Shapes, pictures, QR codes and text in Latin, Sinhala, Tamil and Arabic letters, straight
+  or around a circle, saved as SVG, PNG or PDF with bleed. See [docs/brand-kit.md](docs/brand-kit.md).
 - **Print designs: `pkg/printdesign`.** Describe what a printed document can show, and users choose which details appear,
   where, in what order, in which words and how big, and add texts and QR codes of their own.
   See [docs/print-designs.md](docs/print-designs.md).
