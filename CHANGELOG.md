@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Rows on roll paper: `printing.FlowScript`.** Labels and price cards print on whatever paper the dialog has, instead of
+  one row on each sheet. See [docs/printing.md](docs/printing.md).
 - **Whop payments: the `whop` driver.** One-off payments on Whop's checkout page, with signed webhooks, status lookup and
   full and partial refunds. The nightly *Payment sandboxes* workflow pays, declines and refunds for real in Whop's sandbox.
 - **Whop: saved cards and subscriptions.** Save a card and charge it later, and run subscriptions as Whop memberships with
