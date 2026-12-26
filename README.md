@@ -125,6 +125,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - 💸 **[Payouts (Stripe Connect, PayPal Payouts, Manual Transfers)](./docs/payouts.md)**
 - 📒 **[Double-Entry Ledger](./docs/ledger.md)**
 - 📚 **[Accounting: Journal, Bills & Reports](./docs/books.md)**
+- 📇 **[Leads: Stages, Follow-ups & Offers](./docs/leads.md)**
 - 💵 **[Salaries: Payslips, Advances & Contributions](./docs/payroll.md)**
 - 🧾 **[Invoices & Credit Notes](./docs/invoices.md)**
 - 📦 **[Outside Couriers](./docs/couriers.md)**
