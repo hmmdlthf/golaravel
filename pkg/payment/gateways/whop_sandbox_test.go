@@ -88,7 +88,12 @@ func (w *whopRun) buyer(kind string) payment.Customer {
 
 type whopVisit struct{ Returned, Page string }
 
+// whopBrowsers limits the pages open at once: Whop answers 429 to more.
+var whopBrowsers = make(chan struct{}, 3)
+
 func (w *whopRun) browse(a *payment.Action, card string) (r whopVisit, err error) {
+	whopBrowsers <- struct{}{}
+	defer func() { <-whopBrowsers }()
 	cmd := exec.CommandContext(w.ctx, "node", "testdata/whop-pay.cjs", a.URL, card, whopBack+"/")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
