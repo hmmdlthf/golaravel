@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Support chat: `Service.PassOn` and `Service.SetAnswerer`.** A partner can answer its customers' tickets first and pass
-  them on, and the user is told each time who answers.
+  them on, and the user is told each time who answers. `escalated_reason` is now in the staff answers only, not in the
+  user's, because it can hold a note between staff.
 - **Training: `pkg/training`.** Short lessons with questions that are asked until they are answered right, and who finished
   which. See [docs/training.md](docs/training.md).
 - **Sales messages: `pkg/saleskit`.** The messages an owner sells with, with placeholders such as `{link}` and `{price}`
