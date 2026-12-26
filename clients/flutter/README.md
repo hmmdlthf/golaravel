@@ -122,6 +122,10 @@ It streams live updates (polling on the web), records voice notes where the plat
 
 When the chat's assistant starts a walk (`pkg/guide`), `SupportGuide`, placed in `MaterialApp.builder` with the chat's `SupportChatController`, a `GuideClient` and a `GuideNavigator` (`GuideRouteObserver` for named routes), dims the app, highlights one marked control at a time and says what to do; in do-it mode it fills the fields itself and stops at "Press it" before anything that saves, sends, pays or deletes. Controls are marked with `GuideTarget.text`, `.choice`, `.checkbox`, `.button`, `.link` and `.custom`; private and obscured fields are never read or written. The server needs a bearer-token mount of the guide, and its screens' paths are the app's route paths: see "App clients (Flutter)" in `docs/guide.md`. The wiring, a go_router navigator, the commit and privacy rules and a screen to copy are in `docs/flutter-multiplatform.md` ("Walkthroughs").
 
+## App updates
+
+`AppUpdateController` asks `pkg/appupdate` whether a newer version is out, and `AppUpdateGate` shows it: a bar with a Reload button in a browser, and in an installed app the new version, which can be required before the app is used again. It waits for unfinished work. See `docs/app-updates.md`.
+
 ## Using it from an app
 
 Until the package is published, depend on it from git:

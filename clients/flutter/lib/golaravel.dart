@@ -50,3 +50,5 @@ export 'src/sync/hlc.dart' show Hlc, Clock;
 export 'src/sync/store.dart' show LocalStore, applyLocal;
 export 'src/sync/types.dart';
 export 'src/sync/ulid.dart' show ulid;
+export 'src/update/controller.dart' show AppUpdate, AppUpdateController, AppUpdateRouteObserver;
+export 'src/update/view.dart' show AppNoticeAction, AppNoticeBar, AppUpdateGate;

@@ -66,7 +66,9 @@ func (p *Page) Image(data []byte, x, y, w, h float64, fit FitMode) {
 	}
 	k := min(1, maxPicture/float64(max(src.Dx(), src.Dy())))
 	out := image.NewNRGBA(image.Rect(0, 0, max(1, int(float64(src.Dx())*k)), max(1, int(float64(src.Dy())*k))))
-	if k == 1 {
+	if k == 1 && img.Opaque { // without transparency both formats hold the same bytes, and RGBA is much faster
+		draw.Draw(&image.RGBA{Pix: out.Pix, Stride: out.Stride, Rect: out.Rect}, out.Bounds(), img.Image, src.Min, draw.Src)
+	} else if k == 1 {
 		draw.Draw(out, out.Bounds(), img, src.Min, draw.Src)
 	} else {
 		draw.CatmullRom.Scale(out, out.Bounds(), img, src, draw.Src, nil)
