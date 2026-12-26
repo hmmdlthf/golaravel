@@ -25,7 +25,7 @@ func TestPaymentStoreUpgradeAndTenancy(t *testing.T) {
 			if b.dialect == database.MySQL {
 				text = "LONGTEXT"
 			}
-			tables := []string{"payment_gateways", "payments", "payment_logs", "payment_methods", "payment_subscriptions"}
+			tables := []string{"payment_gateways", "payments", "payment_logs", "payment_methods", "payment_subscriptions", "payment_disputes", "payment_promo_codes", "payment_promo_uses"}
 			t.Cleanup(func() {
 				for _, tb := range tables {
 					_, _ = b.db.Exec("DROP TABLE IF EXISTS " + prefix + tb)

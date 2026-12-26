@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func startWhop(t *testing.T, events ...string) *whopRun {
 		t.Skip("set PAYMENT_SANDBOX_WHOP_API_KEY and PAYMENT_SANDBOX_BROWSER=1 to pay in Whop's sandbox")
 	}
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	t.Cleanup(cancel)
 	w.ctx = ctx
 	var hook struct {
@@ -88,7 +89,12 @@ func (w *whopRun) buyer(kind string) payment.Customer {
 
 type whopVisit struct{ Returned, Page string }
 
+// whopBrowsers limits the pages open at once: Whop answers 429 to more.
+var whopBrowsers = make(chan struct{}, 2)
+
 func (w *whopRun) browse(a *payment.Action, card string) (r whopVisit, err error) {
+	whopBrowsers <- struct{}{}
+	defer func() { <-whopBrowsers }()
 	cmd := exec.CommandContext(w.ctx, "node", "testdata/whop-pay.cjs", a.URL, card, whopBack+"/")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -252,14 +258,16 @@ func TestWhopSandboxSavedCard(t *testing.T) {
 		if err != nil {
 			t.Fatalf("charge: %v", err)
 		}
-		for i := 0; p.Status == payment.StatusPending && i < 20; i++ { // slower than Charge waits
+		for i := 0; p.Status == payment.StatusPending && i < 45; i++ { // Whop is often slower than Charge waits
 			time.Sleep(time.Second)
 			if p, err = m.Sync(ctx, p.ID); err != nil {
 				t.Fatal(err)
 			}
 		}
 		if p.Status != want {
-			t.Fatalf("the charge is %s, want %s: %s", p.Status, want, p.FailureReason)
+			var at struct{ Status, Substatus string }
+			err := w.call(ctx, http.MethodGet, "/payments/"+p.GatewayRef, nil, &at)
+			t.Fatalf("the charge is %s, want %s: %s (at Whop: %s, %s, %v)", p.Status, want, p.FailureReason, at.Status, at.Substatus, err)
 		}
 		return p
 	}
@@ -314,7 +322,7 @@ func TestWhopSandboxSubscription(t *testing.T) {
 		}
 		return sub
 	}
-	sub, trial := start("plain", 0, nil), start("trial", 14, map[string]string{whopRenewal: "1"})
+	sub, trial := start("plain", 0, nil), start("trial", 14, map[string]string{whopRenewal: "900"})
 	var visit whopVisit
 	var visitErr error
 	var wg sync.WaitGroup
@@ -389,6 +397,75 @@ func TestWhopSandboxSubscription(t *testing.T) {
 	}
 }
 
+// A promo code on Whop's page: for the first period, and after a trial. The
+// one after the trial is left for the renewal check.
+func TestWhopSandboxPromoCode(t *testing.T) {
+	w := startWhop(t, "membership.activated")
+	ctx, m := w.ctx, w.m
+	if err := m.SavePromoCode(ctx, &payment.PromoCode{Code: "launch", Percent: 40, Periods: 1, OncePerCustomer: true}); err != nil {
+		t.Fatal(err)
+	}
+	start := func(kind string, trial int) *payment.Subscription {
+		meta := map[string]string{}
+		if trial > 0 {
+			meta[whopRenewal] = "540"
+		}
+		sub, err := m.Subscribe(ctx, "whop", payment.SubscriptionRequest{Reference: "SANDBOX-" + kind, Amount: 900, Currency: "USD", TrialDays: trial,
+			Interval: payment.Week, PromoCode: "Launch", Description: "golaravel promo check", Customer: w.buyer(kind), Metadata: meta,
+			SuccessURL: whopBack + "/done", CancelURL: whopBack + "/plans"})
+		if err != nil {
+			t.Fatalf("subscribe with a promo code: %v", err)
+		}
+		return sub
+	}
+	first, trial := start("promo", 0), start("promotrial", 7)
+	var visit whopVisit
+	var visitErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); visit, visitErr = w.browse(trial.Action, "4242424242424242") }()
+	w.visit(first.Action, "4242424242424242")
+	wg.Wait()
+	if visitErr != nil || visit.Returned == "" {
+		t.Fatal(whopPage, visitErr, visit.Page)
+	}
+	w.notify("membership.activated", func() bool {
+		s, err := m.Subscription(ctx, trial.ID)
+		return err == nil && s.Status == payment.SubActive
+	})
+	renewal := func(id string) string {
+		s, err := m.Subscription(ctx, id)
+		if err != nil || s.Status != payment.SubActive {
+			t.Fatalf("subscribed: %+v %v", s, err)
+		}
+		var at struct {
+			Price struct{ Amount string } `json:"renewal_price"`
+		}
+		if err := w.call(ctx, http.MethodGet, "/memberships/"+s.GatewayRef, nil, &at); err != nil {
+			t.Fatal(err)
+		}
+		return at.Price.Amount
+	}
+	pays, _, err := m.SubscriptionPayments(ctx, first.ID, 1, 10)
+	if err != nil || len(pays) != 1 || pays[0].Amount != 540 {
+		t.Fatalf("the first period: %v %v, want one payment of 5.40", pays, err)
+	}
+	if got := renewal(first.ID); got != "9.00" {
+		t.Errorf("the second period costs %s, want 9.00", got)
+	}
+	if got := renewal(trial.ID); got != "5.40" {
+		t.Errorf("the first period after the trial costs %s, want 5.40", got)
+	}
+	if s, err := m.CancelSubscription(ctx, first.ID); err != nil || s.Status != payment.SubCanceled {
+		t.Errorf("cancel: %+v %v", s, err)
+	}
+	ref, _ := m.Subscription(ctx, trial.ID)
+	if err := w.call(ctx, http.MethodPatch, "/memberships/"+ref.GatewayRef,
+		map[string]any{"current_period_end": time.Now().Add(25 * time.Hour).UTC().Format(time.RFC3339)}, nil); err != nil {
+		t.Fatalf("move the renewal to tomorrow: %v", err)
+	}
+}
+
 // TestWhopSandboxRenewal looks at the renewals of subscriptions that earlier
 // runs left behind, and cancels them.
 func TestWhopSandboxRenewal(t *testing.T) {
@@ -429,7 +506,11 @@ func TestWhopSandboxRenewal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if u.Status != payment.SubActive || u.Installment == nil || u.Installment.Status != payment.StatusPaid || u.Installment.Amount != 900 {
+		want := fmt.Sprint(x.Metadata[whopRenewal])
+		if want == "1" { // left by an earlier version of this test
+			want = "900"
+		}
+		if u.Status != payment.SubActive || u.Installment == nil || u.Installment.Status != payment.StatusPaid || fmt.Sprint(u.Installment.Amount) != want {
 			t.Errorf("after its renewal the subscription is %s with payment %+v", u.Status, u.Installment)
 		}
 		if _, err := gw.(payment.SubscriptionCanceler).CancelSubscription(w.ctx, sub); err != nil {
@@ -437,4 +518,68 @@ func TestWhopSandboxRenewal(t *testing.T) {
 		}
 	}
 	t.Logf("%d renewals checked", checked)
+}
+
+// Whop's sandbox can't make a dispute, so this checks what can be checked:
+// the list, the events, and storing a file for the evidence.
+func TestWhopSandboxDisputes(t *testing.T) {
+	w := startWhop(t, "dispute.created", "dispute.updated", "dispute_alert.created")
+	if _, err := w.m.SyncDisputes(w.ctx, "whop", time.Time{}); err != nil {
+		t.Errorf("list the disputes: %v", err)
+	}
+	g, err := whop.Driver().New(payment.Config{Settings: map[string]string{"api_key": w.key}, Mode: payment.ModeTest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := g.(*whop.Gateway).Upload(w.ctx, "receipt.pdf", []byte("%PDF-1.4\n%%EOF\n")); err != nil || id == "" {
+		t.Errorf("store a file: %v", err)
+	}
+	if _, err := g.(payment.Disputer).FetchDispute(w.ctx, "dspt_missing"); !isStatus(err, http.StatusNotFound) {
+		t.Errorf("a dispute that doesn't exist gave %v", err)
+	}
+}
+
+func isStatus(err error, status int) bool {
+	var e *payment.APIError
+	return errors.As(err, &e) && e.Status == status
+}
+
+// TestWhopSandboxInvoices sends an invoice and voids it. Whop only sends
+// invoices of accounts with a verified identity; for others the test checks
+// that the draft is voided, because Whop would send it on its due date.
+func TestWhopSandboxInvoices(t *testing.T) {
+	w := startWhop(t, "payment.succeeded")
+	send := func(kind string) (*payment.Payment, error) {
+		return w.m.SendInvoice(w.ctx, "whop", payment.InvoiceRequest{DueAt: time.Now().AddDate(0, 0, 14), Memo: "golaravel invoice check",
+			CheckoutRequest: payment.CheckoutRequest{Reference: "SANDBOX-" + kind, Amount: 2500, Currency: "USD", ShippingAmount: 500,
+				Items: []payment.Item{{Name: "Mug", Quantity: 2, UnitAmount: 1000}}, Customer: w.buyer(kind)}})
+	}
+	p, err := send("invoice")
+	var e *payment.APIError
+	if errors.As(err, &e) && strings.Contains(e.Message+e.Body, "verif") {
+		if strings.Contains(err.Error(), "couldn't be voided") {
+			t.Fatal("the draft is still there")
+		}
+		t.Skip("the sandbox account's identity isn't verified, so Whop doesn't send its invoices; the draft was voided")
+	}
+	if err != nil {
+		t.Fatalf("send an invoice: %v", err)
+	}
+	w.visit(p.Action, "4242424242424242")
+	w.notify("payment.succeeded", func() bool {
+		q, err := w.m.Payment(w.ctx, p.ID)
+		return err == nil && q.Status == payment.StatusPaid
+	})
+	if p, err = w.m.Refund(w.ctx, p.ID, 0, "test"); err != nil || p.Status != payment.StatusRefunded {
+		t.Errorf("refund: %+v %v", p, err)
+	}
+	if p, err = send("voided"); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = w.m.Cancel(w.ctx, p.ID); err != nil || p.Status != payment.StatusCanceled {
+		t.Errorf("void: %+v %v", p, err)
+	}
+	if p, err = w.m.Sync(w.ctx, p.ID); err != nil || p.Status != payment.StatusCanceled {
+		t.Errorf("read a voided invoice: %+v %v", p, err)
+	}
 }

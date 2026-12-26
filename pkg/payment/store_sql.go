@@ -133,7 +133,13 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	return s.migratePayouts(ctx)
+	if err := s.migratePayouts(ctx); err != nil {
+		return err
+	}
+	if err := s.migrateDisputes(ctx); err != nil {
+		return err
+	}
+	return s.migratePromos(ctx)
 }
 
 func (s *SQLStore) q(query string) string { return s.d.Rebind(query) }
@@ -283,13 +289,16 @@ type paymentExtra struct {
 	Metadata      map[string]string `json:"metadata,omitempty"`
 	Data          map[string]string `json:"data,omitempty"`
 	MethodID      string            `json:"payment_method_id,omitempty"`
+	PromoCodeID   string            `json:"promo_code_id,omitempty"`
+	Discount      int64             `json:"discount,omitempty"`
+	DueAt         *time.Time        `json:"due_at,omitempty"`
 }
 
 const paymentCols = "id, reference, gateway_id, driver, status, amount, currency, refunded, gateway_ref, customer_name, customer_email, mode, version, paid_at, created_at, updated_at, extra, subscription_id, tenant_id"
 
 func paymentArgs(p *Payment) []any {
 	extra, _ := json.Marshal(paymentExtra{p.Description, p.CustomerPhone, p.SuccessURL, p.CancelURL,
-		p.Action, p.FailureReason, p.Metadata, p.Data, p.PaymentMethodID})
+		p.Action, p.FailureReason, p.Metadata, p.Data, p.PaymentMethodID, p.PromoCodeID, p.Discount, p.DueAt})
 	var paid any
 	if p.PaidAt != nil {
 		paid = p.PaidAt.UnixMilli()
@@ -323,6 +332,7 @@ func scanPayment(row interface{ Scan(...any) error }) (*Payment, error) {
 	p.Description, p.CustomerPhone, p.SuccessURL, p.CancelURL = x.Description, x.CustomerPhone, x.SuccessURL, x.CancelURL
 	p.Action, p.FailureReason, p.Metadata, p.Data = x.Action, x.FailureReason, x.Metadata, x.Data
 	p.PaymentMethodID, p.SubscriptionID = x.MethodID, subID.String
+	p.PromoCodeID, p.Discount, p.DueAt = x.PromoCodeID, x.Discount, x.DueAt
 	return &p, nil
 }
 
@@ -398,8 +408,8 @@ func (s *SQLStore) Payments(ctx context.Context, q PaymentQuery) ([]*Payment, in
 		add("subscription_id = ?", q.SubscriptionID)
 	}
 	if s := strings.TrimSpace(q.Search); s != "" {
-		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(s)) + "%"
-		where = append(where, `(LOWER(id) LIKE ? ESCAPE '\' OR LOWER(reference) LIKE ? ESCAPE '\' OR LOWER(gateway_ref) LIKE ? ESCAPE '\' OR LOWER(customer_email) LIKE ? ESCAPE '\' OR LOWER(customer_name) LIKE ? ESCAPE '\')`)
+		like := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(s)) + "%"
+		where = append(where, `(LOWER(id) LIKE ? ESCAPE '!' OR LOWER(reference) LIKE ? ESCAPE '!' OR LOWER(gateway_ref) LIKE ? ESCAPE '!' OR LOWER(customer_email) LIKE ? ESCAPE '!' OR LOWER(customer_name) LIKE ? ESCAPE '!')`)
 		args = append(args, like, like, like, like, like)
 	}
 	w := ""
@@ -554,10 +564,11 @@ func (w *where) search(q string, cols ...string) {
 	if q == "" {
 		return
 	}
-	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(q)) + "%"
+	// not a backslash: MySQL would read '\' as an unfinished string
+	like := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(q)) + "%"
 	var ors []string
 	for _, c := range cols {
-		ors = append(ors, "LOWER("+c+`) LIKE ? ESCAPE '\'`)
+		ors = append(ors, "LOWER("+c+`) LIKE ? ESCAPE '!'`)
 		w.args = append(w.args, like)
 	}
 	w.conds = append(w.conds, "("+strings.Join(ors, " OR ")+")")
