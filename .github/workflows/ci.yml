@@ -84,7 +84,8 @@ jobs:
           chmod +x "$RUNNER_TEMP/chrome"
           CHROME_EXECUTABLE="$RUNNER_TEMP/chrome" flutter test --platform chrome -r expanded \
             test/web_storage_test.dart test/web_key_vault_test.dart test/web_logic_test.dart \
-            test/features_test.dart test/native_key_vault_test.dart
+            test/features_test.dart test/native_key_vault_test.dart \
+            test/offline_store_test.dart test/outbox_test.dart test/mirror_test.dart
 
   integration:
     name: Integration (MySQL, Postgres, Redis)

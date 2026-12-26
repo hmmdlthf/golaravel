@@ -106,6 +106,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Flutter web, `flutter.Options.FS`**: `ServeWeb` serves a build compiled into the binary (`embed.FS`) like one on disk.
 - **Flutter web, `AppLoading`** (Flutter package): `hold()` keeps the page's loading screen after the app's first frame
   until `release()`, for apps that still fetch their data then.
+- **Apps that work offline.** `flutter.Options.Offline` lets a Flutter web app open when the server can't be reached.
+  `pkg/mirror` with the Dart `Mirror` keeps a searchable copy of a server list on the device and fetches only what
+  changed. The Dart `Outbox` keeps what could not be sent until the server has it, and `OfflineStore` is the storage
+  under both (IndexedDB on the web, files elsewhere). See [docs/offline-apps.md](docs/offline-apps.md).
 
 ### Fixed
 
