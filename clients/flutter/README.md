@@ -62,6 +62,11 @@ Server side:
 eng.Routes(app.Group("/api/sync", auth.BearerGuard(jwt), privacy.TenantMiddleware(privacy.JWTClaimResolver())))
 ```
 
+## Lists on the device and unsent work
+
+`OfflineStore`, `Mirror` and `Outbox`, for an app that must go on working without the server but has no records to
+merge. See [docs/offline-apps.md](../../docs/offline-apps.md).
+
 ## Features
 
 `FeatureClient` reads the tenant's public features from `pkg/features`' endpoint (`mgr.Handler()`) and keeps the last known values, so an offline device still knows which features are on.
