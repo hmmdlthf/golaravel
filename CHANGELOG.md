@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Whop payments: the `whop` driver.** One-off payments on Whop's checkout page, with signed webhooks, status lookup and
+  full and partial refunds. The nightly *Payment sandboxes* workflow pays, declines and refunds for real in Whop's sandbox.
+  See [docs/payment-gateways.md](docs/payment-gateways.md).
 - **Sales messages: `pkg/saleskit`.** The messages an owner sells with, with placeholders such as `{link}` and `{price}`
   that are filled in when a message is used. See [docs/sales-kit.md](docs/sales-kit.md).
 - **Price lists: `brandkit.PriceList`.** One A4 page with plans side by side, terms, contact and a QR code, in the colours
