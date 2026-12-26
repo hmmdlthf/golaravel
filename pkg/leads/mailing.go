@@ -37,6 +37,9 @@ type Addressee struct {
 	State  string `json:"state"`
 	// At is when the state last changed.
 	At time.Time `json:"at,omitzero"`
+	// Hand says that it isn't an email, so that it doesn't count for the
+	// emails of a day.
+	Hand bool `json:"hand,omitempty"`
 }
 
 // States of an Addressee.
@@ -87,7 +90,7 @@ func (s *Leads) Mail(ctx context.Context, owner string, m Mailing, to []*Lead, w
 			continue
 		}
 		seen[at] = true
-		m.To = append(m.To, &Addressee{LeadID: l.ID, State: state})
+		m.To = append(m.To, &Addressee{LeadID: l.ID, State: state, Hand: state == ToHand})
 	}
 	if len(m.To) == 0 {
 		return nil, invalid("to", "none of these leads can get a message")
@@ -242,7 +245,7 @@ func (s *Leads) Deliver(ctx context.Context, owner string, perDay int, send func
 	now, n := s.o.Now(), 0
 	for _, m := range list {
 		for _, a := range m.To {
-			if a.State == Sent && now.Sub(a.At) < 24*time.Hour {
+			if a.State == Sent && !a.Hand && now.Sub(a.At) < 24*time.Hour {
 				perDay--
 			}
 		}

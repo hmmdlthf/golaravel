@@ -23,7 +23,7 @@ func TestServe(t *testing.T) {
 			return nil
 		}})
 	page := &Page{Name: "Kandy <Tech>", Headline: "Tills for shops", Color: "#ffee00", Contact: Contact{Phone: "077 123"},
-		Form: &Form{Title: "Write to us", Privacy: "Only we read it.", Thanks: "We call today.", Fields: []Field{
+		Form: &Form{Title: "Write to us", Privacy: "Only we read it.", PrivacyURL: "https://example.com/privacy", Thanks: "We call today.", Fields: []Field{
 			{Name: "name", Label: "Your name", Required: true}, {Name: "phone", Label: "Phone", Type: "tel", Required: true},
 			{Name: "email", Label: "Email", Type: "email"}, {Name: "kind", Label: "Kind", Options: []string{"Shop", "Café"}}}}}
 	do := func(method, target string, form url.Values) *httptest.ResponseRecorder {
@@ -39,6 +39,9 @@ func TestServe(t *testing.T) {
 	body := w.Body.String()
 	if w.Code != 200 || strings.Contains(body, "<Tech>") || !strings.Contains(body, `href="tel:077123"`) || strings.Contains(body, "ZgotmplZ") {
 		t.Fatalf("page: %d\n%s", w.Code, body)
+	}
+	if !strings.Contains(body, `Only we read it. <a href="https://example.com/privacy">Privacy policy</a>`) {
+		t.Error("no way to the privacy policy")
 	}
 	if strings.Contains(body, "#ffee00") {
 		t.Error("white text on yellow")

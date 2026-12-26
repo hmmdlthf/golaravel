@@ -87,6 +87,8 @@ type Form struct {
 	Button      string // "Send" when empty
 	// Privacy says what happens with the details (required).
 	Privacy string
+	// PrivacyURL is where more about it is. Optional.
+	PrivacyURL string
 	// Thanks is shown when it was sent.
 	Thanks string
 }

@@ -20,6 +20,9 @@ func TestCampaigns(t *testing.T) {
 	if err != nil || b.Code != "christmas-post-2" {
 		t.Fatalf("same name: %+v %v", b, err)
 	}
+	if e, err := c.Save(ctx, "accents", Campaign{Name: "Leaflet for cafés"}); err != nil || e.Code != "leaflet-for-cafes" {
+		t.Fatal(e, err)
+	}
 	s, err := c.Save(ctx, "o", Campaign{Name: "නත්තල්"})
 	if err != nil || len(s.Code) != 6 {
 		t.Fatalf("Sinhala: %+v %v", s, err)

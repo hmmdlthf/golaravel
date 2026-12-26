@@ -62,7 +62,7 @@
           {{if $error}}<p class="error" id="e-{{.Name}}">{{$error}}</p>{{end}}
         </div>
         {{end}}<button class="button" type="submit">{{or .Button "Send"}}</button>
-        <p class="small">{{.Privacy}}</p>
+        <p class="small">{{.Privacy}}{{with .PrivacyURL}} <a href="{{.}}">Privacy policy</a>{{end}}</p>
       </form>{{end}}
     </div>
   </section>{{end}}

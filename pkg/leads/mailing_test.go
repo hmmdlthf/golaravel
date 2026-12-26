@@ -118,6 +118,16 @@ func TestMailing(t *testing.T) {
 	if n, err := s.Deliver(ctx, "a", 10, send); n != 0 || err != nil {
 		t.Errorf("stopped, but sent: %d %v", n, err)
 	}
+	// what is sent by hand is no email, and leaves the day's number alone
+	if last, err = s.Mail(ctx, "a", Mailing{Subject: "More", Text: "Hi"}, []*Lead{one, phone}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Handed(ctx, "a", last.ID, phone.ID, "Nimal"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Deliver(ctx, "a", 1, send); n != 1 || err != nil {
+		t.Errorf("one by hand and one email: %d %v", n, err)
+	}
 	// nobody else sees it
 	if _, err := s.Mailing(ctx, "b", m.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another owner: %v", err)

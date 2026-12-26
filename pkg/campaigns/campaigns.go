@@ -22,9 +22,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/hmmdlthf/golaravel/pkg/database"
 	"github.com/hmmdlthf/golaravel/pkg/records"
+	"golang.org/x/text/unicode/norm"
 )
 
 var (
@@ -240,8 +242,9 @@ func (c *Campaigns) Save(ctx context.Context, owner string, x Campaign) (*Campai
 
 func slug(s string) string {
 	var b strings.Builder
-	for _, r := range strings.ToLower(s) {
+	for _, r := range norm.NFD.String(strings.ToLower(s)) {
 		switch {
+		case unicode.Is(unicode.Mn, r): // the accent of é
 		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
 			b.WriteRune(r)
 		case b.Len() > 0 && !strings.HasSuffix(b.String(), "-"):
