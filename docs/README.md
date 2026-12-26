@@ -299,3 +299,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 50. **[App Updates (pkg/appupdate)](./app-updates.md)**
    - "A new version is ready" with a Reload button in web apps
    - Offered and required updates of installed apps
+
+51. **[Shop Offers (pkg/offers)](./offers.md)**
+   - Percent, amount, special price, "3 for 10.00", "buy 2, get 1 free"; everyone or members only
+   - Dates, days and hours, with the window an offer is on; the best offer for a line

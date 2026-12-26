@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Shop offers: `pkg/offers`.** Percent or amount off, special prices, bundles and buy-some-get-some, for everyone or
+  members only, always on or on a schedule of dates, days and hours. `Best` finds the offer that saves a buyer the most
+  on a line, never below its lowest price. See [docs/offers.md](docs/offers.md).
 - **Leads: `pkg/leads`.** Businesses that may become customers: stages from new to won or lost, notes, follow-up days with
   reminders that come once, offers, passing a lead on to another company, and closing it when they sign up. See
   [docs/leads.md](docs/leads.md).
