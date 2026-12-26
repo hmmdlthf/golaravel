@@ -85,6 +85,9 @@ type Options struct {
 	// PayoutStore keeps payouts. Defaults to Store when it implements
 	// PayoutStore (MemoryStore and SQLStore do).
 	PayoutStore PayoutStore
+	// DisputeStore keeps disputes. Defaults to Store when it implements
+	// DisputeStore (MemoryStore and SQLStore do).
+	DisputeStore DisputeStore
 	// PayoutDailyLimit, when set, caps what one payout account may receive
 	// per day in a currency (minor units; 0 means no cap), to limit the
 	// damage of a bug or a compromised admin account.
@@ -108,6 +111,7 @@ type Manager struct {
 	events    *events.Dispatcher
 	log       *slog.Logger
 	payouts   PayoutStore
+	disputes  DisputeStore
 	dailyCap  func(ctx context.Context, a *PayoutAccount, currency string) int64
 
 	mu    sync.Mutex
@@ -149,6 +153,13 @@ func NewManager(opts Options) *Manager {
 			m.payouts = ps
 		} else {
 			m.payouts = NewMemoryStore()
+		}
+	}
+	if m.disputes = opts.DisputeStore; m.disputes == nil {
+		if ds, ok := m.raw.(DisputeStore); ok {
+			m.disputes = ds
+		} else {
+			m.disputes = NewMemoryStore()
 		}
 	}
 	m.store = &scopedStore{m: m, raw: m.raw}
@@ -705,6 +716,16 @@ func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.R
 	if len(upd.Payouts) > 0 || upd.PayoutAccount != nil {
 		return nil, m.applyPayoutWebhook(ctx, cfg, upd)
 	}
+	if upd.Dispute != nil {
+		d, err := m.applyDispute(ctx, cfg, upd.Dispute, "webhook", nil)
+		if err != nil || d == nil {
+			return nil, err
+		}
+		return m.store.Payment(ctx, d.PaymentID)
+	}
+	if upd.DisputeAlert != nil {
+		return m.applyDisputeAlert(ctx, cfg, upd)
+	}
 	if upd.Method == nil && upd.Subscription == nil {
 		p, err := m.find(ctx, gatewayID, upd)
 		if err != nil {
@@ -825,6 +846,9 @@ func (m *Manager) Refund(ctx context.Context, paymentID string, amount int64, re
 	}
 	if amount < left && !d.Features.PartialRefunds {
 		return nil, fmt.Errorf("payment: %s only refunds in full", d.Label)
+	}
+	if err := m.checkDisputes(ctx, p, amount); err != nil {
+		return nil, err
 	}
 	res, err := rf.Refund(ctx, p, amount, reason)
 	if err != nil {

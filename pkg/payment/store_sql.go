@@ -133,7 +133,10 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	return s.migratePayouts(ctx)
+	if err := s.migratePayouts(ctx); err != nil {
+		return err
+	}
+	return s.migrateDisputes(ctx)
 }
 
 func (s *SQLStore) q(query string) string { return s.d.Rebind(query) }

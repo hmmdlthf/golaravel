@@ -438,3 +438,27 @@ func TestWhopSandboxRenewal(t *testing.T) {
 	}
 	t.Logf("%d renewals checked", checked)
 }
+
+// Whop's sandbox can't make a dispute, so this checks what can be checked:
+// the list, the events, and storing a file for the evidence.
+func TestWhopSandboxDisputes(t *testing.T) {
+	w := startWhop(t, "dispute.created", "dispute.updated", "dispute_alert.created")
+	if _, err := w.m.SyncDisputes(w.ctx, "whop", time.Time{}); err != nil {
+		t.Errorf("list the disputes: %v", err)
+	}
+	g, err := whop.Driver().New(payment.Config{Settings: map[string]string{"api_key": w.key}, Mode: payment.ModeTest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := g.(*whop.Gateway).Upload(w.ctx, "receipt.pdf", []byte("%PDF-1.4\n%%EOF\n")); err != nil || id == "" {
+		t.Errorf("store a file: %v", err)
+	}
+	if _, err := g.(payment.Disputer).FetchDispute(w.ctx, "dspt_missing"); !isStatus(err, http.StatusNotFound) {
+		t.Errorf("a dispute that doesn't exist gave %v", err)
+	}
+}
+
+func isStatus(err error, status int) bool {
+	var e *payment.APIError
+	return errors.As(err, &e) && e.Status == status
+}

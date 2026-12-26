@@ -289,6 +289,10 @@ type Update struct {
 	Payouts []*PayoutUpdate
 	// PayoutAccount reports a payout account change.
 	PayoutAccount *PayoutAccountUpdate
+	// Dispute reports a dispute or a change of one.
+	Dispute *DisputeUpdate
+	// DisputeAlert is an early warning that a payment may be disputed.
+	DisputeAlert *DisputeAlertUpdate
 }
 
 func (u *Update) hasPayment() bool {

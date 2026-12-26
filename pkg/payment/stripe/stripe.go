@@ -44,19 +44,20 @@ func Driver() *payment.Driver {
 				{Number: "4000 0025 0000 3155", Brand: "Visa", Result: "Asks for 3-D Secure authentication"},
 				{Number: "4000 0000 0000 9995", Brand: "Visa", Result: "Declined: insufficient funds"},
 				{Number: "4000 0000 0000 0002", Brand: "Visa", Result: "Declined"},
+				{Number: "4000 0000 0000 0259", Brand: "Visa", Result: "Succeeds, then is disputed as fraud. Notes of winning_evidence or losing_evidence settle it"},
 			},
 			Webhooks: "Run `stripe listen --forward-to localhost:<port>/payments/webhooks/<gateway id>` and use the whsec_ secret it prints as the webhook signing secret.",
 		},
 		CheckKeys: payment.PrefixKeys([]string{"secret_key"},
 			[]string{"sk_test_", "rk_test_"}, []string{"sk_live_", "rk_live_"}),
 		Features: payment.Features{Refunds: true, PartialRefunds: true, Capture: true, Cancel: true,
-			StatusLookup: true, Preapproval: true, Charging: true, HoldCharges: true, Subscriptions: true,
+			StatusLookup: true, Preapproval: true, Charging: true, HoldCharges: true, Subscriptions: true, Disputes: true,
 			Payouts: true, PayoutOnboarding: true},
 		Fields: []payment.Field{
 			{Name: "secret_key", Label: "Secret key", Type: payment.FieldSecret, Required: true,
-				Placeholder: "sk_test_…", Help: "Developers → API keys. Use a restricted key with Checkout, Payment Intents and Refunds write access."},
+				Placeholder: "sk_test_…", Help: "Developers → API keys. Use a restricted key with Checkout, Payment Intents and Refunds write access, and Disputes and Files to answer disputes."},
 			{Name: "webhook_secret", Label: "Webhook signing secret", Type: payment.FieldSecret, Required: true,
-				Placeholder: "whsec_…", Help: "Developers → Webhooks → add the endpoint shown on this gateway; send checkout.session.*, payment_intent.*, charge.refunded, invoice.paid, invoice.payment_failed and customer.subscription.* (and transfer.* for payouts)."},
+				Placeholder: "whsec_…", Help: "Developers → Webhooks → add the endpoint shown on this gateway; send checkout.session.*, payment_intent.*, charge.refunded, invoice.paid, invoice.payment_failed, customer.subscription.*, charge.dispute.* and radar.early_fraud_warning.created (and transfer.* for payouts)."},
 			{Name: "connect_webhook_secret", Label: "Connect webhook signing secret", Type: payment.FieldSecret,
 				Placeholder: "whsec_…", Help: "Only for payouts through Stripe Connect: add a second endpoint with the same URL for events on connected accounts (account.updated) and paste its secret. transfer.* events go to the first endpoint."},
 			{Name: "capture", Label: "Capture", Type: payment.FieldSelect, Default: "automatic",
@@ -276,6 +277,13 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 		return u, nil
 	}
 	if u, handled, err := g.recurringEvent(ctx, ev.Type, ev.Data.Object); handled {
+		if err != nil {
+			return nil, err
+		}
+		u.EventID, u.Event = ev.ID, ev.Type
+		return u, nil
+	}
+	if u, handled, err := g.disputeEvent(ctx, ev.Type, ev.Data.Object); handled {
 		if err != nil {
 			return nil, err
 		}
