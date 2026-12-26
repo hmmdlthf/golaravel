@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sales messages: `pkg/saleskit`.** The messages an owner sells with, with placeholders such as `{link}` and `{price}`
+  that are filled in when a message is used. See [docs/sales-kit.md](docs/sales-kit.md).
+- **Price lists: `brandkit.PriceList`.** One A4 page with plans side by side, terms, contact and a QR code, in the colours
+  of the business. See [docs/brand-kit.md](docs/brand-kit.md).
 - **API keys for an API you sell: `pkg/apikeys`.** Keys of an account instead of a person, with scopes, a speed limit
   per key, a check of the account's plan on every request, and one JSON shape for lists and errors. See
   [docs/api-keys.md](docs/api-keys.md).
