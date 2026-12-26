@@ -401,8 +401,8 @@ func (s *SQLStore) Payments(ctx context.Context, q PaymentQuery) ([]*Payment, in
 		add("subscription_id = ?", q.SubscriptionID)
 	}
 	if s := strings.TrimSpace(q.Search); s != "" {
-		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(s)) + "%"
-		where = append(where, `(LOWER(id) LIKE ? ESCAPE '\' OR LOWER(reference) LIKE ? ESCAPE '\' OR LOWER(gateway_ref) LIKE ? ESCAPE '\' OR LOWER(customer_email) LIKE ? ESCAPE '\' OR LOWER(customer_name) LIKE ? ESCAPE '\')`)
+		like := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(s)) + "%"
+		where = append(where, `(LOWER(id) LIKE ? ESCAPE '!' OR LOWER(reference) LIKE ? ESCAPE '!' OR LOWER(gateway_ref) LIKE ? ESCAPE '!' OR LOWER(customer_email) LIKE ? ESCAPE '!' OR LOWER(customer_name) LIKE ? ESCAPE '!')`)
 		args = append(args, like, like, like, like, like)
 	}
 	w := ""
@@ -557,10 +557,11 @@ func (w *where) search(q string, cols ...string) {
 	if q == "" {
 		return
 	}
-	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(q)) + "%"
+	// not a backslash: MySQL would read '\' as an unfinished string
+	like := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(q)) + "%"
 	var ors []string
 	for _, c := range cols {
-		ors = append(ors, "LOWER("+c+`) LIKE ? ESCAPE '\'`)
+		ors = append(ors, "LOWER("+c+`) LIKE ? ESCAPE '!'`)
 		w.args = append(w.args, like)
 	}
 	w.conds = append(w.conds, "("+strings.Join(ors, " OR ")+")")

@@ -60,6 +60,15 @@ func TestDisputeStore(t *testing.T) {
 					t.Errorf("%+v found %d, %v", q, n, err)
 				}
 			}
+			// a search works on every database, also for the characters LIKE knows
+			if err := s.CreatePayment(ctx, &payment.Payment{ID: "pay_1", Reference: "50%_a!b", Status: payment.StatusPaid, CreatedAt: now, UpdatedAt: now}); err != nil {
+				t.Fatal(err)
+			}
+			for q, want := range map[string]int{"50%_A!B": 1, "5%b": 0, "50_": 0} {
+				if _, n, err := s.Payments(ctx, payment.PaymentQuery{Search: q}); err != nil || n != want {
+					t.Errorf("searching payments for %q found %d, %v", q, n, err)
+				}
+			}
 			if n, err := s.ClearDisputeTestData(ctx, "a"); err != nil || n != 1 {
 				t.Fatalf("cleared %d %v", n, err)
 			}
