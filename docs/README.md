@@ -217,6 +217,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Idempotency keys, reversals, no-negative accounts safe under concurrency
    - Per-tenant books and the `ledgertest` store suite
    - Accounting on top of it: chart of accounts, journal, invoices, reports ([pkg/books](./books.md))
+   - Salaries, advances, payslips, contributions and salary tax ([pkg/payroll](./payroll.md))
 
 32. **[Invoices & Credit Notes (pkg/invoice)](./invoices.md)**
    - Issuers with gapless number sequences, tax (inclusive, exclusive, reverse charge)
