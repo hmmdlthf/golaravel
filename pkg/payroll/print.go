@@ -19,7 +19,6 @@ func dayName(day string) string {
 	return t.Format("2 January 2006")
 }
 
-
 func percent(rate int64) string { return quantity(float64(rate)/100) + "%" }
 
 // Page draws a payslip on A4 for the employee: what they earned, what was
