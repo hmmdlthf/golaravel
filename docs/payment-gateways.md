@@ -20,9 +20,12 @@ Built-in drivers:
 | `onepay` | Sri Lanka | Payment link (redirect) | Confirmed against the status API | — | — | — | — |
 | `tabby` | UAE, KSA, Kuwait | Hosted checkout (redirect) | Shared header, then the payment is read back | Full and partial | Yes | — | — |
 | `tamara` | GCC | Hosted checkout (redirect) | `tamaraToken` HS256 JWT, then the order is read back | Full and partial | Yes, and the order is authorised automatically | — | — |
+| `whop` | Global | Whop's checkout page (redirect) | Standard Webhooks HMAC-SHA256, 5 min tolerance | Full and partial | — | — | — |
 | `test` | — | Local "Pay / Decline / Insufficient funds / Cancel" page, plus [scenarios](#the-test-gateway) | HMAC | Yes | Optional | ✅ Charges ending in .13 decline, .51 fail with insufficient funds | ✅ |
 
 > **OnePay:** OnePay doesn't publish its API reference. The driver follows the v3 integration that OnePay gives merchants, and both endpoint paths are settings. Check them against a sandbox account before going live. Callbacks are never trusted on their own: the driver reads the transaction back from OnePay's status endpoint and refuses the callback if it can't.
+
+> **Whop:** The API key and the webhook secret come from Dashboard → Developer. Add a webhook for the gateway's URL with the `payment.*` and `refund.*` events. The sandbox is a separate account at [sandbox.whop.com](https://sandbox.whop.com/dashboard/developer), and test mode uses it. Whop only sends customers back to `https://` addresses, so `BaseURL` must be one, also while you develop. Whop has no cancel link: a customer who leaves the page keeps a pending payment. Each checkout can be paid once. Whop doesn't take KWD, among others, and refuses the checkout then.
 
 > Paying money **out** (sellers, partners, agents) uses the same gateways: see [Payouts](./payouts.md).
 
@@ -251,7 +254,7 @@ Someone allowed to can skip an item: `mgr.OverrideCheck(ctx, id, payment.CheckHT
 - where to get sandbox keys;
 - its testing guide;
 - short notes;
-- its published test cards (Stripe, PayHere);
+- its published test cards (Stripe, PayHere, Whop);
 - how to get webhooks to a development machine, for example `stripe listen --forward-to localhost:<port>/payments/webhooks/<gateway id>`, or a tunnel for providers that only call public HTTPS addresses.
 
 Admin panels show it while a gateway is in test mode.
@@ -292,6 +295,8 @@ Drivers that post a form (PayHere) are also submitted to the provider the way a 
 | `PAYMENT_SANDBOX_PAYHERE_APP_ID`, `PAYMENT_SANDBOX_PAYHERE_APP_SECRET` | Settings → API Keys, allowed domain `*` (optional: without them the API login isn't checked) |
 
 PayHere can't deliver `notify_url` to localhost, so this check doesn't cover a completed payment. The fake-provider tests cover the notification.
+
+Whop's check goes further. `TestWhopSandboxPayment` opens Whop's checkout page in Chrome, pays with a test card, has another card declined, reads back the notifications Whop sent, and refunds the payment in two parts. It needs one repository secret, `WHOP_API_KEY`, a key from sandbox.whop.com. To run it yourself, install `playwright-core` and set `PAYMENT_SANDBOX_WHOP_API_KEY` and `PAYMENT_SANDBOX_BROWSER=1`.
 
 ### Test data
 

@@ -121,7 +121,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - 🛑 **[Sliding-Window Rate Limiter & Tiered Throttling](./docs/rate-limiting-and-throttling.md)**
 - 📡 **[Realtime WebSockets & SSE Broadcasting](./docs/realtime-broadcasting.md)**
 - 🔔 **[Multi-Channel Notifications Engine](./docs/notifications.md)**
-- 💳 **[Payment Gateways & Gateway Plugins (Stripe, PayHere, OnePay, Tabby, Tamara)](./docs/payment-gateways.md)**
+- 💳 **[Payment Gateways & Gateway Plugins (Stripe, PayHere, OnePay, Tabby, Tamara, Whop)](./docs/payment-gateways.md)**
 - 💸 **[Payouts (Stripe Connect, PayPal Payouts, Manual Transfers)](./docs/payouts.md)**
 - 📒 **[Double-Entry Ledger](./docs/ledger.md)**
 - 📚 **[Accounting: Journal, Bills & Reports](./docs/books.md)**

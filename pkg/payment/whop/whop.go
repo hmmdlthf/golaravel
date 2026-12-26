@@ -1,0 +1,424 @@
+// Package whop is the Whop driver: Whop's hosted checkout, signed webhooks,
+// status lookup and refunds.
+package whop
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hmmdlthf/golaravel/pkg/payment"
+)
+
+const (
+	liveAPI    = "https://api.whop.com/api/v1"
+	sandboxAPI = "https://sandbox-api.whop.com/api/v1"
+	// apiVersion pins the shape of Whop's answers.
+	apiVersion = "2026-11-23-1"
+
+	// what the driver keeps in Payment.Data
+	dataPayment = "whop_payment" // Whop's payment id, once the customer has tried to pay
+	dataVariant = "whop_variant" // the price made for this checkout, and for nothing else
+)
+
+// Tolerance is how old a webhook signature may be.
+var Tolerance = 5 * time.Minute
+
+// Driver returns the Whop driver.
+func Driver() *payment.Driver {
+	return &payment.Driver{
+		Name:        "whop",
+		Label:       "Whop",
+		Description: "Cards, PayPal, bank transfers, instalments and crypto on Whop's checkout page.",
+		Website:     "https://whop.com",
+		Sandbox: &payment.Sandbox{
+			KeysURL: "https://sandbox.whop.com/dashboard/developer",
+			DocsURL: "https://docs.whop.com/developer/guides/sandbox",
+			Notes: []string{
+				"The sandbox is a separate account at sandbox.whop.com, with its own keys and webhooks. Its keys look the same as live ones but only work in test mode.",
+				"Use any future expiry date, any 3-digit CVC and any billing address with the test cards.",
+				"Apple Pay, Google Pay and bank debits don't work in the sandbox.",
+				"Whop only sends customers back to https:// addresses, so BaseURL must be one while you test too.",
+			},
+			Cards: []payment.TestCard{
+				{Number: "4242 4242 4242 4242", Brand: "Visa", Result: "Succeeds"},
+				{Number: "4000 0000 0000 0002", Brand: "Visa", Result: "Declined"},
+				{Number: "5385 3083 6013 5181", Brand: "Mastercard", Result: "Asks for 3-D Secure authentication: enter Checkout1!"},
+			},
+			Webhooks: "Add the webhook in the sandbox dashboard. " + payment.TunnelHelp,
+		},
+		Features: payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true},
+		Fields: []payment.Field{
+			{Name: "api_key", Label: "API key", Type: payment.FieldSecret, Required: true,
+				Help: "Dashboard → Developer → API keys. It must be allowed to create checkouts and plans, and to read and manage payments."},
+			{Name: "webhook_secret", Label: "Webhook secret", Type: payment.FieldSecret, Required: true, Placeholder: "ws_…",
+				Help: "Dashboard → Developer → Webhooks: add the endpoint shown on this gateway with the payment.* and refund.* events. Whop shows the secret once."},
+			{Name: "account_id", Label: "Account ID", Type: payment.FieldText, Placeholder: "biz_…",
+				Help: "Leave blank to use the account the key belongs to."},
+			{Name: "api_base", Label: "API base URL", Type: payment.FieldText, Help: "Leave blank. For tests and proxies."},
+		},
+		New: func(cfg payment.Config) (payment.Gateway, error) {
+			base := liveAPI
+			if cfg.Test() {
+				base = sandboxAPI
+			}
+			return &Gateway{cfg: cfg, key: cfg.Get("api_key"), secret: cfg.Get("webhook_secret"), account: cfg.Get("account_id"),
+				api: strings.TrimRight(payment.Pick(cfg.Get("api_base"), base), "/")}, nil
+		},
+	}
+}
+
+// Gateway is a configured Whop account.
+type Gateway struct {
+	cfg    payment.Config
+	key    string
+	secret string
+	api    string
+
+	mu      sync.Mutex
+	account string
+}
+
+func (g *Gateway) call(ctx context.Context, method, path string, in, out any) error {
+	h := payment.Bearer(g.key)
+	h.Set("Api-Version-Date", apiVersion)
+	return payment.Call{Gateway: "whop", Client: g.cfg.Client(), Method: method, URL: g.api + path, Header: h, JSON: in}.Do(ctx, out)
+}
+
+// accountID is the account that takes the payments: the one in the settings,
+// or the only one the key can see.
+func (g *Gateway) accountID(ctx context.Context) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.account != "" {
+		return g.account, nil
+	}
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := g.call(ctx, http.MethodGet, "/accounts?first=2", nil, &out); err != nil {
+		return "", err
+	}
+	if len(out.Data) != 1 || out.Data[0].ID == "" {
+		return "", errors.New("whop: can't tell which account the key is for; fill in the account ID")
+	}
+	g.account = out.Data[0].ID
+	return g.account, nil
+}
+
+// money is an amount in a payment: {"amount":"12.34","currency":"usd"}.
+type money struct {
+	Amount   json.Number `json:"amount"`
+	Currency string      `json:"currency"`
+}
+
+func (m *money) minor() int64 {
+	if m == nil {
+		return 0
+	}
+	n, err := payment.ParseDecimal(m.Amount.String(), m.Currency)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+type whopPayment struct {
+	ID             string         `json:"id"`
+	Status         string         `json:"status"`    // draft, open, authorized, paid, pending, uncollectible, unresolved, void
+	Substatus      string         `json:"substatus"` // succeeded, failed, refunded, ...
+	Total          *money         `json:"total"`
+	RefundedAmount *money         `json:"refunded_amount"`
+	FailureMessage string         `json:"failure_message"`
+	Metadata       map[string]any `json:"metadata"`
+}
+
+func paymentID(metadata map[string]any) string {
+	id, _ := metadata["payment_id"].(string)
+	return id
+}
+
+func (w *whopPayment) update() *payment.Update {
+	u := &payment.Update{PaymentID: paymentID(w.Metadata), Data: map[string]string{dataPayment: w.ID}}
+	refunded := w.RefundedAmount.minor()
+	switch w.Status {
+	case "paid":
+		u.Status = payment.StatusPaid
+		if w.Substatus == "refunded" || w.Substatus == "auto_refunded" || refunded > 0 && refunded >= w.Total.minor() {
+			u.Status, u.Refunded = payment.StatusRefunded, refunded
+		} else if refunded > 0 {
+			u.Status, u.Refunded = payment.StatusPartiallyRefunded, refunded
+		}
+		return u
+	case "authorized":
+		u.Status = payment.StatusAuthorized
+		return u
+	case "void":
+		u.Status = payment.StatusCanceled
+		return u
+	case "uncollectible":
+		u.Status, u.FailureReason = payment.StatusFailed, w.FailureMessage
+		return u
+	}
+	switch w.Substatus {
+	case "failed", "blocked", "price_too_low":
+		// the customer may try again on the same page; paid still follows failed
+		u.Status, u.FailureReason = payment.StatusFailed, payment.Pick(w.FailureMessage, "The payment was declined")
+	case "canceled":
+		u.Status = payment.StatusCanceled
+	default:
+		u.Ignore = true
+	}
+	return u
+}
+
+func cut(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// Checkout creates a checkout configuration with a price of its own, which
+// can be bought once.
+func (g *Gateway) Checkout(ctx context.Context, req *payment.GatewayCheckout) (*payment.Session, error) {
+	if !strings.HasPrefix(req.ReturnURL, "https://") {
+		return nil, errors.New("whop: customers can only be sent back to an https:// address; set BaseURL to one (a tunnel while you develop)")
+	}
+	account, err := g.accountID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	meta := map[string]string{}
+	for k, v := range req.Metadata {
+		meta[k] = v
+	}
+	meta["payment_id"], meta["reference"] = req.PaymentID, req.Reference
+	variant := map[string]any{
+		"billing_type":  "one_time",
+		"initial_price": json.Number(payment.Decimal(req.Amount, req.Currency)),
+		"currency":      strings.ToLower(req.Currency),
+		"title":         cut(payment.Pick(req.Description, "Order "+req.Reference), 80),
+		// a price is otherwise shared by checkouts that look the same
+		"force_create_new_plan": true,
+		// Whop's page can be opened again after paying: sell it once
+		"stock": 1, "unlimited_stock": false,
+	}
+	var lines []string
+	for _, it := range req.Items {
+		lines = append(lines, fmt.Sprintf("%d × %s", max(it.Quantity, 1), it.Name))
+	}
+	if len(lines) > 0 {
+		variant["description"] = cut(strings.Join(lines, "\n"), 1000)
+	}
+	var out struct {
+		ID          string `json:"id"`
+		PurchaseURL string `json:"purchase_url"`
+		Variant     struct {
+			ID string `json:"id"`
+		} `json:"variant"`
+	}
+	if err := g.call(ctx, http.MethodPost, "/checkout_configurations", map[string]any{
+		"account_id": account, "redirect_url": req.ReturnURL, "metadata": meta, "variant": variant,
+	}, &out); err != nil {
+		return nil, err
+	}
+	page, err := url.Parse(out.PurchaseURL)
+	if err != nil || page.Host == "" {
+		return nil, errors.New("whop: the checkout came back without an address to pay at")
+	}
+	if req.Customer.Email != "" {
+		q := page.Query()
+		q.Set("email", req.Customer.Email) // fills in the field on the page
+		page.RawQuery = q.Encode()
+	}
+	return &payment.Session{GatewayRef: out.ID, Data: map[string]string{dataVariant: out.Variant.ID},
+		Action: payment.Action{Type: payment.ActionRedirect, URL: page.String()}}, nil
+}
+
+func (g *Gateway) payment(ctx context.Context, id string) (*whopPayment, error) {
+	var w whopPayment
+	if err := g.call(ctx, http.MethodGet, "/payments/"+url.PathEscape(id), nil, &w); err != nil {
+		return nil, err
+	}
+	return &w, nil
+}
+
+// find looks for Whop's payment of a checkout: the one that went through, or
+// else the last try. It returns nil when the customer hasn't tried yet.
+func (g *Gateway) find(ctx context.Context, p *payment.Payment) (*whopPayment, error) {
+	variant := p.Data[dataVariant]
+	if variant == "" {
+		if id := p.Data[dataPayment]; id != "" {
+			return g.payment(ctx, id)
+		}
+		return nil, nil
+	}
+	account, err := g.accountID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Data []*whopPayment `json:"data"` // newest first
+	}
+	q := url.Values{"account_id": {account}, "variant_id": {variant}, "first": {"50"}}
+	if err := g.call(ctx, http.MethodGet, "/payments?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	rank := map[string]int{"paid": 2, "authorized": 1}
+	var best *whopPayment
+	for _, w := range out.Data {
+		if paymentID(w.Metadata) == p.ID && (best == nil || rank[w.Status] > rank[best.Status]) {
+			best = w
+		}
+	}
+	return best, nil
+}
+
+// FetchStatus reads the payment made on the checkout page.
+func (g *Gateway) FetchStatus(ctx context.Context, p *payment.Payment) (*payment.Update, error) {
+	w, err := g.find(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if w == nil {
+		return &payment.Update{Ignore: true}, nil
+	}
+	return w.update(), nil
+}
+
+// ParseWebhook verifies the signature and reads payment.* and refund.* events.
+func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte) (*payment.Update, error) {
+	if err := VerifySignature(r.Header, body, g.secret, time.Now()); err != nil {
+		return nil, err
+	}
+	var ev struct {
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(body, &ev); err != nil {
+		return nil, fmt.Errorf("whop: unreadable webhook: %w", err)
+	}
+	var w *whopPayment
+	switch {
+	case strings.HasPrefix(ev.Type, "payment."):
+		if err := json.Unmarshal(ev.Data, &w); err != nil {
+			return nil, fmt.Errorf("whop: unreadable %s webhook: %w", ev.Type, err)
+		}
+	case strings.HasPrefix(ev.Type, "refund."):
+		var re struct {
+			Payment struct {
+				ID       string         `json:"id"`
+				Metadata map[string]any `json:"metadata"`
+			} `json:"payment"`
+		}
+		if err := json.Unmarshal(ev.Data, &re); err != nil {
+			return nil, fmt.Errorf("whop: unreadable %s webhook: %w", ev.Type, err)
+		}
+		if paymentID(re.Payment.Metadata) == "" {
+			break
+		}
+		// the event has this refund only; the payment has the total so far
+		var err error
+		if w, err = g.payment(ctx, re.Payment.ID); err != nil {
+			return nil, err
+		}
+	}
+	if w == nil || paymentID(w.Metadata) == "" {
+		return &payment.Update{Ignore: true}, nil // not a payment made by this app
+	}
+	u := w.update()
+	u.EventID, u.Event = r.Header.Get("webhook-id"), ev.Type
+	return u, nil
+}
+
+// Refund refunds all or part of a payment.
+func (g *Gateway) Refund(ctx context.Context, p *payment.Payment, amount int64, reason string) (*payment.RefundResult, error) {
+	w, err := g.find(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if w == nil {
+		return nil, fmt.Errorf("whop: payment %s wasn't found at Whop", p.ID)
+	}
+	// a refund whose answer got lost, or one made in Whop's dashboard, would
+	// otherwise be paid out a second time
+	if done := w.RefundedAmount.minor(); done > p.Refunded {
+		return nil, fmt.Errorf("whop: %s of this payment is already refunded at Whop; sync the payment and try again",
+			payment.FormatMoney(done, p.Currency))
+	}
+	meta := map[string]string{"payment_id": p.ID}
+	if reason != "" {
+		meta["reason"] = cut(reason, 500)
+	}
+	in := map[string]any{"metadata": meta}
+	if amount < p.Refundable() {
+		in["partial_amount"] = json.Number(payment.Decimal(amount, p.Currency))
+	} // without an amount, Whop refunds everything left
+	var out whopPayment
+	if err := g.call(ctx, http.MethodPost, "/payments/"+url.PathEscape(w.ID)+"/refund", in, &out); err != nil {
+		return nil, err
+	}
+	res := &payment.RefundResult{}
+	if total := out.RefundedAmount.minor(); total > p.Refunded {
+		res.Refunded = min(total, p.Amount) // the total can include tax added by Whop
+	}
+	return res, nil
+}
+
+// TestConnection reads the account and its payments.
+func (g *Gateway) TestConnection(ctx context.Context) error {
+	account, err := g.accountID(ctx)
+	if err != nil {
+		return err
+	}
+	return g.call(ctx, http.MethodGet, "/payments?first=1&account_id="+url.QueryEscape(account), nil, nil)
+}
+
+// VerifySignature checks the webhook-id, webhook-timestamp and
+// webhook-signature headers ("v1,<base64>", several separated by spaces).
+func VerifySignature(h http.Header, body []byte, secret string, now time.Time) error {
+	id, ts := h.Get("webhook-id"), h.Get("webhook-timestamp")
+	t, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil || secret == "" || id == "" {
+		return payment.ErrInvalidSignature
+	}
+	if math.Abs(now.Sub(time.Unix(t, 0)).Seconds()) > Tolerance.Seconds() {
+		return payment.ErrInvalidSignature
+	}
+	want := Sign(body, secret, id, t)
+	for _, s := range strings.Fields(h.Get("webhook-signature")) {
+		if hmac.Equal([]byte(s), []byte(want)) {
+			return nil
+		}
+	}
+	return payment.ErrInvalidSignature
+}
+
+// Sign computes the signature Whop sends. The key is the whole ws_ secret.
+func Sign(body []byte, secret, id string, t int64) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte(id + "." + strconv.FormatInt(t, 10) + "."))
+	m.Write(body)
+	return "v1," + base64.StdEncoding.EncodeToString(m.Sum(nil))
+}
+
+// SignRequest adds the headers of a signed webhook to a request, for tests.
+func SignRequest(r *http.Request, body []byte, secret, id string, t time.Time) {
+	r.Header.Set("webhook-id", id)
+	r.Header.Set("webhook-timestamp", strconv.FormatInt(t.Unix(), 10))
+	r.Header.Set("webhook-signature", Sign(body, secret, id, t.Unix()))
+}

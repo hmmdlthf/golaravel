@@ -4,8 +4,8 @@
 //	mgr := payment.NewManager(payment.Options{BaseURL: "https://shop.example.com", Store: store, Encrypter: enc})
 //	app.RegisterProvider(gateways.Provider(mgr))
 //
-// The provider installs Stripe, PayPal, PayHere, OnePay, Tabby, Tamara and the test
-// gateway, puts the manager in the container and mounts the payment routes.
+// The provider installs Stripe, PayPal, PayHere, OnePay, Tabby, Tamara, Whop
+// and the test gateway, puts the manager in the container and mounts the payment routes.
 // Third-party drivers are registered the same way: mgr.RegisterDriver(d).
 package gateways
 
@@ -19,12 +19,13 @@ import (
 	"github.com/hmmdlthf/golaravel/pkg/payment/stripe"
 	"github.com/hmmdlthf/golaravel/pkg/payment/tabby"
 	"github.com/hmmdlthf/golaravel/pkg/payment/tamara"
+	"github.com/hmmdlthf/golaravel/pkg/payment/whop"
 )
 
 // Defaults returns the built-in drivers.
 func Defaults() []*payment.Driver {
 	return []*payment.Driver{
-		stripe.Driver(), paypal.Driver(), payhere.Driver(), onepay.Driver(), tabby.Driver(), tamara.Driver(), payment.TestDriver(),
+		stripe.Driver(), paypal.Driver(), payhere.Driver(), onepay.Driver(), tabby.Driver(), tamara.Driver(), whop.Driver(), payment.TestDriver(),
 		payment.ManualPayoutDriver(),
 	}
 }

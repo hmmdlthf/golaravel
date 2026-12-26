@@ -2,7 +2,8 @@ name: Payment sandboxes
 
 # Runs every built-in payment driver against its provider's real sandbox
 # (paymenttest.Sandbox). A driver is skipped until its credentials are added
-# as repository secrets named PAYMENT_SANDBOX_<DRIVER>_<FIELD>, listed below.
+# as repository secrets named PAYMENT_SANDBOX_<DRIVER>_<FIELD>, listed below
+# (Whop's is WHOP_API_KEY).
 
 on:
   schedule:
@@ -45,3 +46,22 @@ jobs:
           PAYMENT_SANDBOX_ONEPAY_APP_TOKEN: ${{ secrets.PAYMENT_SANDBOX_ONEPAY_APP_TOKEN }}
           PAYMENT_SANDBOX_ONEPAY_HASH_SALT: ${{ secrets.PAYMENT_SANDBOX_ONEPAY_HASH_SALT }}
           PAYMENT_SANDBOX_ONEPAY_API_BASE: ${{ secrets.PAYMENT_SANDBOX_ONEPAY_API_BASE }}
+          PAYMENT_SANDBOX_WHOP_API_KEY: ${{ secrets.WHOP_API_KEY }}
+          # This check gets no webhooks, but the driver wants the setting. Not a secret.
+          PAYMENT_SANDBOX_WHOP_WEBHOOK_SECRET: ws_unused
+
+  whop-payment:
+    name: Pay and refund in Whop's sandbox
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Browser driver
+        run: npm install --prefix "$RUNNER_TEMP/browser" playwright-core@1.56.0
+      - name: Pay, decline and refund
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" go test -count=1 -run TestWhopSandboxPayment -v ./pkg/payment/gateways/
+        env:
+          PAYMENT_SANDBOX_BROWSER: "1"
+          PAYMENT_SANDBOX_WHOP_API_KEY: ${{ secrets.WHOP_API_KEY }}
