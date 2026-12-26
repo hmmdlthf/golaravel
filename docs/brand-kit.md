@@ -47,6 +47,7 @@ png, err := page.PNG(brandkit.AdDPI(ad.Size))                   // posts are 108
 - `Advice` says when a billboard has too many words, or when the photo is too small for the size.
 - An offer is an `Item` with its discount as the `Price`, such as "20% off", and a `Code` or `Terms`. The terms are always
   printed.
+- `Item.Text` is a sentence about the item, printed when the ad has no `Text`, except on billboards.
 - `PicturePrompts` and `DesignPrompt` are texts to give another AI: for a photo to use in the ad, or for a whole design.
 
 ## Drawing something else

@@ -106,6 +106,8 @@ type Item struct {
 	Photo []byte
 	// Link is the item's page, for the QR code. Optional.
 	Link string
+	// Text is a sentence about it, for an ad without a text of its own.
+	Text string
 	// Description helps an AI to picture it. It isn't printed.
 	Description string
 	// Code is what customers type or say to get an offer. It takes the
@@ -222,6 +224,15 @@ func (a Ad) Draw(b Business, it Item) (*artwork.Page, error) {
 	return d.page, d.page.Err()
 }
 
+// textOf is the item's own text for an ad without one. A billboard has none:
+// nobody has the time to read it.
+func (a Ad) textOf(it Item) string {
+	if a.Text == "" && a.Size != Billboard {
+		return strings.TrimSpace(it.Text)
+	}
+	return a.Text
+}
+
 // maxPassing is how many words somebody driving past can read.
 const maxPassing = 7
 
@@ -256,9 +267,9 @@ func (a Ad) draw(b Business, it Item) (*adDrawing, error) {
 	if _, err := imaging.DecodeBytes(it.Photo, imaging.Limits{}); err != nil {
 		return nil, &FieldError{"picture", "The picture can't be read. Use a PNG or JPEG"}
 	}
-	for _, s := range []string{it.Name, a.PriceOf(it), it.OldPrice, it.Code, it.Terms} {
+	for _, s := range []string{it.Name, a.PriceOf(it), it.OldPrice, it.Code, it.Terms, it.Text} {
 		if !artwork.Drawable(s) {
-			return nil, &FieldError{"headline", "The product's name or price has a sign that can't be printed, such as an emoji"}
+			return nil, &FieldError{"headline", "The product's name, price or text has a sign that can't be printed, such as an emoji"}
 		}
 	}
 	b.Name = or(b.Name, b.LegalName)
@@ -268,6 +279,7 @@ func (a Ad) draw(b Business, it Item) (*adDrawing, error) {
 	if a.Action == "" && it.Code != "" {
 		a.Action = "Code: " + it.Code
 	}
+	a.Text = a.textOf(it)
 	d := &adDrawing{Ad: a, b: b, it: it}
 	d.w, d.h = a.size()
 	// the unit is 1 on A5; every size and distance follows it
@@ -887,7 +899,7 @@ func (a Ad) DesignPrompt(b Business, it Item) Prompt {
 	big, name := d.headline()
 	var s strings.Builder
 	fmt.Fprintf(&s, "Design one finished %s.\n\nSIZE\n%s.\n\nWORDS\nUse exactly these words, spelled as here, and no others:\n", what, size)
-	for _, l := range [][2]string{{"Headline", big}, {"Product", name}, {"Text", a.Text}, {"Price", a.PriceOf(it)}, {"Button", or(a.Action, it.Code)}, {"Conditions", it.Terms},
+	for _, l := range [][2]string{{"Headline", big}, {"Product", name}, {"Text", a.textOf(it)}, {"Price", a.PriceOf(it)}, {"Button", or(a.Action, it.Code)}, {"Conditions", it.Terms},
 		{"Business", or(b.Name, b.LegalName)}, {"Contact", joined(", ", b.Phone, bareWeb(b.Website))}} {
 		if l[1] != "" {
 			fmt.Fprintf(&s, "- %s: %s\n", l[0], l[1])
