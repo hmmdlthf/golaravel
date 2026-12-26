@@ -196,3 +196,18 @@ func TestSlowRenewalIsChargedOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestChargeAndCaptureLater(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, payment.NewMemoryStore())
+	h.saveTestGateway("capture", true) // auto-capture must leave it alone
+	pm := h.saveCard("pay")
+	p, err := h.m.Charge(ctx, pm.ID, payment.ChargeRequest{Reference: "DEPOSIT", Amount: 5000, CaptureLater: true})
+	if err != nil || p.Status != payment.StatusAuthorized {
+		t.Fatalf("hold: %+v %v", p, err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if p, err = h.m.Capture(ctx, p.ID, 0); err != nil || p.Status != payment.StatusPaid {
+		t.Fatalf("capture: %+v %v", p, err)
+	}
+}

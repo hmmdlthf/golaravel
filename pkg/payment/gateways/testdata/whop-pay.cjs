@@ -1,4 +1,5 @@
-// Pays a Whop sandbox checkout with a test card, as a customer would:
+// Pays (or subscribes, or saves a card) at a Whop sandbox checkout with a test
+// card, as a customer would:
 //   node whop-pay.cjs <checkout url> <card number> <return url prefix>
 // Prints {"returned": "<url or empty>", "page": "<what the page says>"}.
 // Needs playwright-core and Chrome (or playwright with its Chromium).
@@ -49,7 +50,8 @@ const [url, card, back] = process.argv.slice(2);
     await fill('state', 'NY');
     await fill('postal_code', '10001');
 
-    await page.getByRole('button', { name: 'Pay', exact: true }).last().click({ timeout: 5000 });
+    // paying, subscribing, starting a trial, saving a card
+    await page.getByRole('button', { name: /^(Pay|Subscribe|Get access|Continue)$/ }).last().click({ timeout: 5000 });
     const declined = page.getByText('could not be processed');
     for (let i = 0; i < 60 && !returned && !(await declined.count().catch(() => 0)); i++) await page.waitForTimeout(500);
     const text = returned ? '' : (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(-400);

@@ -117,7 +117,18 @@ type ChargeRequest struct {
 	Description string
 	Items       []Item
 	Metadata    map[string]string
+	// CaptureLater only authorizes the amount: the payment arrives
+	// authorized, for Manager.Capture or Cancel. The driver needs
+	// Features.HoldCharges.
+	CaptureLater bool
 }
+
+// captureLaterKey is the Payment.Data key of a charge to capture later.
+const captureLaterKey = "capture_later"
+
+// CaptureLater reports whether the charge was made with
+// ChargeRequest.CaptureLater. Drivers read it in Charge.
+func (p *Payment) CaptureLater() bool { return p.Data[captureLaterKey] == "true" }
 
 // Preapprover saves payment methods for later charges.
 type Preapprover interface {

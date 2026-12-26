@@ -152,6 +152,9 @@ func (m *Manager) charge(ctx context.Context, pm *PaymentMethod, req ChargeReque
 	if !ok {
 		return nil, fmt.Errorf("payment: %s cannot charge saved methods: %w", d.Label, ErrNotSupported)
 	}
+	if req.CaptureLater && !d.Features.HoldCharges {
+		return nil, fmt.Errorf("payment: %s cannot capture a charge later: %w", d.Label, ErrNotSupported)
+	}
 	if req.Currency == "" {
 		req.Currency = pm.Currency
 	}
@@ -166,6 +169,9 @@ func (m *Manager) charge(ctx context.Context, pm *PaymentMethod, req ChargeReque
 		CustomerEmail: pm.CustomerEmail, CustomerPhone: pm.CustomerPhone, SubscriptionID: subscriptionID,
 		PaymentMethodID: pm.ID, Metadata: cloneMap(cr.Metadata), Data: map[string]string{}, Mode: cfg.Mode,
 		CreatedAt: now, UpdatedAt: now}
+	if req.CaptureLater {
+		p.Data[captureLaterKey] = "true"
+	}
 	if err := m.store.CreatePayment(ctx, p); err != nil {
 		return nil, err
 	}

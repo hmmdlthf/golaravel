@@ -1,5 +1,5 @@
 // Package whop is the Whop driver: Whop's hosted checkout, signed webhooks,
-// status lookup and refunds.
+// status lookup, refunds, saved cards and subscriptions.
 package whop
 
 import (
@@ -58,14 +58,18 @@ func Driver() *payment.Driver {
 			},
 			Webhooks: "Add the webhook in the sandbox dashboard. " + payment.TunnelHelp,
 		},
-		Features: payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true},
+		Features: payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
+			Preapproval: true, Charging: true, HoldCharges: true,
+			Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true},
 		Fields: []payment.Field{
 			{Name: "api_key", Label: "API key", Type: payment.FieldSecret, Required: true,
-				Help: "Dashboard → Developer → API keys. It must be allowed to create checkouts and plans, and to read and manage payments."},
+				Help: "Dashboard → Developer → API keys. It must be allowed to create checkouts and plans, and to read and manage payments; for saved cards and subscriptions also payment methods, members, memberships and products."},
 			{Name: "webhook_secret", Label: "Webhook secret", Type: payment.FieldSecret, Required: true, Placeholder: "ws_…",
-				Help: "Dashboard → Developer → Webhooks: add the endpoint shown on this gateway with the payment.* and refund.* events. Whop shows the secret once."},
+				Help: "Dashboard → Developer → Webhooks: add the endpoint shown on this gateway with the payment.*, refund.*, setup_intent.* and membership.* events. Whop shows the secret once."},
 			{Name: "account_id", Label: "Account ID", Type: payment.FieldText, Placeholder: "biz_…",
 				Help: "Leave blank to use the account the key belongs to."},
+			{Name: "product_id", Label: "Subscription product", Type: payment.FieldText, Placeholder: "prod_…",
+				Help: "Whop sells subscriptions under a product, and shows its name to customers. Leave blank to use one called \"Subscriptions\", made the first time."},
 			{Name: "api_base", Label: "API base URL", Type: payment.FieldText, Help: "Leave blank. For tests and proxies."},
 		},
 		New: func(cfg payment.Config) (payment.Gateway, error) {
@@ -73,7 +77,7 @@ func Driver() *payment.Driver {
 			if cfg.Test() {
 				base = sandboxAPI
 			}
-			return &Gateway{cfg: cfg, key: cfg.Get("api_key"), secret: cfg.Get("webhook_secret"), account: cfg.Get("account_id"),
+			return &Gateway{cfg: cfg, key: cfg.Get("api_key"), secret: cfg.Get("webhook_secret"), account: cfg.Get("account_id"), productID: cfg.Get("product_id"),
 				api: strings.TrimRight(payment.Pick(cfg.Get("api_base"), base), "/")}, nil
 		},
 	}
@@ -86,12 +90,19 @@ type Gateway struct {
 	secret string
 	api    string
 
-	mu      sync.Mutex
-	account string
+	mu        sync.Mutex
+	account   string
+	productID string
 }
 
 func (g *Gateway) call(ctx context.Context, method, path string, in, out any) error {
-	h := payment.Bearer(g.key)
+	return g.callWith(ctx, method, path, http.Header{}, in, out)
+}
+
+func (g *Gateway) callWith(ctx context.Context, method, path string, h http.Header, in, out any) error {
+	for k, v := range payment.Bearer(g.key) {
+		h[k] = v
+	}
 	h.Set("Api-Version-Date", apiVersion)
 	return payment.Call{Gateway: "whop", Client: g.cfg.Client(), Method: method, URL: g.api + path, Header: h, JSON: in}.Do(ctx, out)
 }
@@ -143,6 +154,8 @@ type whopPayment struct {
 	Total          *money         `json:"total"`
 	RefundedAmount *money         `json:"refunded_amount"`
 	FailureMessage string         `json:"failure_message"`
+	BillingReason  string         `json:"billing_reason"` // one_time, subscription_create, subscription_cycle, ...
+	MembershipID   string         `json:"membership_id"`
 	Metadata       map[string]any `json:"metadata"`
 }
 
@@ -195,13 +208,6 @@ func cut(s string, n int) string {
 // Checkout creates a checkout configuration with a price of its own, which
 // can be bought once.
 func (g *Gateway) Checkout(ctx context.Context, req *payment.GatewayCheckout) (*payment.Session, error) {
-	if !strings.HasPrefix(req.ReturnURL, "https://") {
-		return nil, errors.New("whop: customers can only be sent back to an https:// address; set BaseURL to one (a tunnel while you develop)")
-	}
-	account, err := g.accountID(ctx)
-	if err != nil {
-		return nil, err
-	}
 	meta := map[string]string{}
 	for k, v := range req.Metadata {
 		meta[k] = v
@@ -224,29 +230,7 @@ func (g *Gateway) Checkout(ctx context.Context, req *payment.GatewayCheckout) (*
 	if len(lines) > 0 {
 		variant["description"] = cut(strings.Join(lines, "\n"), 1000)
 	}
-	var out struct {
-		ID          string `json:"id"`
-		PurchaseURL string `json:"purchase_url"`
-		Variant     struct {
-			ID string `json:"id"`
-		} `json:"variant"`
-	}
-	if err := g.call(ctx, http.MethodPost, "/checkout_configurations", map[string]any{
-		"account_id": account, "redirect_url": req.ReturnURL, "metadata": meta, "variant": variant,
-	}, &out); err != nil {
-		return nil, err
-	}
-	page, err := url.Parse(out.PurchaseURL)
-	if err != nil || page.Host == "" {
-		return nil, errors.New("whop: the checkout came back without an address to pay at")
-	}
-	if req.Customer.Email != "" {
-		q := page.Query()
-		q.Set("email", req.Customer.Email) // fills in the field on the page
-		page.RawQuery = q.Encode()
-	}
-	return &payment.Session{GatewayRef: out.ID, Data: map[string]string{dataVariant: out.Variant.ID},
-		Action: payment.Action{Type: payment.ActionRedirect, URL: page.String()}}, nil
+	return g.checkoutConfiguration(ctx, req.ReturnURL, req.Customer.Email, map[string]any{"metadata": meta, "variant": variant})
 }
 
 func (g *Gateway) payment(ctx context.Context, id string) (*whopPayment, error) {
@@ -262,8 +246,11 @@ func (g *Gateway) payment(ctx context.Context, id string) (*whopPayment, error) 
 func (g *Gateway) find(ctx context.Context, p *payment.Payment) (*whopPayment, error) {
 	variant := p.Data[dataVariant]
 	if variant == "" {
-		if id := p.Data[dataPayment]; id != "" {
-			return g.payment(ctx, id)
+		switch id := payment.Pick(p.Data[dataPayment], p.GatewayRef); {
+		case strings.HasPrefix(id, "pay_"):
+			return g.payment(ctx, id) // a saved card's charge, or a subscription period
+		case p.PaymentMethodID != "":
+			return g.charged(ctx, p)
 		}
 		return nil, nil
 	}
@@ -297,10 +284,13 @@ func (g *Gateway) FetchStatus(ctx context.Context, p *payment.Payment) (*payment
 	if w == nil {
 		return &payment.Update{Ignore: true}, nil
 	}
-	return w.update(), nil
+	u := w.update()
+	u.PaymentID = p.ID
+	return u, nil
 }
 
-// ParseWebhook verifies the signature and reads payment.* and refund.* events.
+// ParseWebhook verifies the signature and reads payment.*, refund.*,
+// setup_intent.* and membership.* events.
 func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte) (*payment.Update, error) {
 	if err := VerifySignature(r.Header, body, g.secret, time.Now()); err != nil {
 		return nil, err
@@ -328,7 +318,7 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 		if err := json.Unmarshal(ev.Data, &re); err != nil {
 			return nil, fmt.Errorf("whop: unreadable %s webhook: %w", ev.Type, err)
 		}
-		if paymentID(re.Payment.Metadata) == "" {
+		if paymentID(re.Payment.Metadata) == "" && metaString(re.Payment.Metadata, metaSub) == "" {
 			break
 		}
 		// the event has this refund only; the payment has the total so far
@@ -336,11 +326,47 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 		if w, err = g.payment(ctx, re.Payment.ID); err != nil {
 			return nil, err
 		}
+	case strings.HasPrefix(ev.Type, "setup_intent."):
+		var s setupIntent
+		if err := json.Unmarshal(ev.Data, &s); err != nil {
+			return nil, fmt.Errorf("whop: unreadable %s webhook: %w", ev.Type, err)
+		}
+		u := s.update()
+		u.EventID, u.Event = r.Header.Get("webhook-id"), ev.Type
+		return u, nil
+	case strings.HasPrefix(ev.Type, "membership."):
+		var m *membership
+		if err := json.Unmarshal(ev.Data, &m); err != nil {
+			return nil, fmt.Errorf("whop: unreadable %s webhook: %w", ev.Type, err)
+		}
+		if m == nil || metaString(m.Metadata, metaSub) == "" {
+			break
+		}
+		// the event has the membership as it was; it may have changed since
+		m, err := g.membership(ctx, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &payment.Update{Subscription: m.update(), EventID: r.Header.Get("webhook-id"), Event: ev.Type}, nil
 	}
-	if w == nil || paymentID(w.Metadata) == "" {
+	if w == nil {
+		return &payment.Update{Ignore: true}, nil
+	}
+	var u *payment.Update
+	switch {
+	case paymentID(w.Metadata) != "":
+		u = w.update()
+	case metaString(w.Metadata, metaSub) == "":
 		return &payment.Update{Ignore: true}, nil // not a payment made by this app
+	case strings.HasPrefix(ev.Type, "refund."):
+		u = w.update()
+		u.GatewayRef = w.ID // the period is recorded under Whop's id
+	default:
+		var err error
+		if u, err = g.membershipPayment(ctx, w); err != nil {
+			return nil, err
+		}
 	}
-	u := w.update()
 	u.EventID, u.Event = r.Header.Get("webhook-id"), ev.Type
 	return u, nil
 }
