@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Leads: `pkg/leads`.** Businesses that may become customers: stages from new to won or lost, notes, follow-up days with
+  reminders that come once, offers, passing a lead on to another company, and closing it when they sign up. See
+  [docs/leads.md](docs/leads.md).
+- **`pkg/records`**: a table of small JSON records by owner, in which nobody's change is lost. `pkg/payroll` and
+  `pkg/leads` keep theirs with it.
 - **Salaries: `pkg/payroll`.** People with a salary per month or day, allowances and deductions, salary advances that are
   taken back by the next payslips, payslips as PDF, and what is owed on them to funds and the tax office. Payments go into
   `pkg/books` and can be undone. `SriLanka()` has the rules for EPF, ETF and APIT. See [docs/payroll.md](docs/payroll.md).

@@ -29,10 +29,11 @@ import (
 
 	"github.com/hmmdlthf/golaravel/pkg/books"
 	"github.com/hmmdlthf/golaravel/pkg/ledger"
+	"github.com/hmmdlthf/golaravel/pkg/records"
 )
 
 // ErrNotFound is returned for a record this owner doesn't have.
-var ErrNotFound = errors.New("payroll: not found")
+var ErrNotFound = records.ErrNotFound
 
 // FieldError is a mistake in what was typed, written for the person who
 // typed it. Field is the name of the input in lower case.
