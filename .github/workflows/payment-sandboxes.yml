@@ -51,7 +51,7 @@ jobs:
           PAYMENT_SANDBOX_WHOP_WEBHOOK_SECRET: ws_unused
 
   whop-payment:
-    name: Pay and refund in Whop's sandbox
+    name: Pay, save cards and subscribe in Whop's sandbox
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,8 +60,8 @@ jobs:
           go-version-file: go.mod
       - name: Browser driver
         run: npm install --prefix "$RUNNER_TEMP/browser" playwright-core@1.56.0
-      - name: Pay, decline and refund
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" go test -count=1 -run TestWhopSandboxPayment -v ./pkg/payment/gateways/
+      - name: Payments, saved cards and subscriptions
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" go test -count=1 -run TestWhopSandbox -v ./pkg/payment/gateways/
         env:
           PAYMENT_SANDBOX_BROWSER: "1"
           PAYMENT_SANDBOX_WHOP_API_KEY: ${{ secrets.WHOP_API_KEY }}

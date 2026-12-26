@@ -1022,7 +1022,7 @@ func (m *Manager) applyLocked(ctx context.Context, id string, upd *Update, sourc
 
 func (m *Manager) autoCapture(ctx context.Context, p *Payment) {
 	cfg, err := m.store.Gateway(ctx, p.GatewayID)
-	if err != nil || !cfg.AutoCapture {
+	if err != nil || !cfg.AutoCapture || p.CaptureLater() {
 		return
 	}
 	go func() {

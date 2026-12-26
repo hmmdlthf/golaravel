@@ -13,7 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Whop payments: the `whop` driver.** One-off payments on Whop's checkout page, with signed webhooks, status lookup and
   full and partial refunds. The nightly *Payment sandboxes* workflow pays, declines and refunds for real in Whop's sandbox.
+- **Whop: saved cards and subscriptions.** Save a card and charge it later, and run subscriptions as Whop memberships with
+  free trials, pausing, price changes, retries and cancelling. The API key needs access to payment methods, members,
+  memberships and products, and the webhook needs the `setup_intent.*` and `membership.*` events. Tested in the sandbox too.
+- **Hold a charge to a saved card: `ChargeRequest.CaptureLater`.** Capture or release it later, on Stripe and Whop.
   See [docs/payment-gateways.md](docs/payment-gateways.md).
+- **Subscriptions: free trials, pausing and plan changes.** `SubscriptionRequest.TrialDays`, `Manager.PauseSubscription`,
+  `ResumeSubscription` and `ChangeSubscription` work on every subscription the app bills itself, and on gateway-run ones
+  where the driver supports them.
 - **Campaigns: `pkg/campaigns`.** A link for each post, ad or leaflet, and what it brought: only numbers, nothing about
   who opened it. See [docs/campaigns.md](docs/campaigns.md).
 - **Landing pages: `pkg/landing`.** One page with a form, prices and answers, without JavaScript or cookies. See
@@ -154,6 +161,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Subscriptions billed by the app no longer charge a period twice** when the gateway takes more than an hour to say how
+  a charge went, and count a charge that is confirmed later.
 - **`appupdate`**: a web app that already runs the newest build is no longer told `force_update`; the rule for a
   platform is found when there is also a `default` one; a minimum version is enforced without a latest version, and for
   clients that send a build number.

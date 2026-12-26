@@ -50,7 +50,7 @@ func Driver() *payment.Driver {
 		CheckKeys: payment.PrefixKeys([]string{"secret_key"},
 			[]string{"sk_test_", "rk_test_"}, []string{"sk_live_", "rk_live_"}),
 		Features: payment.Features{Refunds: true, PartialRefunds: true, Capture: true, Cancel: true,
-			StatusLookup: true, Preapproval: true, Charging: true, Subscriptions: true,
+			StatusLookup: true, Preapproval: true, Charging: true, HoldCharges: true, Subscriptions: true,
 			Payouts: true, PayoutOnboarding: true},
 		Fields: []payment.Field{
 			{Name: "secret_key", Label: "Secret key", Type: payment.FieldSecret, Required: true,

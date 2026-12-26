@@ -20,12 +20,12 @@ Built-in drivers:
 | `onepay` | Sri Lanka | Payment link (redirect) | Confirmed against the status API | — | — | — | — |
 | `tabby` | UAE, KSA, Kuwait | Hosted checkout (redirect) | Shared header, then the payment is read back | Full and partial | Yes | — | — |
 | `tamara` | GCC | Hosted checkout (redirect) | `tamaraToken` HS256 JWT, then the order is read back | Full and partial | Yes, and the order is authorised automatically | — | — |
-| `whop` | Global | Whop's checkout page (redirect) | Standard Webhooks HMAC-SHA256, 5 min tolerance | Full and partial | — | — | — |
+| `whop` | Global | Whop's checkout page (redirect) | Standard Webhooks HMAC-SHA256, 5 min tolerance | Full and partial | Saved-card charges, in full | ✅ Setup checkout, off-session charges | ✅ Memberships, with trials, pausing and price changes |
 | `test` | — | Local "Pay / Decline / Insufficient funds / Cancel" page, plus [scenarios](#the-test-gateway) | HMAC | Yes | Optional | ✅ Charges ending in .13 decline, .51 fail with insufficient funds | ✅ |
 
 > **OnePay:** OnePay doesn't publish its API reference. The driver follows the v3 integration that OnePay gives merchants, and both endpoint paths are settings. Check them against a sandbox account before going live. Callbacks are never trusted on their own: the driver reads the transaction back from OnePay's status endpoint and refuses the callback if it can't.
 
-> **Whop:** The API key and the webhook secret come from Dashboard → Developer. Add a webhook for the gateway's URL with the `payment.*` and `refund.*` events. The sandbox is a separate account at [sandbox.whop.com](https://sandbox.whop.com/dashboard/developer), and test mode uses it. Whop only sends customers back to `https://` addresses, so `BaseURL` must be one, also while you develop. Whop has no cancel link: a customer who leaves the page keeps a pending payment. Each checkout can be paid once. Whop refuses the checkout for a currency it can't process, such as KWD.
+> **Whop:** The API key and the webhook secret come from Dashboard → Developer. Add a webhook for the gateway's URL with the `payment.*`, `refund.*`, `setup_intent.*` and `membership.*` events. The sandbox is a separate account at [sandbox.whop.com](https://sandbox.whop.com/dashboard/developer), and test mode uses it. Whop only sends customers back to `https://` addresses, so `BaseURL` must be one, also while you develop. Whop has no cancel link: a customer who leaves the page keeps a pending payment. Each checkout can be paid once. Whop refuses the checkout for a currency it can't process, such as KWD.
 
 > Paying money **out** (sellers, partners, agents) uses the same gateways: see [Payouts](./payouts.md).
 
@@ -176,11 +176,13 @@ return c.Redirect(http.StatusSeeOther, mgr.PayURL(&payment.Payment{ID: pm.ID})) 
 
 // later, without the customer: a merchant-initiated charge
 p, err := mgr.Charge(ctx, pm.ID, payment.ChargeRequest{Reference: "INV-1042", Amount: 250000})
-// p.Status is paid or failed; a decline is a failed payment, not an error
+// p.Status is paid or failed; a decline is a failed payment, not an error.
+// It can also stay pending when the bank is slow: a webhook or mgr.Sync settles it.
 ```
 
 - The gateway's token for the card is encrypted at rest. `PaymentMethod` and `PaymentMethods` never return it.
 - `mgr.PaymentMethods(ctx, payment.MethodQuery{CustomerRef: user.ID})` lists a customer's cards.
+- `ChargeRequest{CaptureLater: true}` only holds the amount: the payment arrives `authorized`, and `mgr.Capture` takes the money or `mgr.Cancel` releases it. Auto-capture leaves these alone. Drivers with `Features.HoldCharges` can do it (Stripe, Whop, the test gateway).
 - `mgr.RevokePaymentMethod(ctx, id)` removes a card, at the gateway too where the driver supports it.
 
 ### Subscriptions
@@ -214,20 +216,25 @@ schedule.Call(func(ctx context.Context) error {
 }).EveryFifteenMinutes()
 ```
 
-Subscription statuses: `pending → active ⇄ past_due → canceled / completed / failed`.
+Subscription statuses: `pending → active ⇄ past_due → canceled / completed / failed`. An active or past due subscription can also be `paused` and resumed.
 
 - **Renewals**: every paid period is recorded as an ordinary payment with `SubscriptionID` set, so refunds and history work on it. `mgr.SubscriptionPayments(ctx, id, page, perPage)` lists them.
 - **Retries for manager-billed subscriptions**: a declined renewal makes the subscription `past_due`. It's retried after 1, 3 and 5 days (`payment.DefaultRetryPolicy`), and then it's `failed`.
 - **Retries for gateway-billed subscriptions**: the gateway runs its own retries.
 - **Finishing**: when the last of `Cycles` is paid, the subscription is `completed` and the manager cancels it at the gateway. This covers gateways that bill until canceled, such as Stripe.
+- **Free trials**: `SubscriptionRequest.TrialDays` starts with free days, and the first charge comes after them. The subscription is `active` during the trial; `sub.Trialing()` and `sub.TrialEndsAt` tell them apart.
+- **Pausing**: `mgr.PauseSubscription` stops the billing and `mgr.ResumeSubscription` starts it again. On a manager-billed subscription, time spent paused is not charged later: a period that was already paid for keeps its end date, and otherwise the next period starts (and is charged) when it is resumed.
+- **Changing the plan**: `mgr.ChangeSubscription(ctx, id, payment.SubscriptionChange{Reference: "PRO", Amount: 2500})` sets a new price or period from the next renewal on. Nothing is charged or paid back for the period that is running.
+- Trials, pausing and changes work on every manager-billed subscription. On a gateway-billed one the driver has to support them (`Features.Trials`, `PauseSubscriptions`, `ChangeSubscriptions`), and otherwise the call returns `payment.ErrNotSupported`.
 - `mgr.CancelSubscription`, `mgr.RetrySubscription` (a failed renewal, now) and `mgr.SyncSubscription` (read it from the gateway).
-- **Events**: `subscription.renewed` for every paid period, `subscription.updated` and `subscription.<status>` for every change, and `payment_method.updated` and `payment_method.<status>` for saved cards.
+- **Events**: `subscription.renewed` for every paid period, `subscription.changed` for a new price or period, `subscription.updated` and `subscription.<status>` for every change of status, and `payment_method.updated` and `payment_method.<status>` for saved cards.
 
 Gateway notes:
 
 - **PayHere**: preapproval posts to `/pay/preapprove`, with the checkout hash computed on a zero amount. Recurring checkout sends `recurrence` and `duration`, and PayHere bills only weekly, monthly or yearly. Charging and the Subscription Manager need the business app ID and secret. Check the preapproval hash against a sandbox merchant before going live.
 - **Stripe**: saved cards use a Checkout Session in setup mode, which creates a Stripe customer. Charges are off-session PaymentIntents, and a card that needs authentication fails the charge. Subscribe to `invoice.paid`, `invoice.payment_failed` and `customer.subscription.*` as well as the checkout events.
 - **PayPal**: each subscription creates its own product and plan for the price. Saving cards in PayPal's vault isn't supported yet.
+- **Whop**: a saved card belongs to a Whop member, and charges to it are made off-session. A held charge is captured in full only. Subscriptions are Whop memberships under one product, "Subscriptions" unless you set another. Whop counts periods in days, from a week to a year: a month is 30 days and a year 365. A paused member keeps what is already paid for. The price of a running subscription can change, but not its period. Failed renewals are retried with `mgr.RetrySubscription`.
 
 ## Going live
 
@@ -296,7 +303,7 @@ Drivers that post a form (PayHere) are also submitted to the provider the way a 
 
 PayHere can't deliver `notify_url` to localhost, so this check doesn't cover a completed payment. The fake-provider tests cover the notification.
 
-Whop's check goes further. `TestWhopSandboxPayment` opens Whop's checkout page in Chrome, pays with a test card, has another card declined, reads back the notifications Whop sent, and refunds the payment in two parts. It needs one repository secret, `WHOP_API_KEY`, a key from sandbox.whop.com. To run it yourself, install `playwright-core` and set `PAYMENT_SANDBOX_WHOP_API_KEY` and `PAYMENT_SANDBOX_BROWSER=1`.
+Whop's checks go further. The `TestWhopSandbox…` tests open Whop's pages in Chrome with test cards: they pay, get declined and refund; save cards, charge, hold, capture and remove them; and subscribe, start a trial, pause, resume, change the price and cancel. They read back the notifications Whop sent. Whop renews a day later at the earliest, so each run leaves a trial that ends the next day, and a later run checks its renewal. They need one repository secret, `WHOP_API_KEY`, a key from sandbox.whop.com with all permissions. To run them yourself, install `playwright-core` and set `PAYMENT_SANDBOX_WHOP_API_KEY` and `PAYMENT_SANDBOX_BROWSER=1`.
 
 ### Test data
 
@@ -340,7 +347,7 @@ A driver is a `*payment.Driver` with a settings schema and a constructor. The ga
 - `ReturnHandler`
 - `ConnectionTester`
 - for saved cards and charging: `Preapprover`, `Charger`, `MethodRevoker`
-- for subscriptions: `Subscriber`, `SubscriptionCanceler`, `SubscriptionRetrier`, `SubscriptionFetcher`
+- for subscriptions: `Subscriber`, `SubscriptionCanceler`, `SubscriptionRetrier`, `SubscriptionFetcher`, `SubscriptionPauser`, `SubscriptionChanger`
 - for saved-card and subscription return visits: `RecordReturnHandler`
 
 A webhook `Update` can carry a `Method` or `Subscription` part, and a subscription part can carry an `Installment` (one period's payment). Record ids tell drivers what a gateway reference points at: `pay_…`, `pm_…` and `sub_…` (`payment.Kind(id)`).

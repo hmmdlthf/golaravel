@@ -88,6 +88,18 @@ type Features struct {
 	Charging bool `json:"charging"`
 	// Subscriptions: runs recurring billing at the gateway (Subscriber).
 	Subscriptions bool `json:"subscriptions"`
+	// HoldCharges: a charge to a saved method can be authorized now and
+	// captured later (ChargeRequest.CaptureLater).
+	HoldCharges bool `json:"hold_charges,omitempty"`
+	// Trials: gateway-run subscriptions can start with free days
+	// (SubscriptionRequest.TrialDays).
+	Trials bool `json:"trials,omitempty"`
+	// PauseSubscriptions: pauses and resumes gateway-run subscriptions
+	// (SubscriptionPauser).
+	PauseSubscriptions bool `json:"pause_subscriptions,omitempty"`
+	// ChangeSubscriptions: changes the price or period of gateway-run
+	// subscriptions (SubscriptionChanger).
+	ChangeSubscriptions bool `json:"change_subscriptions,omitempty"`
 	// Payouts: pays money out (Payouter).
 	Payouts bool `json:"payouts,omitempty"`
 	// PayoutOnboarding: recipients finish a hosted onboarding before they

@@ -130,6 +130,9 @@ func (g *Gateway) Charge(ctx context.Context, m *payment.PaymentMethod, p *payme
 	if p.Description != "" {
 		f.Set("description", p.Description)
 	}
+	if p.CaptureLater() {
+		f.Set("capture_method", "manual")
+	}
 	var pi intent
 	err := g.call(ctx, http.MethodPost, "/v1/payment_intents", f, &pi)
 	var apiErr *payment.APIError

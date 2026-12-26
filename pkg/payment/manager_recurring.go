@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -17,6 +18,8 @@ const (
 	EventSubscriptionUpdated = "subscription.updated"
 	// EventSubscriptionRenewed fires for every paid billing period.
 	EventSubscriptionRenewed = "subscription.renewed"
+	// EventSubscriptionChanged fires when the price or period changes.
+	EventSubscriptionChanged = "subscription.changed"
 )
 
 // MethodEvent is the payload of saved method events.
@@ -149,6 +152,9 @@ func (m *Manager) charge(ctx context.Context, pm *PaymentMethod, req ChargeReque
 	if !ok {
 		return nil, fmt.Errorf("payment: %s cannot charge saved methods: %w", d.Label, ErrNotSupported)
 	}
+	if req.CaptureLater && !d.Features.HoldCharges {
+		return nil, fmt.Errorf("payment: %s cannot capture a charge later: %w", d.Label, ErrNotSupported)
+	}
 	if req.Currency == "" {
 		req.Currency = pm.Currency
 	}
@@ -163,6 +169,9 @@ func (m *Manager) charge(ctx context.Context, pm *PaymentMethod, req ChargeReque
 		CustomerEmail: pm.CustomerEmail, CustomerPhone: pm.CustomerPhone, SubscriptionID: subscriptionID,
 		PaymentMethodID: pm.ID, Metadata: cloneMap(cr.Metadata), Data: map[string]string{}, Mode: cfg.Mode,
 		CreatedAt: now, UpdatedAt: now}
+	if req.CaptureLater {
+		p.Data[captureLaterKey] = "true"
+	}
 	if err := m.store.CreatePayment(ctx, p); err != nil {
 		return nil, err
 	}
@@ -294,6 +303,9 @@ func (m *Manager) Subscribe(ctx context.Context, gatewayID string, req Subscript
 	if !d.SupportsCurrency(req.Currency) {
 		return nil, fmt.Errorf("payment: %s does not accept %s", d.Label, req.Currency)
 	}
+	if req.TrialDays > 0 && !d.Features.Trials {
+		return nil, fmt.Errorf("payment: %s cannot start with a free trial (save a payment method and pass PaymentMethodID instead): %w", d.Label, ErrNotSupported)
+	}
 	sub := m.newSubscription(req, cfg, d.Name, BillingGateway, now)
 	if err := m.store.CreateSubscription(ctx, sub); err != nil {
 		return nil, err
@@ -324,7 +336,7 @@ func (m *Manager) newSubscription(req SubscriptionRequest, cfg *GatewayConfig, d
 	mode := cfg.Mode
 	return &Subscription{ID: NewID("sub"), TenantID: cfg.TenantID, Reference: req.Reference, GatewayID: cfg.ID, Driver: driver,
 		Status: SubPending, Billing: billing, Amount: req.Amount, Currency: req.Currency, Interval: req.Interval,
-		IntervalCount: req.IntervalCount, Cycles: req.Cycles, Description: req.Description,
+		IntervalCount: req.IntervalCount, Cycles: req.Cycles, TrialDays: req.TrialDays, Description: req.Description,
 		PaymentMethodID: req.PaymentMethodID, CustomerRef: req.CustomerRef, CustomerName: req.Customer.Name(),
 		CustomerEmail: req.Customer.Email, CustomerPhone: req.Customer.Phone, SuccessURL: req.SuccessURL,
 		CancelURL: req.CancelURL, Metadata: cloneMap(req.Metadata), Data: map[string]string{}, Mode: mode,
@@ -359,6 +371,11 @@ func (m *Manager) subscribeManaged(ctx context.Context, req SubscriptionRequest,
 	start := now
 	if req.StartAt.After(now) {
 		start = req.StartAt
+	}
+	if req.TrialDays > 0 {
+		start = start.AddDate(0, 0, req.TrialDays)
+		ends := start
+		sub.TrialEndsAt = &ends
 	}
 	sub.Status, sub.NextBillingAt = SubActive, &start
 	if err := m.store.CreateSubscription(ctx, sub); err != nil {
@@ -418,6 +435,119 @@ func (m *Manager) CancelSubscription(ctx context.Context, id string) (*Subscript
 		}
 	}
 	return m.applySubscription(ctx, id, upd, "cancel")
+}
+
+// PauseSubscription stops the billing until ResumeSubscription.
+func (m *Manager) PauseSubscription(ctx context.Context, id string) (*Subscription, error) {
+	defer m.lock(id + ":bill")() // not while a renewal is being charged
+	sub, err := m.store.Subscription(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if sub.Status != SubActive && sub.Status != SubPastDue {
+		return nil, fmt.Errorf("payment: a %s subscription cannot be paused", sub.Status)
+	}
+	upd := &SubscriptionUpdate{}
+	if sub.Billing == BillingGateway {
+		p, err := m.pauser(ctx, sub)
+		if err != nil {
+			return nil, err
+		}
+		if u, err := p.PauseSubscription(ctx, sub); err != nil {
+			return nil, err
+		} else if u != nil {
+			upd = u
+		}
+	}
+	upd.Status = SubPaused
+	return m.applySubscription(ctx, id, upd, "pause")
+}
+
+// ResumeSubscription starts the billing of a paused subscription again.
+// Periods that passed while it was paused are not charged: a renewal that
+// came due meanwhile is charged once, now.
+func (m *Manager) ResumeSubscription(ctx context.Context, id string) (*Subscription, error) {
+	defer m.lock(id + ":bill")()
+	sub, err := m.store.Subscription(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if sub.Status != SubPaused {
+		return nil, fmt.Errorf("payment: only paused subscriptions can be resumed (this one is %s)", sub.Status)
+	}
+	upd := &SubscriptionUpdate{}
+	if sub.Billing == BillingGateway {
+		p, err := m.pauser(ctx, sub)
+		if err != nil {
+			return nil, err
+		}
+		if u, err := p.ResumeSubscription(ctx, sub); err != nil {
+			return nil, err
+		} else if u != nil {
+			upd = u
+		}
+	} else if now := time.Now(); sub.NextBillingAt == nil || sub.NextBillingAt.Before(now) {
+		upd.NextBillingAt = &now // RunDueSubscriptions charges it, and counts periods from today
+	}
+	upd.Status = SubActive
+	return m.applySubscription(ctx, id, upd, "resume")
+}
+
+func (m *Manager) pauser(ctx context.Context, sub *Subscription) (SubscriptionPauser, error) {
+	gw, _, d, err := m.gateway(ctx, sub.GatewayID, false)
+	if err != nil {
+		return nil, err
+	}
+	p, ok := gw.(SubscriptionPauser)
+	if !ok {
+		return nil, fmt.Errorf("payment: %s cannot pause subscriptions: %w", d.Label, ErrNotSupported)
+	}
+	return p, nil
+}
+
+// ChangeSubscription gives a subscription another price or period, from its
+// next renewal on.
+func (m *Manager) ChangeSubscription(ctx context.Context, id string, c SubscriptionChange) (*Subscription, error) {
+	defer m.lock(id + ":bill")()
+	sub, err := m.store.Subscription(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if sub.Status.Final() || sub.Status == SubPending {
+		return nil, fmt.Errorf("payment: a %s subscription cannot be changed", sub.Status)
+	}
+	if c, err = c.fill(sub); err != nil {
+		return nil, err
+	}
+	before := sub.Money() + " " + sub.Schedule()
+	upd := &SubscriptionUpdate{}
+	if sub.Billing == BillingGateway {
+		gw, _, d, err := m.gateway(ctx, sub.GatewayID, false)
+		if err != nil {
+			return nil, err
+		}
+		ch, ok := gw.(SubscriptionChanger)
+		if !ok {
+			return nil, fmt.Errorf("payment: %s cannot change subscriptions: %w", d.Label, ErrNotSupported)
+		}
+		if u, err := ch.ChangeSubscription(ctx, sub, c); err != nil {
+			return nil, err
+		} else if u != nil {
+			upd = u
+		}
+	}
+	if sub, err = m.mutateSub(ctx, id, func(x *Subscription) {
+		x.Amount, x.Interval, x.IntervalCount = c.Amount, c.Interval, c.IntervalCount
+		x.Reference, x.Description = c.Reference, c.Description
+	}); err != nil {
+		return nil, err
+	}
+	m.logf(ctx, id, "change", "", "", "From "+before+" to "+sub.Money()+" "+sub.Schedule())
+	if sub, err = m.applySubscription(ctx, id, upd, "change"); err != nil {
+		return nil, err
+	}
+	_ = m.events.Dispatch(EventSubscriptionChanged, SubscriptionEvent{Subscription: sub, From: sub.Status, Source: "change"})
+	return sub, nil
 }
 
 // RetrySubscription retries a failed renewal now.
@@ -521,7 +651,7 @@ func (m *Manager) bill(ctx context.Context, id string, now time.Time, force bool
 	if err != nil {
 		return nil, err
 	}
-	if sub.Billing != BillingManager || sub.Status.Final() ||
+	if sub.Billing != BillingManager || sub.Status.Final() || sub.Status == SubPaused ||
 		!force && (sub.NextBillingAt == nil || sub.NextBillingAt.After(now)) {
 		return sub, nil
 	}
@@ -530,12 +660,15 @@ func (m *Manager) bill(ctx context.Context, id string, now time.Time, force bool
 		return nil, err
 	}
 	period := sub.CyclesPaid + 1
+	if done, out, err := m.settlePeriod(ctx, sub, period, now); done || err != nil {
+		return out, err
+	}
 	if pm.Status != MethodActive {
 		return m.renewalFailed(ctx, sub, nil, "the saved payment method is "+string(pm.Status), now)
 	}
 	p, err := m.charge(ctx, pm, ChargeRequest{Reference: fmt.Sprintf("%s-%d", sub.Reference, period), Amount: sub.Amount,
 		Currency: sub.Currency, Description: Pick(sub.Description, "Subscription "+sub.Reference) + fmt.Sprintf(" (period %d)", period),
-		Metadata: map[string]string{"subscription_id": sub.ID}}, sub.ID)
+		Metadata: map[string]string{"subscription_id": sub.ID, periodKey: strconv.Itoa(period)}}, sub.ID)
 	if err != nil && p == nil {
 		return nil, err
 	}
@@ -545,9 +678,58 @@ func (m *Manager) bill(ctx context.Context, id string, now time.Time, force bool
 	case p != nil && p.Status == StatusFailed:
 		return m.renewalFailed(ctx, sub, p, p.FailureReason, now)
 	}
-	// pending: a webhook settles it; don't charge again meanwhile
+	return m.billLater(ctx, id, now)
+}
+
+// periodKey is the payment metadata that says which period a charge is for.
+const periodKey = "subscription_period"
+
+// billLater looks again in an hour, when the gateway hasn't answered yet.
+func (m *Manager) billLater(ctx context.Context, id string, now time.Time) (*Subscription, error) {
 	later := now.Add(time.Hour)
 	return m.mutateSub(ctx, id, func(x *Subscription) { x.NextBillingAt = &later })
+}
+
+// settlePeriod deals with an earlier charge for this period whose outcome
+// came later (or hasn't come), so that it is never charged a second time.
+func (m *Manager) settlePeriod(ctx context.Context, sub *Subscription, period int, now time.Time) (bool, *Subscription, error) {
+	pays, _, err := m.store.Payments(ctx, PaymentQuery{SubscriptionID: sub.ID, Page: 1, PerPage: 50})
+	if err != nil {
+		return false, nil, err
+	}
+	failed := 0
+	var lastFailed *Payment
+	for _, p := range pays {
+		if p.Metadata[periodKey] != strconv.Itoa(period) {
+			continue
+		}
+		if p.Status == StatusPending {
+			if np, err := m.Sync(ctx, p.ID); err == nil {
+				p = np
+			}
+		}
+		switch {
+		case p.Status.Successful():
+			due := p.CreatedAt // the next period counts from when this one was due
+			if _, err := m.mutateSub(ctx, sub.ID, func(x *Subscription) { x.NextBillingAt = &due }); err != nil {
+				return false, nil, err
+			}
+			out, err := m.renewed(ctx, sub.ID, p, "renewal")
+			return true, out, err
+		case p.Status == StatusPending:
+			out, err := m.billLater(ctx, sub.ID, now)
+			return true, out, err
+		case p.Status == StatusFailed:
+			if failed++; lastFailed == nil {
+				lastFailed = p
+			}
+		}
+	}
+	if failed > sub.FailedAttempts { // declined after the last look
+		out, err := m.renewalFailed(ctx, sub, lastFailed, lastFailed.FailureReason, now)
+		return true, out, err
+	}
+	return false, nil, nil
 }
 
 func (m *Manager) renewed(ctx context.Context, id string, p *Payment, source string) (*Subscription, error) {
@@ -652,6 +834,9 @@ func (m *Manager) applySubscription(ctx context.Context, id string, upd *Subscri
 		if upd.NextBillingAt != nil {
 			x.NextBillingAt = upd.NextBillingAt
 		}
+		if upd.TrialEndsAt != nil {
+			x.TrialEndsAt = upd.TrialEndsAt
+		}
 		for k, v := range upd.Data {
 			if x.Data == nil {
 				x.Data = map[string]string{}
@@ -660,6 +845,10 @@ func (m *Manager) applySubscription(ctx context.Context, id string, upd *Subscri
 		}
 		if upd.Status != "" && CanTransitionSub(x.Status, upd.Status) {
 			changed = true
+			if x.Status == SubPending && upd.Status == SubActive && x.TrialDays > 0 && x.TrialEndsAt == nil {
+				t := time.Now().AddDate(0, 0, x.TrialDays)
+				x.TrialEndsAt = &t
+			}
 			x.Status = upd.Status
 			if upd.FailureReason != "" || upd.Status == SubActive {
 				x.FailureReason = upd.FailureReason

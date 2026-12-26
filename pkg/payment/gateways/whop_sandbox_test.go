@@ -7,142 +7,192 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/hmmdlthf/golaravel"
 	"github.com/hmmdlthf/golaravel/pkg/payment"
 	"github.com/hmmdlthf/golaravel/pkg/payment/whop"
 )
 
 const whopSandbox = "https://sandbox-api.whop.com/api/v1"
 
-// TestWhopSandboxPayment pays, declines and refunds for real in Whop's
-// sandbox, with a browser on Whop's checkout page. The nightly CI job runs
-// it. It needs PAYMENT_SANDBOX_WHOP_API_KEY, and PAYMENT_SANDBOX_BROWSER=1
-// to say that node and playwright-core are there.
-func TestWhopSandboxPayment(t *testing.T) {
-	key := os.Getenv("PAYMENT_SANDBOX_WHOP_API_KEY")
-	if key == "" || os.Getenv("PAYMENT_SANDBOX_BROWSER") == "" {
+// These tests pay, save cards and subscribe for real in Whop's sandbox, with a
+// browser on Whop's pages. The nightly CI job runs them. They need
+// PAYMENT_SANDBOX_WHOP_API_KEY, and PAYMENT_SANDBOX_BROWSER=1 to say that
+// node and playwright-core are there.
+
+const (
+	whopBack = "https://example.com"
+	whopPage = "this is about Whop's checkout page, which may look different now, and not the API: "
+)
+
+type whopRun struct {
+	t      *testing.T
+	ctx    context.Context
+	m      *payment.Manager
+	key    string
+	hook   string
+	secret string
+}
+
+func (w *whopRun) call(ctx context.Context, method, path string, in, out any) error {
+	return payment.Call{Gateway: "whop", Method: method, URL: whopSandbox + path, Header: payment.Bearer(w.key), JSON: in}.Do(ctx, out)
+}
+
+// startWhop makes a manager on the sandbox, and a webhook. Whop can't reach
+// this machine, but it records what it sends: notify reads that back.
+func startWhop(t *testing.T, events ...string) *whopRun {
+	t.Helper()
+	w := &whopRun{t: t, key: os.Getenv("PAYMENT_SANDBOX_WHOP_API_KEY")}
+	if w.key == "" || os.Getenv("PAYMENT_SANDBOX_BROWSER") == "" {
 		t.Skip("set PAYMENT_SANDBOX_WHOP_API_KEY and PAYMENT_SANDBOX_BROWSER=1 to pay in Whop's sandbox")
 	}
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	call := func(ctx context.Context, method, path string, in, out any) error {
-		return payment.Call{Gateway: "whop", Method: method, URL: whopSandbox + path, Header: payment.Bearer(key), JSON: in}.Do(ctx, out)
-	}
-
-	// Whop can't reach this machine. It records what it sends, so the
-	// notifications are read back from there and handed to the manager.
-	const back = "https://example.com"
+	t.Cleanup(cancel)
+	w.ctx = ctx
 	var hook struct {
 		ID     string `json:"id"`
 		Secret string `json:"webhook_secret"`
 	}
-	if err := call(ctx, http.MethodPost, "/webhooks", map[string]any{"url": back + "/golaravel-ci", "api_version_date": "2026-11-23-1",
-		"events": []string{"payment.succeeded", "payment.failed", "refund.created"}}, &hook); err != nil {
+	if err := w.call(ctx, http.MethodPost, "/webhooks", map[string]any{"url": whopBack + "/golaravel-ci",
+		"api_version_date": "2026-11-23-1", "events": events}, &hook); err != nil {
 		t.Fatalf("create a webhook: %v", err)
 	}
+	w.hook, w.secret = hook.ID, hook.Secret
 	t.Cleanup(func() {
-		if err := call(context.Background(), http.MethodDelete, "/webhooks/"+hook.ID, nil, nil); err != nil {
+		if err := w.call(context.Background(), http.MethodDelete, "/webhooks/"+hook.ID, nil, nil); err != nil {
 			t.Errorf("delete the webhook: %v", err)
 		}
 	})
-
 	reg := payment.NewRegistry()
 	reg.Register(whop.Driver())
-	m := payment.NewManager(payment.Options{BaseURL: back, Registry: reg, Environment: "sandbox"})
-	if err := m.SaveGateway(ctx, &payment.GatewayConfig{ID: "whop", Driver: "whop", Enabled: true,
-		Settings: map[string]string{"api_key": key, "webhook_secret": hook.Secret}}); err != nil {
+	w.m = payment.NewManager(payment.Options{BaseURL: whopBack, Registry: reg, Environment: "sandbox"})
+	if err := w.m.SaveGateway(ctx, &payment.GatewayConfig{ID: "whop", Driver: "whop", Enabled: true,
+		Settings: map[string]string{"api_key": w.key, "webhook_secret": hook.Secret}}); err != nil {
 		t.Fatal(err)
 	}
+	return w
+}
+
+// buyer is a new customer every time: Whop asks one it knows for a login code.
+func (w *whopRun) buyer(kind string) payment.Customer {
+	return payment.Customer{Email: fmt.Sprintf("golaravel-%s-%d@example.com", kind, time.Now().UnixNano())}
+}
+
+type whopVisit struct{ Returned, Page string }
+
+func (w *whopRun) browse(a *payment.Action, card string) (r whopVisit, err error) {
+	cmd := exec.CommandContext(w.ctx, "node", "testdata/whop-pay.cjs", a.URL, card, whopBack+"/")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return r, fmt.Errorf("%w: %s", err, stderr.String())
+	}
+	return r, json.Unmarshal(out, &r)
+}
+
+// visit browses to a page that has to work, and hands the way back to the
+// app, as the customer's browser would.
+func (w *whopRun) visit(a *payment.Action, card string) {
+	w.t.Helper()
+	r, err := w.browse(a, card)
+	if err != nil {
+		w.t.Fatal(whopPage, err)
+	}
+	if r.Returned == "" {
+		w.t.Fatalf("%sthe customer didn't come back; the page says %q", whopPage, r.Page)
+	}
+	app := golaravel.New()
+	w.m.Routes(app.Router)
+	u, err := url.Parse(r.Returned)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(w.ctx, http.MethodGet, u.RequestURI(), nil))
+}
+
+// notify hands the recorded notifications of one type to the manager, until
+// done says so.
+func (w *whopRun) notify(typ string, done func() bool) {
+	w.t.Helper()
+	for {
+		var list struct {
+			Data []struct {
+				Event string          `json:"event"`
+				Body  json.RawMessage `json:"request_body"`
+			} `json:"data"`
+		}
+		if err := w.call(w.ctx, http.MethodGet, "/webhooks/"+w.hook+"/deliveries?first=50", nil, &list); err != nil {
+			w.t.Fatalf("read the notifications Whop sent: %v", err)
+		}
+		for _, d := range list.Data {
+			if d.Event != typ {
+				continue
+			}
+			var ev struct{ ID string }
+			_ = json.Unmarshal(d.Body, &ev)
+			r := post(nil)
+			whop.SignRequest(r, d.Body, w.secret, ev.ID, time.Now())
+			// tests run side by side on one account: skip what isn't ours
+			if _, err := w.m.HandleWebhook(w.ctx, "whop", r, d.Body); err != nil && !errors.Is(err, payment.ErrNotFound) {
+				w.t.Fatalf("%s notification: %v", typ, err)
+			}
+		}
+		if done() {
+			return
+		}
+		select {
+		case <-w.ctx.Done():
+			w.t.Fatalf("no %s notification had the expected effect", typ)
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func TestWhopSandboxPayment(t *testing.T) {
+	w := startWhop(t, "payment.succeeded", "payment.failed", "refund.created")
+	ctx, m := w.ctx, w.m
 	checkout := func(kind string) *payment.Payment {
 		p, err := m.Checkout(ctx, "whop", payment.CheckoutRequest{Reference: "SANDBOX-" + payment.NewID(kind), Amount: 1000, Currency: "USD",
-			Description: "golaravel sandbox check",
-			// a new buyer every time: Whop asks one it knows for a login code
-			Customer:   payment.Customer{Email: fmt.Sprintf("golaravel-%s-%d@example.com", kind, time.Now().UnixNano())},
-			SuccessURL: back + "/done", CancelURL: back + "/cart"})
+			Description: "golaravel sandbox check", Customer: w.buyer(kind), SuccessURL: whopBack + "/done", CancelURL: whopBack + "/cart"})
 		if err != nil {
 			t.Fatalf("checkout: %v", err)
 		}
 		return p
 	}
-	type result struct{ Returned, Page string }
-	browse := func(p *payment.Payment, card string) (r result, err error) {
-		cmd := exec.CommandContext(ctx, "node", "testdata/whop-pay.cjs", p.Action.URL, card, back+"/")
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			return r, fmt.Errorf("%w: %s", err, stderr.String())
-		}
-		return r, json.Unmarshal(out, &r)
-	}
 
 	paid, declined := checkout("paid"), checkout("declined")
-	var good, bad result
+	var good, bad whopVisit
 	var goodErr, badErr error
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); good, goodErr = browse(paid, "4242424242424242") }()
-	go func() { defer wg.Done(); bad, badErr = browse(declined, "4000000000000002") }()
+	go func() { defer wg.Done(); good, goodErr = w.browse(paid.Action, "4242424242424242") }()
+	go func() { defer wg.Done(); bad, badErr = w.browse(declined.Action, "4000000000000002") }()
 	wg.Wait()
-	const page = "this is about Whop's checkout page, which may look different now, and not the API: "
 	if err := errors.Join(goodErr, badErr); err != nil {
-		t.Fatal(page, err)
+		t.Fatal(whopPage, err)
 	}
 	if good.Returned == "" {
-		t.Fatalf("%sthe good card didn't pay; the page says %q", page, good.Page)
+		t.Fatalf("%sthe good card didn't pay; the page says %q", whopPage, good.Page)
 	}
 	if bad.Returned != "" {
-		t.Fatalf("%sthe declined card came back as paid", page)
+		t.Fatalf("%sthe declined card came back as paid", whopPage)
 	}
 
-	// notify hands the recorded notifications of one type to the manager,
-	// until p is as wanted
-	notify := func(typ string, p *payment.Payment, want payment.Status) *payment.Payment {
-		t.Helper()
-		for {
-			var list struct {
-				Data []struct {
-					Event string          `json:"event"`
-					Body  json.RawMessage `json:"request_body"`
-				} `json:"data"`
-			}
-			if err := call(ctx, http.MethodGet, "/webhooks/"+hook.ID+"/deliveries?first=50", nil, &list); err != nil {
-				t.Fatalf("read the notifications Whop sent: %v", err)
-			}
-			for _, d := range list.Data {
-				if d.Event != typ {
-					continue
-				}
-				var ev struct{ ID string }
-				_ = json.Unmarshal(d.Body, &ev)
-				r := post(nil)
-				whop.SignRequest(r, d.Body, hook.Secret, ev.ID, time.Now())
-				if _, err := m.HandleWebhook(ctx, "whop", r, d.Body); err != nil {
-					t.Fatalf("%s notification: %v", typ, err)
-				}
-			}
-			got, err := m.Payment(ctx, p.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.Status == want {
-				return got
-			}
-			select {
-			case <-ctx.Done():
-				t.Fatalf("no %s notification made the payment %s; it is %s", typ, want, got.Status)
-			case <-time.After(2 * time.Second):
-			}
-		}
+	status := func(p *payment.Payment, want payment.Status) func() bool {
+		return func() bool { got, err := m.Payment(ctx, p.ID); return err == nil && got.Status == want }
 	}
-
-	notify("payment.succeeded", paid, payment.StatusPaid)
-	if got := notify("payment.failed", declined, payment.StatusFailed); got.FailureReason == "" {
+	w.notify("payment.succeeded", status(paid, payment.StatusPaid))
+	w.notify("payment.failed", status(declined, payment.StatusFailed))
+	if got, _ := m.Payment(ctx, declined.ID); got.FailureReason == "" {
 		t.Error("the declined payment has no reason")
 	}
 	// the same, by asking Whop
@@ -156,10 +206,235 @@ func TestWhopSandboxPayment(t *testing.T) {
 	if got, err := m.Refund(ctx, paid.ID, 400, "sandbox check"); err != nil || got.Refunded != 400 || got.Status != payment.StatusPartiallyRefunded {
 		t.Fatalf("partial refund: %+v %v", got, err)
 	}
-	if got := notify("refund.created", paid, payment.StatusPartiallyRefunded); got.Refunded != 400 {
+	w.notify("refund.created", status(paid, payment.StatusPartiallyRefunded))
+	if got, _ := m.Payment(ctx, paid.ID); got.Refunded != 400 {
 		t.Fatalf("after the refund notification %d is refunded", got.Refunded)
 	}
 	if got, err := m.Refund(ctx, paid.ID, 0, ""); err != nil || got.Refunded != 1000 || got.Status != payment.StatusRefunded {
 		t.Fatalf("refund of the rest: %+v %v", got, err)
 	}
+}
+
+func TestWhopSandboxSavedCard(t *testing.T) {
+	w := startWhop(t, "setup_intent.succeeded")
+	ctx, m := w.ctx, w.m
+	save := func(kind string) *payment.PaymentMethod {
+		pm, err := m.SavePaymentMethod(ctx, "whop", payment.PreapprovalRequest{CustomerRef: kind, Currency: "USD", Customer: w.buyer(kind),
+			SuccessURL: whopBack + "/done", CancelURL: whopBack + "/account"})
+		if err != nil {
+			t.Fatalf("save a card: %v", err)
+		}
+		return pm
+	}
+	good, bad := save("card"), save("declines")
+	var badVisit whopVisit
+	var badErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); badVisit, badErr = w.browse(bad.Action, "4000000000000341") }()
+	w.visit(good.Action, "4242424242424242") // saved by the customer's return
+	wg.Wait()
+	if badErr != nil || badVisit.Returned == "" {
+		t.Fatal(whopPage, badErr, badVisit.Page)
+	}
+	pm, err := m.PaymentMethod(ctx, good.ID)
+	if err != nil || pm.Status != payment.MethodActive || pm.Display() != "Visa •••• 4242 (12/35)" {
+		t.Fatalf("the saved card is %+v %v", pm, err)
+	}
+	w.notify("setup_intent.succeeded", func() bool { // saved by the notification
+		pm, err := m.PaymentMethod(ctx, bad.ID)
+		return err == nil && pm.Status == payment.MethodActive
+	})
+
+	charge := func(id string, later bool, want payment.Status) *payment.Payment {
+		t.Helper()
+		p, err := m.Charge(ctx, id, payment.ChargeRequest{Reference: "SANDBOX-CHARGE", Amount: 1250, Description: "golaravel sandbox check", CaptureLater: later})
+		if err != nil {
+			t.Fatalf("charge: %v", err)
+		}
+		for i := 0; p.Status == payment.StatusPending && i < 20; i++ { // slower than Charge waits
+			time.Sleep(time.Second)
+			if p, err = m.Sync(ctx, p.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if p.Status != want {
+			t.Fatalf("the charge is %s, want %s: %s", p.Status, want, p.FailureReason)
+		}
+		return p
+	}
+	p := charge(good.ID, false, payment.StatusPaid)
+	if got, err := m.Refund(ctx, p.ID, 0, "sandbox check"); err != nil || got.Status != payment.StatusRefunded {
+		t.Fatalf("refund: %+v %v", got, err)
+	}
+	if p := charge(bad.ID, false, payment.StatusFailed); p.FailureReason == "" {
+		t.Error("the declined charge has no reason")
+	}
+	if got, err := m.Capture(ctx, charge(good.ID, true, payment.StatusAuthorized).ID, 0); err != nil || got.Status != payment.StatusPaid {
+		t.Fatalf("capture: %+v %v", got, err)
+	}
+	if got, err := m.Cancel(ctx, charge(good.ID, true, payment.StatusAuthorized).ID); err != nil || got.Status != payment.StatusCanceled {
+		t.Fatalf("release: %+v %v", got, err)
+	}
+
+	// a charge whose answer got lost is found by its time and our id
+	gw, err := whop.Driver().New(payment.Config{Mode: payment.ModeTest, Settings: map[string]string{"api_key": w.key}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lost := &payment.Payment{ID: p.ID, PaymentMethodID: good.ID, Amount: p.Amount, Currency: p.Currency, CreatedAt: p.CreatedAt}
+	if u, err := gw.(payment.StatusFetcher).FetchStatus(ctx, lost); err != nil || u.Status != payment.StatusRefunded {
+		t.Fatalf("a lost charge: %+v %v", u, err)
+	}
+	lost.CreatedAt = p.CreatedAt.Add(-time.Hour) // nothing of ours at that time
+	if u, err := gw.(payment.StatusFetcher).FetchStatus(ctx, lost); err != nil || u.Status != payment.StatusFailed {
+		t.Fatalf("a charge that never arrived: %+v %v", u, err)
+	}
+
+	if _, err := m.RevokePaymentMethod(ctx, good.ID); err != nil {
+		t.Fatalf("remove the card: %v", err)
+	}
+	if err := gw.(payment.MethodRevoker).RevokeMethod(ctx, &payment.PaymentMethod{Token: pm.GatewayRef, Data: pm.Data}); err != nil {
+		t.Fatalf("remove a card that is gone: %v", err)
+	}
+}
+
+// whopRenewal marks the memberships that TestWhopSandboxSubscription leaves
+// behind for TestWhopSandboxRenewal to look at another day.
+const whopRenewal = "golaravel_ci_renewal"
+
+func TestWhopSandboxSubscription(t *testing.T) {
+	w := startWhop(t, "payment.succeeded", "membership.activated", "membership.deactivated")
+	ctx, m := w.ctx, w.m
+	start := func(kind string, trial int, meta map[string]string) *payment.Subscription {
+		sub, err := m.Subscribe(ctx, "whop", payment.SubscriptionRequest{Reference: "SANDBOX-" + kind, Amount: 900, Currency: "USD", TrialDays: trial,
+			Description: "golaravel sandbox check", Customer: w.buyer(kind), Metadata: meta, SuccessURL: whopBack + "/done", CancelURL: whopBack + "/plans"})
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+		return sub
+	}
+	sub, trial := start("plain", 0, nil), start("trial", 14, map[string]string{whopRenewal: "1"})
+	var visit whopVisit
+	var visitErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); visit, visitErr = w.browse(trial.Action, "4242424242424242") }()
+	w.visit(sub.Action, "4242424242424242")
+	wg.Wait()
+	if visitErr != nil || visit.Returned == "" {
+		t.Fatal(whopPage, visitErr, visit.Page)
+	}
+
+	read := func(id string) *payment.Subscription {
+		t.Helper()
+		s, err := m.Subscription(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := read(sub.ID); s.Status != payment.SubActive || s.CyclesPaid != 1 || s.NextBillingAt == nil {
+		t.Fatalf("after signing up: %s, %d periods paid, %v", s.Status, s.CyclesPaid, s.NextBillingAt)
+	}
+	seen := 0
+	w.notify("payment.succeeded", func() bool { seen++; return seen > 3 })
+	w.notify("membership.activated", func() bool { return read(trial.ID).Status == payment.SubActive })
+	if s := read(sub.ID); s.CyclesPaid != 1 {
+		t.Fatalf("the notification counted the first period again: %d", s.CyclesPaid)
+	}
+	if s := read(trial.ID); s.CyclesPaid != 0 || !s.Trialing() || time.Until(*s.TrialEndsAt) < 13*24*time.Hour {
+		t.Fatalf("the trial: %d periods paid, ends %v", s.CyclesPaid, s.TrialEndsAt)
+	}
+
+	synced := func(want payment.SubscriptionStatus) {
+		t.Helper()
+		if s, err := m.SyncSubscription(ctx, sub.ID); err != nil || s.Status != want || s.CyclesPaid != 1 {
+			t.Fatalf("Whop says %+v %v, want %s", s, err, want)
+		}
+	}
+	if _, err := m.PauseSubscription(ctx, sub.ID); err != nil {
+		t.Fatalf("pause: %v", err)
+	}
+	synced(payment.SubPaused)
+	if _, err := m.ResumeSubscription(ctx, sub.ID); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	synced(payment.SubActive)
+	if _, err := m.ChangeSubscription(ctx, sub.ID, payment.SubscriptionChange{Reference: "SANDBOX-PRO", Amount: 1900}); err != nil {
+		t.Fatalf("change: %v", err)
+	}
+	var at struct {
+		Price struct{ Amount string } `json:"renewal_price"`
+	}
+	if err := w.call(ctx, http.MethodGet, "/memberships/"+read(sub.ID).GatewayRef, nil, &at); err != nil || at.Price.Amount != "19.00" {
+		t.Fatalf("the next renewal costs %s at Whop (%v), want 19.00", at.Price.Amount, err)
+	}
+	synced(payment.SubActive)
+	pays, _, err := m.SubscriptionPayments(ctx, sub.ID, 1, 10)
+	if err != nil || len(pays) != 1 {
+		t.Fatalf("payments: %d %v", len(pays), err)
+	}
+	if p, err := m.Refund(ctx, pays[0].ID, 0, "sandbox check"); err != nil || p.Status != payment.StatusRefunded {
+		t.Fatalf("refund of a period: %+v %v", p, err)
+	}
+	if s, err := m.CancelSubscription(ctx, sub.ID); err != nil || s.Status != payment.SubCanceled {
+		t.Fatalf("cancel: %+v %v", s, err)
+	}
+
+	// Whop renews tomorrow at the earliest: leave the trial for the next run
+	if err := w.call(ctx, http.MethodPatch, "/memberships/"+read(trial.ID).GatewayRef,
+		map[string]any{"current_period_end": time.Now().Add(25 * time.Hour).UTC().Format(time.RFC3339)}, nil); err != nil {
+		t.Fatalf("move the renewal to tomorrow: %v", err)
+	}
+}
+
+// TestWhopSandboxRenewal looks at the renewals of subscriptions that earlier
+// runs left behind, and cancels them.
+func TestWhopSandboxRenewal(t *testing.T) {
+	w := startWhop(t, "membership.deactivated")
+	var list struct {
+		Data []struct {
+			ID        string         `json:"id"`
+			Status    string         `json:"status"`
+			VariantID string         `json:"variant_id"`
+			Created   time.Time      `json:"created_at"`
+			Metadata  map[string]any `json:"metadata"`
+		} `json:"data"`
+	}
+	var accounts struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := w.call(w.ctx, http.MethodGet, "/accounts?first=1", nil, &accounts); err != nil || len(accounts.Data) == 0 {
+		t.Fatalf("accounts: %v", err)
+	}
+	if err := w.call(w.ctx, http.MethodGet, "/memberships?first=100&account_id="+url.QueryEscape(accounts.Data[0].ID), nil, &list); err != nil {
+		t.Fatalf("memberships: %v", err)
+	}
+	gw, err := whop.Driver().New(payment.Config{Mode: payment.ModeTest, Settings: map[string]string{"api_key": w.key}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, x := range list.Data {
+		if x.Metadata[whopRenewal] == nil || x.Status == "canceled" || time.Since(x.Created) < 28*time.Hour {
+			continue
+		}
+		checked++
+		id, _ := x.Metadata["subscription_id"].(string)
+		sub := &payment.Subscription{ID: id, GatewayRef: x.ID, Currency: "USD"}
+		u, err := gw.(payment.SubscriptionFetcher).FetchSubscription(w.ctx, sub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.Status != payment.SubActive || u.Installment == nil || u.Installment.Status != payment.StatusPaid || u.Installment.Amount != 900 {
+			t.Errorf("after its renewal the subscription is %s with payment %+v", u.Status, u.Installment)
+		}
+		if _, err := gw.(payment.SubscriptionCanceler).CancelSubscription(w.ctx, sub); err != nil {
+			t.Errorf("cancel: %v", err)
+		}
+	}
+	t.Logf("%d renewals checked", checked)
 }
