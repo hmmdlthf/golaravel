@@ -157,6 +157,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Subscriptions billed by the app no longer charge a period twice** when the gateway takes more than an hour to say how
+  a charge went, and count a charge that is confirmed later.
 - **`appupdate`**: a web app that already runs the newest build is no longer told `force_update`; the rule for a
   platform is found when there is also a `default` one; a minimum version is enforced without a latest version, and for
   clients that send a build number.

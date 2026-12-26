@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -653,12 +654,15 @@ func (m *Manager) bill(ctx context.Context, id string, now time.Time, force bool
 		return nil, err
 	}
 	period := sub.CyclesPaid + 1
+	if done, out, err := m.settlePeriod(ctx, sub, period, now); done || err != nil {
+		return out, err
+	}
 	if pm.Status != MethodActive {
 		return m.renewalFailed(ctx, sub, nil, "the saved payment method is "+string(pm.Status), now)
 	}
 	p, err := m.charge(ctx, pm, ChargeRequest{Reference: fmt.Sprintf("%s-%d", sub.Reference, period), Amount: sub.Amount,
 		Currency: sub.Currency, Description: Pick(sub.Description, "Subscription "+sub.Reference) + fmt.Sprintf(" (period %d)", period),
-		Metadata: map[string]string{"subscription_id": sub.ID}}, sub.ID)
+		Metadata: map[string]string{"subscription_id": sub.ID, periodKey: strconv.Itoa(period)}}, sub.ID)
 	if err != nil && p == nil {
 		return nil, err
 	}
@@ -668,9 +672,58 @@ func (m *Manager) bill(ctx context.Context, id string, now time.Time, force bool
 	case p != nil && p.Status == StatusFailed:
 		return m.renewalFailed(ctx, sub, p, p.FailureReason, now)
 	}
-	// pending: a webhook settles it; don't charge again meanwhile
+	return m.billLater(ctx, id, now)
+}
+
+// periodKey is the payment metadata that says which period a charge is for.
+const periodKey = "subscription_period"
+
+// billLater looks again in an hour, when the gateway hasn't answered yet.
+func (m *Manager) billLater(ctx context.Context, id string, now time.Time) (*Subscription, error) {
 	later := now.Add(time.Hour)
 	return m.mutateSub(ctx, id, func(x *Subscription) { x.NextBillingAt = &later })
+}
+
+// settlePeriod deals with an earlier charge for this period whose outcome
+// came later (or hasn't come), so that it is never charged a second time.
+func (m *Manager) settlePeriod(ctx context.Context, sub *Subscription, period int, now time.Time) (bool, *Subscription, error) {
+	pays, _, err := m.store.Payments(ctx, PaymentQuery{SubscriptionID: sub.ID, Page: 1, PerPage: 50})
+	if err != nil {
+		return false, nil, err
+	}
+	failed := 0
+	var lastFailed *Payment
+	for _, p := range pays {
+		if p.Metadata[periodKey] != strconv.Itoa(period) {
+			continue
+		}
+		if p.Status == StatusPending {
+			if np, err := m.Sync(ctx, p.ID); err == nil {
+				p = np
+			}
+		}
+		switch {
+		case p.Status.Successful():
+			due := p.CreatedAt // the next period counts from when this one was due
+			if _, err := m.mutateSub(ctx, sub.ID, func(x *Subscription) { x.NextBillingAt = &due }); err != nil {
+				return false, nil, err
+			}
+			out, err := m.renewed(ctx, sub.ID, p, "renewal")
+			return true, out, err
+		case p.Status == StatusPending:
+			out, err := m.billLater(ctx, sub.ID, now)
+			return true, out, err
+		case p.Status == StatusFailed:
+			if failed++; lastFailed == nil {
+				lastFailed = p
+			}
+		}
+	}
+	if failed > sub.FailedAttempts { // declined after the last look
+		out, err := m.renewalFailed(ctx, sub, lastFailed, lastFailed.FailureReason, now)
+		return true, out, err
+	}
+	return false, nil, nil
 }
 
 func (m *Manager) renewed(ctx context.Context, id string, p *Payment, source string) (*Subscription, error) {

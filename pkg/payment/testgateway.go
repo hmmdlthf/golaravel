@@ -29,7 +29,7 @@ func TestDriver() *Driver {
 		Description: "A pretend card gateway for demos and development. No real money moves.",
 		Sandbox: &Sandbox{Notes: []string{
 			"Needs no account: its checkout page is served by your app, with Pay, Decline and Cancel buttons.",
-			"Charges to saved cards of an amount ending in .13 are declined.",
+			"Charges to saved cards of an amount ending in .13 are declined, and of .77 stay pending until a webhook (TestWebhookBody) settles them.",
 			"TestWebhookBody builds signed notifications for tests.",
 			"Payouts of an amount ending in .13 fail; a sync reports the rest paid, or returned for amounts ending in .66.",
 		}},
@@ -280,6 +280,9 @@ func (g *testGateway) Charge(_ context.Context, m *PaymentMethod, p *Payment) (*
 	if p.Amount%100 == 51 {
 		return &Update{Status: StatusFailed, FailureReason: "Insufficient funds (test amount ending in .51)",
 			GatewayRef: NewID("test_ch"), Event: "test.charge"}, nil
+	}
+	if p.Amount%100 == 77 {
+		return &Update{GatewayRef: "test_" + p.ID, Event: "test.charge processing"}, nil // a webhook settles it
 	}
 	return &Update{Status: StatusPaid, GatewayRef: NewID("test_ch"), Event: "test.charge"}, nil
 }

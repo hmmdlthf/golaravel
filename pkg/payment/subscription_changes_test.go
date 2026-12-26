@@ -145,3 +145,54 @@ func TestTrialNeedsSupport(t *testing.T) {
 		t.Fatalf("trial without support: %v", err)
 	}
 }
+
+// A charge whose outcome comes later is counted once and never repeated.
+func TestSlowRenewalIsChargedOnce(t *testing.T) {
+	for name, mk := range storeCases(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			h := newHarness(t, mk())
+			h.saveTestGateway("capture", false)
+			pm := h.saveCard("pay")
+			sub, err := h.m.Subscribe(ctx, "", payment.SubscriptionRequest{Reference: "SLOW", Amount: 1077, PaymentMethodID: pm.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			settle := func(outcome string) {
+				t.Helper()
+				pays, _, _ := h.m.SubscriptionPayments(ctx, sub.ID, 1, 10)
+				for _, p := range pays {
+					if p.Status == payment.StatusPending {
+						if _, err := h.m.HandleWebhook(ctx, "test", httptest.NewRequest("POST", "/", nil),
+							payment.TestWebhookBody("s3cret", p.GatewayRef, outcome)); err != nil {
+							t.Fatal(err)
+						}
+						return
+					}
+				}
+				t.Fatal("no pending charge")
+			}
+			run := func(payments, cycles, failed int) {
+				t.Helper()
+				due(t, h.m, sub.ID)
+				_, _ = h.m.RunDueSubscriptions(ctx)
+				got, _ := h.m.Subscription(ctx, sub.ID)
+				_, n, _ := h.m.SubscriptionPayments(ctx, sub.ID, 1, 10)
+				if n != payments || got.CyclesPaid != cycles || got.FailedAttempts != failed {
+					t.Fatalf("%d charges, %d periods paid, %d failed attempts; want %d, %d, %d", n, got.CyclesPaid, got.FailedAttempts, payments, cycles, failed)
+				}
+			}
+			run(1, 0, 0) // still waiting
+			settle("pay")
+			run(1, 1, 0)
+			sub, _ = h.m.Subscription(ctx, sub.ID)
+			about(t, "the next charge", sub.NextBillingAt, time.Now().AddDate(0, 1, 0))
+			run(2, 1, 0)
+			settle("decline")
+			run(2, 1, 1)
+			run(3, 1, 1) // the retry
+			settle("pay")
+			run(3, 2, 0)
+		})
+	}
+}
