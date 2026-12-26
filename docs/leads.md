@@ -25,3 +25,25 @@ why := l.Due(lead) // "Follow up today", or "" when nobody needs to do anything
 - A `*leads.FieldError` is a mistake to show to the person who typed. `ErrConflict` means someone else changed the lead first.
 
 The table is a plain list of JSON records by owner (`pkg/records`), which `pkg/payroll` uses too.
+
+## People who write to you
+
+`Arrive` is for a form on a website: it adds the lead with a follow-up today and what they wrote. Someone whose phone number or email address is on the list already gets a note instead of a second lead, and is open again if they were lost.
+
+```go
+lead, isNew, err := l.Arrive(ctx, owner, leads.Lead{Name: "Lanka Hardware", Phone: "077 123 4567", Source: "Website", Campaign: campaignID}, "Please call after four")
+```
+
+## One message to many
+
+```go
+m, err := l.Mail(ctx, owner, leads.Mailing{Subject: "New prices", Text: "Hello {customer} …", By: "Nimal"}, list, 10*time.Minute)
+
+n, err := l.Deliver(ctx, owner, 100, func(ctx context.Context, m *leads.Mailing, to *leads.Lead) error {
+	return send(to.Email, m.Subject, m.Text) // your mailer, with a link for StopMail
+})
+```
+
+- **Leads with an email address** get it with `Deliver`: call it every few minutes. It sends at most so many in 24 hours, the rest later, and none before the wait is over, so a mistake can be taken back with `Withhold`.
+- **Leads with only a phone number** wait for a person (`ToHand`). Call `Handed` when it was sent.
+- Closed leads, passed-on ones and whoever said no (`StopMail`) get none, also when that happened after the message was written. An address gets each message once.

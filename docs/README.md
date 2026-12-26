@@ -220,6 +220,8 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Leads: stages, follow-ups, offers, passing on ([pkg/leads](./leads.md))
    - Sales kit: messages with links and prices filled in ([pkg/saleskit](./sales-kit.md))
    - Training: short lessons with questions, and who finished them ([pkg/training](./training.md))
+   - Campaigns: a link for each ad, and what it brought ([pkg/campaigns](./campaigns.md))
+   - Landing pages: one page with a form ([pkg/landing](./landing-pages.md))
    - Salaries, advances, payslips, contributions and salary tax ([pkg/payroll](./payroll.md))
 
 32. **[Invoices & Credit Notes (pkg/invoice)](./invoices.md)**
