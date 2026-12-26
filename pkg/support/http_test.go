@@ -430,7 +430,13 @@ func TestHTTP_Staff(t *testing.T) {
 	if !has(ids, id) || !has(ids, "OLD") || has(ids, aiID) {
 		t.Fatalf("super_admin list: %v", ids)
 	}
-	expect(t, a.do("GET", "/support/staff/tickets/"+id, sa, nil), http.StatusOK, "")
+	// why it was handed over is for staff only
+	if tk := decode(t, a.do("GET", "/support/staff/tickets/"+id, sa, nil))["ticket"].(map[string]any); tk["escalated_reason"] == nil {
+		t.Fatalf("staff don't see why: %v", tk)
+	}
+	if tk := decode(t, a.do("GET", "/support/tickets/"+id, user("u1", "t1"), nil))["ticket"].(map[string]any); tk["escalated_reason"] != nil {
+		t.Fatalf("the user sees the reason: %v", tk)
+	}
 	w := a.do("POST", "/support/staff/tickets/"+id+"/messages", sa, map[string]any{"message": "On it."})
 	expect(t, w, http.StatusOK, "")
 	if m := decode(t, w)["message"].(map[string]any); m["sender_type"] != "agent" || m["sender_name"] != "Sam" {

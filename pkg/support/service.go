@@ -69,6 +69,7 @@ type Service struct {
 	boundaries   func(ctx context.Context, t *Ticket) string
 	userRequests func(ctx context.Context, id Identity) ([]UserRequest, error)
 	parent       func(ctx context.Context, t *Ticket) string
+	answerer     func(ctx context.Context, t *Ticket) string
 	defaultPanel string
 	guide        Guide
 
@@ -191,6 +192,60 @@ func (s *Service) SetParent(fn func(ctx context.Context, t *Ticket) string) {
 	s.mu.Lock()
 	s.parent = fn
 	s.mu.Unlock()
+}
+
+// SetAnswerer sets a hook returning the name of who answers a ticket that
+// is handed off, by its TargetPanel: a partner company, say. The user is told
+// "<name> will answer here.". Without a hook, or with "" from it, it is "a
+// person from the support team".
+func (s *Service) SetAnswerer(fn func(ctx context.Context, t *Ticket) string) {
+	s.mu.Lock()
+	s.answerer = fn
+	s.mu.Unlock()
+}
+
+// handOffNotice tells the user who answers from here on. The caller holds
+// the ticket lock.
+func (s *Service) handOffNotice(ctx context.Context, t *Ticket, lang string) (*SupportMessage, error) {
+	s.mu.RLock()
+	answerer := s.answerer
+	s.mu.RUnlock()
+	name := ""
+	if answerer != nil {
+		if cur, err := s.store.GetTicket(ctx, t.ID); err == nil {
+			t = cur // with the panel it was handed to
+		}
+		name = strings.TrimSpace(answerer(ctx, t))
+	}
+	text := noticeEscalated(lang)
+	if name != "" {
+		text = noticeAnsweredBy(name, lang)
+	}
+	return s.systemNotice(ctx, t, text, lang)
+}
+
+// PassOn moves a ticket a person has to another panel, and tells the user who
+// answers now. The conversation goes along. It reports false, and changes
+// nothing, for a ticket that is with that panel already, resolved or closed,
+// or still with the assistant.
+func (s *Service) PassOn(ctx context.Context, ticketID, panel, reason string) (bool, error) {
+	unlock := s.lockTicket(ticketID)
+	defer unlock()
+	t, err := s.store.GetTicket(ctx, ticketID)
+	if err != nil {
+		return false, err
+	}
+	if panel == "" || t.Mode != ModeLive || t.TargetPanel == panel || t.Status == StatusResolved || t.Status == StatusClosed {
+		return false, nil
+	}
+	now := time.Now()
+	t.Status, t.TargetPanel, t.EscalatedAt, t.EscalatedReason, t.UpdatedAt = StatusEscalated, panel, &now, reason, now
+	if err := s.store.UpdateTicket(ctx, t); err != nil {
+		return false, err
+	}
+	s.dispatch(&TicketEscalatedEvent{Ticket: t, Reason: reason, TargetPanel: panel})
+	_, err = s.handOffNotice(ctx, t, ticketLang(t))
+	return true, err
 }
 
 // SetDefaultPanel sets the hand-off panel used when no parent hook answers.
@@ -356,7 +411,7 @@ func (s *Service) respond(ctx context.Context, t *Ticket, userText string) (*Sup
 		if _, err := s.escalateToLive(ctx, t.ID, "no assistant configured"); err != nil {
 			return nil, err
 		}
-		return s.systemNotice(ctx, t, noticeEscalated(lang), lang)
+		return s.handOffNotice(ctx, t, lang)
 	}
 	return s.runTurn(ctx, t, userText)
 }
@@ -372,8 +427,7 @@ func (s *Service) EscalateToLive(ctx context.Context, ticketID, reason string) e
 	if err != nil || t == nil {
 		return err
 	}
-	lang := ticketLang(t)
-	_, err = s.systemNotice(ctx, t, noticeEscalated(lang), lang)
+	_, err = s.handOffNotice(ctx, t, ticketLang(t))
 	return err
 }
 
