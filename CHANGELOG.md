@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Campaigns: `pkg/campaigns`.** A link for each post, ad or leaflet, and what it brought: only numbers, nothing about
+  who opened it. See [docs/campaigns.md](docs/campaigns.md).
+- **Landing pages: `pkg/landing`.** One page with a form, prices and answers, without JavaScript or cookies. See
+  [docs/landing-pages.md](docs/landing-pages.md).
+- **Leads that come by themselves, and messages to many: `leads.Arrive`, `leads.Mail`.** Emails go out in the background
+  with a limit a day, and never to someone who said no. See [docs/leads.md](docs/leads.md).
+- **`visits.IsBot`** tells programs from people, and link previews made by WhatsApp are no longer counted as visits.
 - **Support chat: `Service.PassOn` and `Service.SetAnswerer`.** A partner can answer its customers' tickets first and pass
   them on, and the user is told each time who answers. `escalated_reason` is now in the staff answers only, not in the
   user's, because it can hold a note between staff.
