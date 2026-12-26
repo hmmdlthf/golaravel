@@ -163,6 +163,29 @@ mgr.Cancel(ctx, paymentID)                       // void an authorization, or ab
 mgr.Sync(ctx, paymentID)                         // ask the gateway for the current status
 ```
 
+## Promo codes
+
+```go
+mgr.SavePromoCode(ctx, &payment.PromoCode{Code: "LAUNCH20", Percent: 20, MaxUses: 100, OncePerCustomer: true})
+mgr.SavePromoCode(ctx, &payment.PromoCode{Code: "FIVEOFF", AmountOff: 500, Currency: "USD", MinAmount: 2000})
+
+quote, err := mgr.CheckPromoCode(ctx, payment.PromoCheck{GatewayID: "stripe", Code: typed, Reference: "ORD-7", Amount: 4000, Currency: "USD", Email: email})
+if errors.Is(err, payment.ErrPromoCode) { /* show err to the customer: "promo code: this code has expired" */ }
+
+mgr.Checkout(ctx, "stripe", payment.CheckoutRequest{Reference: "ORD-7", Amount: 4000, PromoCode: typed, /* … */})
+```
+
+- Give `Checkout` the full price. The payment's `Amount` is what's left, and `Discount` and `PromoCodeID` say what was taken off. The discount counts on the whole `Amount`, shipping and tax included.
+- One-off payments and subscriptions billed to a saved card take codes with every gateway. A subscription the gateway runs needs `Features.Discounts` (Stripe, Whop, the test gateway).
+- `Periods` is how many periods of a subscription get the discount; 0 is all of them. `sub.AmountFor(period)` is the price of a period. For days off the start, use `TrialDays`.
+- Limits: `MaxUses`, `OncePerCustomer`, `NewCustomersOnly`, `References` (only these orders or plans), `MinAmount`, `StartsAt` and `ExpiresAt`. Customers are told apart by email.
+- A started checkout holds a use for an hour. A failed one gives it back, and a paid one counts, even when the customer pays later than that. `mgr.PromoUses` lists them.
+- A code can't make something free. Codes aren't deleted; set `Disabled`. Test-mode uses don't count against live ones.
+- **Stripe**: each subscription gets its own coupon, so the key needs access to coupons. A discount for more than one period needs a monthly or yearly subscription.
+- **Whop**: each subscription gets its own promo code at Whop, such as `launch20-1a2b3c4d`, which its page fills in and shows. The key needs access to promo codes.
+
+Codes and their uses are in the `payment_promo_codes` and `payment_promo_uses` tables, which `SQLStore.Migrate` adds.
+
 ## Disputes
 
 A dispute (chargeback) is a customer asking their bank to take a payment back. Stripe and Whop report disputes by webhook, and you can answer them from your app (`Features.Disputes`). For the other gateways, use the provider's dashboard.
@@ -334,7 +357,7 @@ Drivers that post a form (PayHere) are also submitted to the provider the way a 
 
 PayHere can't deliver `notify_url` to localhost, so this check doesn't cover a completed payment. The fake-provider tests cover the notification.
 
-Whop's checks go further. The `TestWhopSandbox…` tests open Whop's pages in Chrome with test cards: they pay, get declined and refund; save cards, charge, hold, capture and remove them; and subscribe, start a trial, pause, resume, change the price and cancel. Whop's sandbox can't make a dispute, so for those only the list and the file upload are checked. They read back the notifications Whop sent. Whop renews a day later at the earliest, so each run leaves a trial that ends the next day, and a later run checks its renewal. They need one repository secret, `WHOP_API_KEY`, a key from sandbox.whop.com with all permissions. To run them yourself, install `playwright-core` and set `PAYMENT_SANDBOX_WHOP_API_KEY` and `PAYMENT_SANDBOX_BROWSER=1`.
+Whop's checks go further. The `TestWhopSandbox…` tests open Whop's pages in Chrome with test cards: they pay, get declined and refund; save cards, charge, hold, capture and remove them; and subscribe, start a trial, use a promo code, pause, resume, change the price and cancel. Whop's sandbox can't make a dispute, so for those only the list and the file upload are checked. They read back the notifications Whop sent. Whop renews a day later at the earliest, so each run leaves a trial that ends the next day, and a later run checks its renewal. They need one repository secret, `WHOP_API_KEY`, a key from sandbox.whop.com with all permissions. To run them yourself, install `playwright-core` and set `PAYMENT_SANDBOX_WHOP_API_KEY` and `PAYMENT_SANDBOX_BROWSER=1`.
 
 ### Test data
 

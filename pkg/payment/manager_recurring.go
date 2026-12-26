@@ -306,15 +306,18 @@ func (m *Manager) Subscribe(ctx context.Context, gatewayID string, req Subscript
 	if req.TrialDays > 0 && !d.Features.Trials {
 		return nil, fmt.Errorf("payment: %s cannot start with a free trial (save a payment method and pass PaymentMethodID instead): %w", d.Label, ErrNotSupported)
 	}
+	if req.PromoCode != "" && !d.Features.Discounts {
+		return nil, fmt.Errorf("payment: %s cannot take a promo code on a subscription (save a payment method and pass PaymentMethodID instead): %w", d.Label, ErrNotSupported)
+	}
 	sub := m.newSubscription(req, cfg, d.Name, BillingGateway, now)
-	if err := m.store.CreateSubscription(ctx, sub); err != nil {
+	if err := m.createSubscription(ctx, sub, req, cfg); err != nil {
 		return nil, err
 	}
 	m.logf(ctx, sub.ID, "created", "", Status(SubPending), fmt.Sprintf("%s %s via %s", sub.Money(), sub.Schedule(), cfg.Name))
 	ret := func(result string) string {
 		return m.URLFor(ctx, cfg.TenantID, sub.ID+"/return", url.Values{"result": {result}})
 	}
-	sess, err := sb.Subscribe(ctx, &GatewaySubscription{SubscriptionRequest: req, SubscriptionID: sub.ID,
+	sess, err := sb.Subscribe(ctx, &GatewaySubscription{SubscriptionRequest: req, SubscriptionID: sub.ID, Discount: sub.Discount,
 		ReturnURL: ret("success"), CancelReturnURL: ret("cancel"), FailureReturnURL: ret("failure"),
 		NotifyURL: m.URLFor(ctx, cfg.TenantID, "webhooks/"+cfg.ID)})
 	if err != nil {
@@ -341,6 +344,26 @@ func (m *Manager) newSubscription(req SubscriptionRequest, cfg *GatewayConfig, d
 		CustomerEmail: req.Customer.Email, CustomerPhone: req.Customer.Phone, SuccessURL: req.SuccessURL,
 		CancelURL: req.CancelURL, Metadata: cloneMap(req.Metadata), Data: map[string]string{}, Mode: mode,
 		CreatedAt: now, UpdatedAt: now}
+}
+
+// createSubscription stores a new subscription, with its promo code's discount.
+func (m *Manager) createSubscription(ctx context.Context, sub *Subscription, req SubscriptionRequest, cfg *GatewayConfig) error {
+	if req.PromoCode != "" {
+		q, err := m.takePromo(ctx, cfg, PromoCheck{Code: req.PromoCode, Reference: req.Reference, Amount: req.Amount,
+			Currency: req.Currency, Email: req.Customer.Email}, sub.ID)
+		if err != nil {
+			return err
+		}
+		sub.Discount = q.subscription()
+	}
+	if err := m.store.CreateSubscription(ctx, sub); err != nil {
+		if sub.Discount != nil {
+			m.settlePromo(ctx, sub.ID, PromoReleased)
+		}
+		return err
+	}
+	m.subscriptionPromo(ctx, sub, "")
+	return nil
 }
 
 func (m *Manager) subscribeManaged(ctx context.Context, req SubscriptionRequest, now time.Time) (*Subscription, error) {
@@ -378,7 +401,7 @@ func (m *Manager) subscribeManaged(ctx context.Context, req SubscriptionRequest,
 		sub.TrialEndsAt = &ends
 	}
 	sub.Status, sub.NextBillingAt = SubActive, &start
-	if err := m.store.CreateSubscription(ctx, sub); err != nil {
+	if err := m.createSubscription(ctx, sub, req, cfg); err != nil {
 		return nil, err
 	}
 	m.logf(ctx, sub.ID, "created", "", Status(SubActive),
@@ -518,6 +541,9 @@ func (m *Manager) ChangeSubscription(ctx context.Context, id string, c Subscript
 	}
 	if c, err = c.fill(sub); err != nil {
 		return nil, err
+	}
+	if d := sub.Discount; d != nil && d.AmountOff >= c.Amount {
+		return nil, errors.New("payment: the subscription's promo code is worth more than the new price")
 	}
 	before := sub.Money() + " " + sub.Schedule()
 	upd := &SubscriptionUpdate{}
@@ -666,7 +692,7 @@ func (m *Manager) bill(ctx context.Context, id string, now time.Time, force bool
 	if pm.Status != MethodActive {
 		return m.renewalFailed(ctx, sub, nil, "the saved payment method is "+string(pm.Status), now)
 	}
-	p, err := m.charge(ctx, pm, ChargeRequest{Reference: fmt.Sprintf("%s-%d", sub.Reference, period), Amount: sub.Amount,
+	p, err := m.charge(ctx, pm, ChargeRequest{Reference: fmt.Sprintf("%s-%d", sub.Reference, period), Amount: sub.AmountFor(period),
 		Currency: sub.Currency, Description: Pick(sub.Description, "Subscription "+sub.Reference) + fmt.Sprintf(" (period %d)", period),
 		Metadata: map[string]string{"subscription_id": sub.ID, periodKey: strconv.Itoa(period)}}, sub.ID)
 	if err != nil && p == nil {
@@ -864,6 +890,7 @@ func (m *Manager) applySubscription(ctx context.Context, id string, upd *Subscri
 	}
 	if changed {
 		m.logf(ctx, sub.ID, source, Status(from), Status(sub.Status), upd.FailureReason)
+		m.subscriptionPromo(ctx, sub, from)
 		m.fireSub(SubscriptionEvent{Subscription: sub, From: from, Source: source})
 	}
 	if in := upd.Installment; in != nil {
@@ -888,7 +915,7 @@ func (m *Manager) installment(ctx context.Context, sub *Subscription, in *Instal
 	}
 	amount := in.Amount
 	if amount <= 0 {
-		amount = sub.Amount
+		amount = sub.AmountFor(sub.CyclesPaid + 1)
 	}
 	now := time.Now()
 	p := &Payment{ID: NewID("pay"), TenantID: sub.TenantID, Reference: fmt.Sprintf("%s-%d", sub.Reference, sub.CyclesPaid+1), GatewayID: sub.GatewayID,

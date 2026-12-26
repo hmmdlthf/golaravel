@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Subscriptions: free trials, pausing and plan changes.** `SubscriptionRequest.TrialDays`, `Manager.PauseSubscription`,
   `ResumeSubscription` and `ChangeSubscription` work on every subscription the app bills itself, and on gateway-run ones
   where the driver supports them.
+- **Promo codes: `Manager.SavePromoCode`.** A percentage or an amount off, with limits on uses, customers, plans and dates.
+  `CheckoutRequest.PromoCode` works with every gateway, and `SubscriptionRequest.PromoCode` on subscriptions billed to a
+  saved card, and on those that Stripe and Whop run, for some periods or all. Run `SQLStore.Migrate` for the new tables. See
+  [docs/payment-gateways.md](docs/payment-gateways.md#promo-codes).
 - **Disputes.** Chargebacks on Stripe and Whop are recorded with their deadline, and `Manager.RespondDispute` hands in the
   evidence and files, or `AcceptDispute` gives in. Early fraud warnings fire `dispute.alert`. Refunding money that a
   dispute holds or took is refused with `payment.ErrDisputed`. Run `SQLStore.Migrate` for the new `payment_disputes`

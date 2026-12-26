@@ -153,6 +153,7 @@ type MemoryStore struct {
 	poMem  *payoutMem
 
 	disputes disputeMem
+	promos   promoMem
 }
 
 // NewMemoryStore creates an empty store.

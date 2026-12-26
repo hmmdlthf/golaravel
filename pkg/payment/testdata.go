@@ -60,6 +60,9 @@ func (m *Manager) ClearTestData(ctx context.Context) (TestDataCleared, error) {
 	if out.Disputes, err = m.disputes.ClearDisputeTestData(ctx, sc.tenant); err != nil {
 		return out, err
 	}
+	if err := m.promos.ClearPromoTestData(ctx, sc.tenant); err != nil {
+		return out, err
+	}
 	out.TenantID = sc.tenant
 	_ = m.events.Dispatch(EventTestDataCleared, out)
 	return out, nil

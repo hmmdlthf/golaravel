@@ -88,6 +88,9 @@ type Options struct {
 	// DisputeStore keeps disputes. Defaults to Store when it implements
 	// DisputeStore (MemoryStore and SQLStore do).
 	DisputeStore DisputeStore
+	// PromoStore keeps promo codes. Defaults to Store when it implements
+	// PromoStore (MemoryStore and SQLStore do).
+	PromoStore PromoStore
 	// PayoutDailyLimit, when set, caps what one payout account may receive
 	// per day in a currency (minor units; 0 means no cap), to limit the
 	// damage of a bug or a compromised admin account.
@@ -112,6 +115,7 @@ type Manager struct {
 	log       *slog.Logger
 	payouts   PayoutStore
 	disputes  DisputeStore
+	promos    PromoStore
 	dailyCap  func(ctx context.Context, a *PayoutAccount, currency string) int64
 
 	mu    sync.Mutex
@@ -160,6 +164,13 @@ func NewManager(opts Options) *Manager {
 			m.disputes = ds
 		} else {
 			m.disputes = NewMemoryStore()
+		}
+	}
+	if m.promos = opts.PromoStore; m.promos == nil {
+		if ps, ok := m.raw.(PromoStore); ok {
+			m.promos = ps
+		} else {
+			m.promos = NewMemoryStore()
 		}
 	}
 	m.store = &scopedStore{m: m, raw: m.raw}
@@ -649,11 +660,25 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 		Metadata: cloneMap(req.Metadata), Data: map[string]string{}, Mode: cfg.Mode,
 		CreatedAt: now, UpdatedAt: now,
 	}
+	msg := "Checkout for %s via " + cfg.Name
+	if req.PromoCode != "" {
+		q, err := m.takePromo(ctx, cfg, PromoCheck{Code: req.PromoCode, Reference: req.Reference, Amount: req.Amount,
+			Currency: req.Currency, Email: req.Customer.Email}, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		req.Amount, req.DiscountAmount = q.Total, req.DiscountAmount+q.Discount
+		p.Amount, p.Discount, p.PromoCodeID = q.Total, q.Discount, q.Code.ID
+		msg += ", with " + q.Code.Label() + " (" + q.Code.Code + ")"
+	}
 	if err := m.store.CreatePayment(ctx, p); err != nil {
+		if p.PromoCodeID != "" {
+			m.settlePromo(ctx, p.ID, PromoReleased)
+		}
 		return nil, err
 	}
 	_ = m.store.AddLog(ctx, &Log{ID: logID(), PaymentID: p.ID, Event: "created", To: StatusPending,
-		Message: fmt.Sprintf("Checkout for %s via %s", p.Money(), cfg.Name), CreatedAt: now})
+		Message: strings.Replace(msg, "%s", p.Money(), 1), CreatedAt: now})
 
 	ret := func(result string) string {
 		return m.URLFor(ctx, cfg.TenantID, p.ID+"/return", url.Values{"result": {result}})
@@ -669,6 +694,7 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 		_ = m.store.UpdatePayment(ctx, p)
 		_ = m.store.AddLog(ctx, &Log{ID: logID(), PaymentID: p.ID, Event: "checkout", From: StatusPending,
 			To: StatusFailed, Message: err.Error(), CreatedAt: time.Now()})
+		m.paymentPromo(ctx, p)
 		m.fire(ctx, StatusEvent{Payment: p, From: StatusPending, Source: "checkout"})
 		return p, err
 	}
@@ -689,6 +715,7 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	if p.Status != StatusPending {
 		_ = m.store.AddLog(ctx, &Log{ID: logID(), PaymentID: p.ID, Event: "checkout", From: StatusPending,
 			To: p.Status, Message: p.FailureReason, CreatedAt: time.Now()})
+		m.paymentPromo(ctx, p)
 		m.fire(ctx, StatusEvent{Payment: p, From: StatusPending, Source: "checkout"})
 	}
 	return p, nil
@@ -1035,6 +1062,7 @@ func (m *Manager) applyLocked(ctx context.Context, id string, upd *Update, sourc
 		}
 		_ = m.store.AddLog(ctx, entry)
 		if changed {
+			m.paymentPromo(ctx, p)
 			m.fire(ctx, StatusEvent{Payment: p, From: from, Source: source})
 			if p.Status == StatusAuthorized {
 				m.autoCapture(ctx, p)

@@ -51,11 +51,11 @@ func Driver() *payment.Driver {
 		CheckKeys: payment.PrefixKeys([]string{"secret_key"},
 			[]string{"sk_test_", "rk_test_"}, []string{"sk_live_", "rk_live_"}),
 		Features: payment.Features{Refunds: true, PartialRefunds: true, Capture: true, Cancel: true,
-			StatusLookup: true, Preapproval: true, Charging: true, HoldCharges: true, Subscriptions: true, Disputes: true,
+			StatusLookup: true, Preapproval: true, Charging: true, HoldCharges: true, Subscriptions: true, Discounts: true, Disputes: true,
 			Payouts: true, PayoutOnboarding: true},
 		Fields: []payment.Field{
 			{Name: "secret_key", Label: "Secret key", Type: payment.FieldSecret, Required: true,
-				Placeholder: "sk_test_…", Help: "Developers → API keys. Use a restricted key with Checkout, Payment Intents and Refunds write access, and Disputes and Files to answer disputes."},
+				Placeholder: "sk_test_…", Help: "Developers → API keys. Use a restricted key with Checkout, Payment Intents and Refunds write access, Coupons for promo codes on subscriptions, and Disputes and Files to answer disputes."},
 			{Name: "webhook_secret", Label: "Webhook signing secret", Type: payment.FieldSecret, Required: true,
 				Placeholder: "whsec_…", Help: "Developers → Webhooks → add the endpoint shown on this gateway; send checkout.session.*, payment_intent.*, charge.refunded, invoice.paid, invoice.payment_failed, customer.subscription.*, charge.dispute.* and radar.early_fraud_warning.created (and transfer.* for payouts)."},
 			{Name: "connect_webhook_secret", Label: "Connect webhook signing secret", Type: payment.FieldSecret,

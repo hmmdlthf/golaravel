@@ -17,7 +17,7 @@ func TestDisputeStore(t *testing.T) {
 			prefix := "itdp" + suffix() + "_"
 			t.Cleanup(func() {
 				for _, tb := range []string{"payment_gateways", "payments", "payment_logs", "payment_methods", "payment_subscriptions",
-					"payment_disputes", "payout_accounts", "payouts", "payout_batches", "payout_events"} {
+					"payment_disputes", "payment_promo_codes", "payment_promo_uses", "payout_accounts", "payouts", "payout_batches", "payout_events"} {
 					_, _ = b.db.Exec("DROP TABLE IF EXISTS " + prefix + tb)
 				}
 			})

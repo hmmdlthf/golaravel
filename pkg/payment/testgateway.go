@@ -34,7 +34,7 @@ func TestDriver() *Driver {
 			"Payouts of an amount ending in .13 fail; a sync reports the rest paid, or returned for amounts ending in .66.",
 		}},
 		Features: Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
-			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
+			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
 			Payouts: true, PayoutOnboarding: true},
 		Fields: []Field{
 			{Name: "signing_secret", Label: "Signing secret", Type: FieldSecret, Required: true,

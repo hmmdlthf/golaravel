@@ -314,7 +314,7 @@ func TestWhopSandboxSubscription(t *testing.T) {
 		}
 		return sub
 	}
-	sub, trial := start("plain", 0, nil), start("trial", 14, map[string]string{whopRenewal: "1"})
+	sub, trial := start("plain", 0, nil), start("trial", 14, map[string]string{whopRenewal: "900"})
 	var visit whopVisit
 	var visitErr error
 	var wg sync.WaitGroup
@@ -389,6 +389,75 @@ func TestWhopSandboxSubscription(t *testing.T) {
 	}
 }
 
+// A promo code on Whop's page: for the first period, and after a trial. The
+// one after the trial is left for the renewal check.
+func TestWhopSandboxPromoCode(t *testing.T) {
+	w := startWhop(t, "membership.activated")
+	ctx, m := w.ctx, w.m
+	if err := m.SavePromoCode(ctx, &payment.PromoCode{Code: "launch", Percent: 40, Periods: 1, OncePerCustomer: true}); err != nil {
+		t.Fatal(err)
+	}
+	start := func(kind string, trial int) *payment.Subscription {
+		meta := map[string]string{}
+		if trial > 0 {
+			meta[whopRenewal] = "540"
+		}
+		sub, err := m.Subscribe(ctx, "whop", payment.SubscriptionRequest{Reference: "SANDBOX-" + kind, Amount: 900, Currency: "USD", TrialDays: trial,
+			Interval: payment.Week, PromoCode: "Launch", Description: "golaravel promo check", Customer: w.buyer(kind), Metadata: meta,
+			SuccessURL: whopBack + "/done", CancelURL: whopBack + "/plans"})
+		if err != nil {
+			t.Fatalf("subscribe with a promo code: %v", err)
+		}
+		return sub
+	}
+	first, trial := start("promo", 0), start("promotrial", 7)
+	var visit whopVisit
+	var visitErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); visit, visitErr = w.browse(trial.Action, "4242424242424242") }()
+	w.visit(first.Action, "4242424242424242")
+	wg.Wait()
+	if visitErr != nil || visit.Returned == "" {
+		t.Fatal(whopPage, visitErr, visit.Page)
+	}
+	w.notify("membership.activated", func() bool {
+		s, err := m.Subscription(ctx, trial.ID)
+		return err == nil && s.Status == payment.SubActive
+	})
+	renewal := func(id string) string {
+		s, err := m.Subscription(ctx, id)
+		if err != nil || s.Status != payment.SubActive {
+			t.Fatalf("subscribed: %+v %v", s, err)
+		}
+		var at struct {
+			Price struct{ Amount string } `json:"renewal_price"`
+		}
+		if err := w.call(ctx, http.MethodGet, "/memberships/"+s.GatewayRef, nil, &at); err != nil {
+			t.Fatal(err)
+		}
+		return at.Price.Amount
+	}
+	pays, _, err := m.SubscriptionPayments(ctx, first.ID, 1, 10)
+	if err != nil || len(pays) != 1 || pays[0].Amount != 540 {
+		t.Fatalf("the first period: %v %v, want one payment of 5.40", pays, err)
+	}
+	if got := renewal(first.ID); got != "9.00" {
+		t.Errorf("the second period costs %s, want 9.00", got)
+	}
+	if got := renewal(trial.ID); got != "5.40" {
+		t.Errorf("the first period after the trial costs %s, want 5.40", got)
+	}
+	if s, err := m.CancelSubscription(ctx, first.ID); err != nil || s.Status != payment.SubCanceled {
+		t.Errorf("cancel: %+v %v", s, err)
+	}
+	ref, _ := m.Subscription(ctx, trial.ID)
+	if err := w.call(ctx, http.MethodPatch, "/memberships/"+ref.GatewayRef,
+		map[string]any{"current_period_end": time.Now().Add(25 * time.Hour).UTC().Format(time.RFC3339)}, nil); err != nil {
+		t.Fatalf("move the renewal to tomorrow: %v", err)
+	}
+}
+
 // TestWhopSandboxRenewal looks at the renewals of subscriptions that earlier
 // runs left behind, and cancels them.
 func TestWhopSandboxRenewal(t *testing.T) {
@@ -429,7 +498,11 @@ func TestWhopSandboxRenewal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if u.Status != payment.SubActive || u.Installment == nil || u.Installment.Status != payment.StatusPaid || u.Installment.Amount != 900 {
+		want := fmt.Sprint(x.Metadata[whopRenewal])
+		if want == "1" { // left by an earlier version of this test
+			want = "900"
+		}
+		if u.Status != payment.SubActive || u.Installment == nil || u.Installment.Status != payment.StatusPaid || fmt.Sprint(u.Installment.Amount) != want {
 			t.Errorf("after its renewal the subscription is %s with payment %+v", u.Status, u.Installment)
 		}
 		if _, err := gw.(payment.SubscriptionCanceler).CancelSubscription(w.ctx, sub); err != nil {

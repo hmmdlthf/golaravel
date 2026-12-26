@@ -136,7 +136,10 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 	if err := s.migratePayouts(ctx); err != nil {
 		return err
 	}
-	return s.migrateDisputes(ctx)
+	if err := s.migrateDisputes(ctx); err != nil {
+		return err
+	}
+	return s.migratePromos(ctx)
 }
 
 func (s *SQLStore) q(query string) string { return s.d.Rebind(query) }
@@ -286,13 +289,15 @@ type paymentExtra struct {
 	Metadata      map[string]string `json:"metadata,omitempty"`
 	Data          map[string]string `json:"data,omitempty"`
 	MethodID      string            `json:"payment_method_id,omitempty"`
+	PromoCodeID   string            `json:"promo_code_id,omitempty"`
+	Discount      int64             `json:"discount,omitempty"`
 }
 
 const paymentCols = "id, reference, gateway_id, driver, status, amount, currency, refunded, gateway_ref, customer_name, customer_email, mode, version, paid_at, created_at, updated_at, extra, subscription_id, tenant_id"
 
 func paymentArgs(p *Payment) []any {
 	extra, _ := json.Marshal(paymentExtra{p.Description, p.CustomerPhone, p.SuccessURL, p.CancelURL,
-		p.Action, p.FailureReason, p.Metadata, p.Data, p.PaymentMethodID})
+		p.Action, p.FailureReason, p.Metadata, p.Data, p.PaymentMethodID, p.PromoCodeID, p.Discount})
 	var paid any
 	if p.PaidAt != nil {
 		paid = p.PaidAt.UnixMilli()
@@ -326,6 +331,7 @@ func scanPayment(row interface{ Scan(...any) error }) (*Payment, error) {
 	p.Description, p.CustomerPhone, p.SuccessURL, p.CancelURL = x.Description, x.CustomerPhone, x.SuccessURL, x.CancelURL
 	p.Action, p.FailureReason, p.Metadata, p.Data = x.Action, x.FailureReason, x.Metadata, x.Data
 	p.PaymentMethodID, p.SubscriptionID = x.MethodID, subID.String
+	p.PromoCodeID, p.Discount = x.PromoCodeID, x.Discount
 	return &p, nil
 }
 

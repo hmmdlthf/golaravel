@@ -20,7 +20,7 @@ func TestPayoutStore(t *testing.T) {
 			ctx := context.Background()
 			prefix := "itpo" + suffix() + "_"
 			t.Cleanup(func() {
-				for _, tb := range []string{"payment_gateways", "payments", "payment_logs", "payment_methods", "payment_subscriptions", "payment_disputes",
+				for _, tb := range []string{"payment_gateways", "payments", "payment_logs", "payment_methods", "payment_subscriptions", "payment_disputes", "payment_promo_codes", "payment_promo_uses",
 					"payout_accounts", "payouts", "payout_batches", "payout_events"} {
 					_, _ = b.db.Exec("DROP TABLE IF EXISTS " + prefix + tb)
 				}

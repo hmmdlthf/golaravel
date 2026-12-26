@@ -268,28 +268,30 @@ type Subscription struct {
 	CyclesPaid int `json:"cycles_paid"`
 	// TrialDays is how many free days came first. TrialEndsAt is set once
 	// the trial has started.
-	TrialDays       int               `json:"trial_days,omitempty"`
-	TrialEndsAt     *time.Time        `json:"trial_ends_at,omitempty"`
-	FailedAttempts  int               `json:"failed_attempts"`
-	Description     string            `json:"description,omitempty"`
-	GatewayRef      string            `json:"gateway_ref,omitempty"`
-	PaymentMethodID string            `json:"payment_method_id,omitempty"`
-	CustomerRef     string            `json:"customer_ref,omitempty"`
-	CustomerName    string            `json:"customer_name,omitempty"`
-	CustomerEmail   string            `json:"customer_email,omitempty"`
-	CustomerPhone   string            `json:"customer_phone,omitempty"`
-	SuccessURL      string            `json:"success_url,omitempty"`
-	CancelURL       string            `json:"cancel_url,omitempty"`
-	Action          *Action           `json:"action,omitempty"`
-	FailureReason   string            `json:"failure_reason,omitempty"`
-	NextBillingAt   *time.Time        `json:"next_billing_at,omitempty"`
-	CanceledAt      *time.Time        `json:"canceled_at,omitempty"`
-	Metadata        map[string]string `json:"metadata,omitempty"`
-	Data            map[string]string `json:"data,omitempty"`
-	Mode            Mode              `json:"mode"`
-	Version         int               `json:"version"`
-	CreatedAt       time.Time         `json:"created_at"`
-	UpdatedAt       time.Time         `json:"updated_at"`
+	TrialDays int `json:"trial_days,omitempty"`
+	// Discount is the promo code's; Amount is the price without it.
+	Discount        *SubscriptionDiscount `json:"discount,omitempty"`
+	TrialEndsAt     *time.Time            `json:"trial_ends_at,omitempty"`
+	FailedAttempts  int                   `json:"failed_attempts"`
+	Description     string                `json:"description,omitempty"`
+	GatewayRef      string                `json:"gateway_ref,omitempty"`
+	PaymentMethodID string                `json:"payment_method_id,omitempty"`
+	CustomerRef     string                `json:"customer_ref,omitempty"`
+	CustomerName    string                `json:"customer_name,omitempty"`
+	CustomerEmail   string                `json:"customer_email,omitempty"`
+	CustomerPhone   string                `json:"customer_phone,omitempty"`
+	SuccessURL      string                `json:"success_url,omitempty"`
+	CancelURL       string                `json:"cancel_url,omitempty"`
+	Action          *Action               `json:"action,omitempty"`
+	FailureReason   string                `json:"failure_reason,omitempty"`
+	NextBillingAt   *time.Time            `json:"next_billing_at,omitempty"`
+	CanceledAt      *time.Time            `json:"canceled_at,omitempty"`
+	Metadata        map[string]string     `json:"metadata,omitempty"`
+	Data            map[string]string     `json:"data,omitempty"`
+	Mode            Mode                  `json:"mode"`
+	Version         int                   `json:"version"`
+	CreatedAt       time.Time             `json:"created_at"`
+	UpdatedAt       time.Time             `json:"updated_at"`
 }
 
 // Money formats the amount per period, for example "LKR 1,500.00".
@@ -347,7 +349,10 @@ type SubscriptionRequest struct {
 	StartAt         time.Time
 	// TrialDays are free days before the first period is charged. On a
 	// gateway-run subscription the driver needs Features.Trials.
-	TrialDays  int
+	TrialDays int
+	// PromoCode is what the customer typed. On a gateway-run subscription
+	// the driver needs Features.Discounts.
+	PromoCode  string
 	SuccessURL string
 	CancelURL  string
 	Metadata   map[string]string
@@ -385,7 +390,9 @@ func (r *SubscriptionRequest) validate() error {
 // GatewaySubscription is what a driver receives to start a subscription.
 type GatewaySubscription struct {
 	SubscriptionRequest
-	SubscriptionID   string
+	SubscriptionID string
+	// Discount is what to take off Amount, from the first paid period on.
+	Discount         *SubscriptionDiscount
 	ReturnURL        string
 	CancelReturnURL  string
 	FailureReturnURL string

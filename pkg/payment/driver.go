@@ -100,6 +100,9 @@ type Features struct {
 	// ChangeSubscriptions: changes the price or period of gateway-run
 	// subscriptions (SubscriptionChanger).
 	ChangeSubscriptions bool `json:"change_subscriptions,omitempty"`
+	// Discounts: gateway-run subscriptions can start with a promo code
+	// (GatewaySubscription.Discount).
+	Discounts bool `json:"discounts,omitempty"`
 	// Disputes: reports disputes and takes the answers (Disputer).
 	Disputes bool `json:"disputes,omitempty"`
 	// Payouts: pays money out (Payouter).
