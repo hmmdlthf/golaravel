@@ -204,3 +204,60 @@ func TestMiddleware(t *testing.T) {
 		t.Errorf("Expected X-App-Latest-Version header, got %s", w.Header().Get("X-App-Latest-Version"))
 	}
 }
+
+func TestWebForceNeedsAnUpdate(t *testing.T) {
+	m := New().SetWeb(WebRule{BuildID: "b2", ForceReload: true})
+	if res := m.Check(CheckQuery{Platform: "web", BuildID: "b2"}); res.UpdateAvailable || res.ForceUpdate {
+		t.Errorf("the current build must not be forced to reload: %+v", res)
+	}
+}
+
+func TestMostExactRule(t *testing.T) {
+	m := New().
+		SetMobile("default", AppRule{LatestVersion: "9.0.0"}).
+		SetMobile("windows", AppRule{LatestVersion: "2.0.0"}).
+		SetMobile("till", AppRule{LatestVersion: "3.0.0"}).
+		SetMobile("till:android", AppRule{LatestVersion: "4.0.0"})
+	for _, c := range []struct{ app, platform, want string }{
+		{"till", "android", "4.0.0"},
+		{"till", "ios", "3.0.0"},
+		{"other", "windows", "2.0.0"},
+		{"", "windows", "2.0.0"},
+		{"other", "linux", "9.0.0"},
+	} {
+		if got := m.Check(CheckQuery{App: c.app, Platform: c.platform, Version: "1.0.0"}).LatestVersion; got != c.want {
+			t.Errorf("%s on %s: got the rule for %s, want %s", c.app, c.platform, got, c.want)
+		}
+	}
+}
+
+func TestMinimumAloneAndWithBuilds(t *testing.T) {
+	m := New().SetMobile("android", AppRule{MinimumVersion: "2.0.0"})
+	res := m.Check(CheckQuery{Platform: "android", Version: "1.9.0"})
+	if !res.ForceUpdate || !res.UpdateAvailable || res.LatestVersion != "2.0.0" || res.Title != DefaultRequiredTitle {
+		t.Errorf("below the minimum: %+v", res)
+	}
+	if res := m.Check(CheckQuery{Platform: "android", Version: "2.0.0"}); res.UpdateAvailable || res.ForceUpdate {
+		t.Errorf("at the minimum: %+v", res)
+	}
+	// a build number the rule can't compare must not hide the minimum version
+	m.SetMobile("android", AppRule{LatestBuild: 12, MinimumVersion: "2.0.0"})
+	if res := m.Check(CheckQuery{Platform: "android", Version: "1.0.0", Build: 5}); !res.ForceUpdate {
+		t.Errorf("minimum version with a build number: %+v", res)
+	}
+}
+
+func TestLoadEnv(t *testing.T) {
+	t.Setenv("T_UPDATE_WINDOWS_LATEST", "2.1.0")
+	t.Setenv("T_UPDATE_WINDOWS_MINIMUM", "2.0.0")
+	t.Setenv("T_UPDATE_WINDOWS_URL", "https://example.com/app.exe")
+	t.Setenv("T_UPDATE_IOS_URL", "https://example.com/ignored")
+	m := New().LoadEnv("T_UPDATE_")
+	res := m.Check(CheckQuery{Platform: "windows", Version: "1.0.0"})
+	if !res.ForceUpdate || res.LatestVersion != "2.1.0" || res.UpdateURL != "https://example.com/app.exe" {
+		t.Errorf("windows: %+v", res)
+	}
+	if res := m.Check(CheckQuery{Platform: "ios", Version: "1.0.0"}); res.UpdateAvailable {
+		t.Errorf("ios has no version set: %+v", res)
+	}
+}

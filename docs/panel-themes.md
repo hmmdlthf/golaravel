@@ -35,4 +35,19 @@ idea, err := paneltheme.Write(ctx, provider, paneltheme.Brief{
 `Fonts` lists the fonts a theme can use, with TrueType files for weights 400, 600 and 700 on Google Fonts, for apps
 that draw their own text. All are free to use under the SIL Open Font License.
 
+## Seasonal looks
+
+A `Season` is a decoration on top of any theme for some days: snow and lights at Christmas, lanterns at Vesak. It
+changes no colour, font or shape, so the panel stays readable and keeps its own look.
+
+```go
+for _, s := range paneltheme.Seasons() { ... }      // in the order of the year
+s, ok := paneltheme.FindSeason("christmas")
+from, until, ok := s.Usual(time.Now())               // 1 to 28 December, this year or next
+```
+
+`Usual` answers false for the ones that follow the moon (Ramadan and Eid, Vesak, Deepavali): ask for their days.
+`Effect` is what drifts behind the page and `Trim` what hangs below the top bar; `Effects` and `Trims` list what a client
+has to draw. The dates are days in the account's own time zone.
+
 GoFilament's `pkg/panelthemes` stores who uses which theme and gives users the screens to pick, change and create one.

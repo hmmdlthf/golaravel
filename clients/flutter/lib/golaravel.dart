@@ -16,6 +16,10 @@ export 'src/guide/support_guide.dart' show SupportGuide;
 export 'src/guide/target.dart' show GuideTarget, GuideStatus;
 export 'src/guide/view.dart' show GuideView, GuideButton;
 export 'src/loading/loading.dart' show AppLoading;
+export 'src/offline/mirror.dart' show Mirror;
+export 'src/offline/outbox.dart' show Outbox, OutboxEntry, OutboxFailure, OutboxReport;
+export 'src/offline/store.dart'
+    show OfflineStore, MemoryOfflineStore, OfflineAnswer, OfflineAnswers, connectionRestored, isUnreachable;
 export 'src/storage.dart';
 export 'src/support/chat.dart' show SupportChat;
 export 'src/support/chat_thread.dart' show SupportTickMark;
@@ -46,3 +50,5 @@ export 'src/sync/hlc.dart' show Hlc, Clock;
 export 'src/sync/store.dart' show LocalStore, applyLocal;
 export 'src/sync/types.dart';
 export 'src/sync/ulid.dart' show ulid;
+export 'src/update/controller.dart' show AppUpdate, AppUpdateController, AppUpdateRouteObserver;
+export 'src/update/view.dart' show AppNoticeAction, AppNoticeBar, AppUpdateGate;
