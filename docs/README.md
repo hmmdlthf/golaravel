@@ -209,6 +209,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Conflict resolution with hybrid logical clocks, field-level LWW and counters
    - Per-device payload encryption, key rotation and device sign-out
    - Ledger compaction, TypeScript & Flutter clients, and the example offline POS
+   - An app that opens offline, lists kept on the device, unsent work: [Apps That Work Offline](./offline-apps.md)
 
 31. **[Double-Entry Ledger (pkg/ledger)](./ledger.md)**
    - Accounts, balanced transactions per currency, balances and statements
@@ -293,6 +294,10 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 49. **[Seals, Business Papers and Artwork (pkg/brandkit, pkg/artwork)](./brand-kit.md)**
    - Seals, stamps, business cards, letterheads and email signatures; print files in SVG, PNG and PDF with Sinhala, Tamil and Arabic text
 
-50. **[Shop Offers (pkg/offers)](./offers.md)**
+50. **[App Updates (pkg/appupdate)](./app-updates.md)**
+   - "A new version is ready" with a Reload button in web apps
+   - Offered and required updates of installed apps
+
+51. **[Shop Offers (pkg/offers)](./offers.md)**
    - Percent, amount, special price, "3 for 10.00", "buy 2, get 1 free"; everyone or members only
    - Dates, days and hours, with the window an offer is on; the best offer for a line

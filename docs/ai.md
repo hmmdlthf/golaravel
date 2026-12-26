@@ -183,6 +183,12 @@ texts, err := describe.Write(ctx, provider, describe.Item{
 
 The model is told to use only those facts. It can still be wrong, so let a person read the texts before they are published. A small model is enough: the call is one short request. Errors to handle: `describe.ErrNoName`, `describe.ErrDeclined`, `describe.ErrNoText` and those of the provider, such as `ai.ErrOverBudget`.
 
+`describe.Advertise` writes the headline and text of a leaflet, poster or post from the same `Item`. Pass the words you already have to get another idea:
+
+```go
+words, err := describe.Advertise(ctx, provider, item, "Fresh today") // words.Headline, words.Text
+```
+
 `pkg/ai/photoprompt` builds a prompt for an image AI from a `Style` and the product. It is a template, so it costs nothing:
 
 ```go

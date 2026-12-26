@@ -44,6 +44,17 @@ type Options struct {
 	// LoadingUsing changes the loading screen per request (its name, logo
 	// and colours). cfg is a copy of LoadingConfig.
 	LoadingUsing func(c *context.Context, cfg *LoadingConfig)
+
+	// Offline lets the app open when the server can't be reached: the
+	// browser keeps the page and the build after the first visit. Browsers
+	// allow it over https (and on localhost). Switching it off again removes
+	// what was kept. The app's data is the app's to keep: see OfflineStore,
+	// Mirror and Outbox in clients/flutter.
+	Offline bool
+	// OfflinePass are the paths under MountPath that belong to the server
+	// and not to the app, such as "api/" (the default) and downloads: they
+	// are never answered with the kept page.
+	OfflinePass []string
 }
 
 // DefaultOptions provides default settings for Flutter Web serving.
@@ -105,6 +116,12 @@ func ServeWeb(r *router.Router, opts ...Options) {
 		c.SetHeader("Expires", "0")
 	}
 
+	base := mount + "/"
+	pass := config.OfflinePass
+	if pass == nil {
+		pass = []string{"api/"}
+	}
+
 	serveIndex := func(c *context.Context) error {
 		content, err := fs.ReadFile(fsys, "index.html")
 		if err != nil {
@@ -112,13 +129,8 @@ func ServeWeb(r *router.Router, opts ...Options) {
 		}
 
 		// Adjust <base href="..."> if mounted under a sub-path like /app/
-		baseHref := "/"
-		if mount != "" {
-			baseHref = mount + "/"
-		}
-
 		for _, built := range []string{`<base href="/">`, `<base href="$FLUTTER_BASE_HREF">`} {
-			content = bytes.Replace(content, []byte(built), []byte(`<base href="`+baseHref+`">`), 1)
+			content = bytes.Replace(content, []byte(built), []byte(`<base href="`+base+`">`), 1)
 		}
 
 		// Inject version and build-id meta tags if configured
@@ -149,6 +161,14 @@ func ServeWeb(r *router.Router, opts ...Options) {
 		if loading.Enabled {
 			content = InjectLoadingScreen(content, loading)
 		}
+		if config.Offline {
+			build, _, err := offlineBuild(assets)
+			if err != nil {
+				return err
+			}
+			c.SetHeader(offlineBuildHeader, build)
+			content = injectOfflineScript(content)
+		}
 
 		noStore(c)
 		return c.Bytes(http.StatusOK, "text/html; charset=utf-8", content)
@@ -172,10 +192,21 @@ func ServeWeb(r *router.Router, opts ...Options) {
 		if name == "" || name == "index.html" {
 			return serveIndex(c)
 		}
+		if name == offlineWorkerName {
+			script := offlineOffFor(base)
+			if config.Offline {
+				var err error
+				if script, err = offlineWorkerFor(assets, base, pass); err != nil {
+					return err
+				}
+			}
+			noStore(c)
+			return c.Bytes(http.StatusOK, "application/javascript; charset=utf-8", script)
+		}
 
 		if info, err := fs.Stat(fsys, name); err == nil && !info.IsDir() {
 			// flutter_bootstrap.js asks for main.dart.js by its content, and
-			// must not register Flutter's service worker
+			// must not register Flutter's service worker (Options.Offline has its own)
 			if name == "flutter_bootstrap.js" {
 				content, err := fs.ReadFile(fsys, name)
 				if err != nil {

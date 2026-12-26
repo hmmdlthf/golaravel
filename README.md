@@ -107,6 +107,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - 🛡️ **[Multi-Tenancy Privacy Scopes & Soft Deletes](./docs/multi-tenancy-and-soft-deletes.md)**
 - 🎛️ **[Per-Tenant Features & Settings](./docs/tenant-features-and-settings.md)**
 - 📴 **[Offline-First Sync (POS & Field Apps)](./docs/offline-sync.md)**
+- 📴 **[Apps That Work Offline](./docs/offline-apps.md)**
 - 🎨 **[Templating with Templ (Blade Equivalent)](./docs/templ-views.md)**
 - 📱 **[Flutter Multiplatform & Hybrid Serving](./docs/flutter-multiplatform.md)**
 - ⚛️ **[Inertia.js Protocol Adapter](./docs/inertia.md)**
@@ -126,6 +127,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - 📚 **[Accounting: Journal, Bills & Reports](./docs/books.md)**
 - 🧾 **[Invoices & Credit Notes](./docs/invoices.md)**
 - 📦 **[Outside Couriers](./docs/couriers.md)**
+- 🔄 **[App Updates: Reload Messages & Required Versions](./docs/app-updates.md)**
 - 💱 **[Money: Currencies & Daily Exchange Rates](./docs/money.md)**
 - ⚡ **[Tagged Cache Engine & Atomic Locks](./docs/tagged-cache-and-locks.md)**
 - ☁️ **[Cloud Filesystem (S3, MinIO, Local Disk) & Presigned URLs](./docs/cloud-storage-and-s3.md)**
