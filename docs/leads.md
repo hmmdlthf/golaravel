@@ -44,6 +44,7 @@ n, err := l.Deliver(ctx, owner, 100, func(ctx context.Context, m *leads.Mailing,
 })
 ```
 
-- **Leads with an email address** get it with `Deliver`: call it every few minutes. It sends at most so many in 24 hours, the rest later, and none before the wait is over, so a mistake can be taken back with `Withhold`.
+- **Leads with an email address** get it with `Deliver`: call it every few minutes. It sends at most so many in 24 hours, the rest later, and none before the wait is over, so a mistake can be taken back with `Withhold` (one lead) or `Stop` (everyone it didn't go to yet).
 - **Leads with only a phone number** wait for a person (`ToHand`). Call `Handed` when it was sent.
+- `TextFor` puts the lead's name in place of `{customer}`.
 - Closed leads, passed-on ones and whoever said no (`StopMail`) get none, also when that happened after the message was written. An address gets each message once.

@@ -1,6 +1,7 @@
 package leads
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -191,6 +192,30 @@ func (s *Leads) Handed(ctx context.Context, owner, id, leadID, by string) error 
 func (s *Leads) Withhold(ctx context.Context, owner, id, leadID string) error {
 	_, _, err := s.mark(ctx, owner, id, leadID, []string{ToMail, ToHand}, NotWanted)
 	return err
+}
+
+// Stop keeps the message from everyone it didn't go to yet.
+func (s *Leads) Stop(ctx context.Context, owner, id string) error {
+	for try := 0; ; try++ {
+		m, err := s.Mailing(ctx, owner, id)
+		if err != nil {
+			return err
+		}
+		for _, a := range m.To {
+			if a.State == ToMail || a.State == ToHand {
+				a.State, a.At = NotWanted, s.o.Now()
+			}
+		}
+		if err = s.putMailing(ctx, owner, m); !errors.Is(err, ErrConflict) || try == 5 {
+			return err
+		}
+	}
+}
+
+// TextFor is the message as one lead gets it: {customer} is who to ask for, or
+// the name of the business.
+func (m *Mailing) TextFor(l *Lead) string {
+	return strings.ReplaceAll(m.Text, "{customer}", cmp.Or(l.Contact, l.Name))
 }
 
 func (s *Leads) wrote(ctx context.Context, owner string, m *Mailing, leadID, by string) error {

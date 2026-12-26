@@ -108,6 +108,16 @@ func TestMailing(t *testing.T) {
 	if len(l.Log) != 2 || l.Log[0].What != "Message" || l.Log[0].Text != "Hello" || l.Log[0].By != "Nimal" {
 		t.Errorf("log: %+v", l.Log)
 	}
+	last, err := s.Mail(ctx, "a", Mailing{Subject: "Again", Text: "Dear {customer}"}, []*Lead{one, phone}, 0)
+	if err != nil || last.TextFor(one) != "Dear One" {
+		t.Fatalf("again: %+v %v", last, err)
+	}
+	if err := s.Stop(ctx, "a", last.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Deliver(ctx, "a", 10, send); n != 0 || err != nil {
+		t.Errorf("stopped, but sent: %d %v", n, err)
+	}
 	// nobody else sees it
 	if _, err := s.Mailing(ctx, "b", m.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another owner: %v", err)
