@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **API keys for an API you sell: `pkg/apikeys`.** Keys of an account instead of a person, with scopes, a speed limit
   per key, a check of the account's plan on every request, and one JSON shape for lists and errors. See
   [docs/api-keys.md](docs/api-keys.md).
+- **Shop offers: `pkg/offers`.** Percent or amount off, special prices, bundles and buy-some-get-some, for everyone or
+  members only, always on or on a schedule of dates, days and hours. `Best` finds the offer that saves a buyer the most
+  on a line, never below its lowest price. See [docs/offers.md](docs/offers.md).
 - **Leads: `pkg/leads`.** Businesses that may become customers: stages from new to won or lost, notes, follow-up days with
   reminders that come once, offers, passing a lead on to another company, and closing it when they sign up. See
   [docs/leads.md](docs/leads.md).
