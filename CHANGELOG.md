@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cards (also ten on an A4), letterheads (PDF and Word), envelopes and email signatures, from plain designs kept as data.
 - **Leaflets, posters and online posts: `brandkit.Ad`.** Three looks in A5, A4, A3 and the sizes of social posts,
   and banners, roll-up stands and billboards in any size with advice about words and photos, for products and offers, drawn
-  from an item's photo, name and price, and prompts to make a picture or a design with another AI.
+  from an item's photo, name, price and text (`Item.Text`), and prompts to make a picture or a design with another AI.
   `describe.Advertise` suggests the words. See [docs/brand-kit.md](docs/brand-kit.md).
 - **Print files: `pkg/artwork`.** Shapes, pictures, QR codes and text in Latin, Sinhala, Tamil and Arabic letters, straight
   or around a circle, saved as SVG, PNG or PDF with bleed. See [docs/brand-kit.md](docs/brand-kit.md).

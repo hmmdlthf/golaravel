@@ -247,6 +247,13 @@ func TestOffers(t *testing.T) {
 			t.Errorf("the prompt lacks %q:\n%s", want, text)
 		}
 	}
+	it.Text = "For every room"
+	if draw(Ad{Text: it.Text}, it) != draw(Ad{}, it) || draw(Ad{Text: "Ours"}, it) == draw(Ad{}, it) {
+		t.Error("the item's text isn't in place of an empty one")
+	}
+	if text := (Ad{}).DesignPrompt(b, it).Text; !strings.Contains(text, "- Text: For every room") {
+		t.Error("the prompt lacks the item's text")
+	}
 	it.Terms = "🎂"
 	if _, err := (Ad{}).Draw(b, it); err == nil {
 		t.Error("terms that can't be printed")
