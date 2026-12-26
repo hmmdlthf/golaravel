@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Pictures made by AI: `pkg/ai/images`**, from words and photos, with Google's Gemini image models in
+  `pkg/ai/images/gemini` and a `Fake` for tests. `images.Charged` takes the price from an `ai.Budget`. New in credits:
+  `Meter.Estimate`, the price of a call beforehand, and `Prices.With`. New in brandkit: `Ad.PicturePrompt`. See
+  [docs/ai-images.md](docs/ai-images.md).
 - **API keys for an API you sell: `pkg/apikeys`.** Keys of an account instead of a person, with scopes, a speed limit
   per key, a check of the account's plan on every request, and one JSON shape for lists and errors. See
   [docs/api-keys.md](docs/api-keys.md).

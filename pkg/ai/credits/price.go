@@ -2,6 +2,7 @@ package credits
 
 import (
 	"fmt"
+	"maps"
 	"math/big"
 	"regexp"
 
@@ -38,6 +39,13 @@ func (p Price) Cost(u ai.Usage) Nano {
 
 // Prices are the prices of models by their ID.
 type Prices map[string]Price
+
+// With is ps and the prices of more, which win: Claude().With(gemini.Prices()).
+func (ps Prices) With(more Prices) Prices {
+	out := maps.Clone(ps)
+	maps.Copy(out, more)
+	return out
+}
 
 // dated is the release date some model IDs end with.
 var dated = regexp.MustCompile(`[-@]\d{8}$`)
