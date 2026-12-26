@@ -55,7 +55,7 @@ func startWhop(t *testing.T, events ...string) *whopRun {
 		t.Skip("set PAYMENT_SANDBOX_WHOP_API_KEY and PAYMENT_SANDBOX_BROWSER=1 to pay in Whop's sandbox")
 	}
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	t.Cleanup(cancel)
 	w.ctx = ctx
 	var hook struct {
@@ -258,14 +258,16 @@ func TestWhopSandboxSavedCard(t *testing.T) {
 		if err != nil {
 			t.Fatalf("charge: %v", err)
 		}
-		for i := 0; p.Status == payment.StatusPending && i < 20; i++ { // slower than Charge waits
+		for i := 0; p.Status == payment.StatusPending && i < 45; i++ { // Whop is often slower than Charge waits
 			time.Sleep(time.Second)
 			if p, err = m.Sync(ctx, p.ID); err != nil {
 				t.Fatal(err)
 			}
 		}
 		if p.Status != want {
-			t.Fatalf("the charge is %s, want %s: %s", p.Status, want, p.FailureReason)
+			var at struct{ Status, Substatus string }
+			err := w.call(ctx, http.MethodGet, "/payments/"+p.GatewayRef, nil, &at)
+			t.Fatalf("the charge is %s, want %s: %s (at Whop: %s, %s, %v)", p.Status, want, p.FailureReason, at.Status, at.Substatus, err)
 		}
 		return p
 	}
