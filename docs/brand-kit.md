@@ -42,6 +42,11 @@ png, err := page.PNG(brandkit.AdDPI(ad.Size))                   // posts are 108
   the one it showed at the last download to find prints that are out of date.
 - Long words get smaller letters, then fewer lines. Online posts have no QR code, because they are read on the phone.
 - A story keeps its top and bottom free, where apps put their own buttons.
+- `Banner`, `RollUp` and `Billboard` have a `Width` and `Height` in centimetres. A side over 5 metres is drawn at a tenth of
+  its size, which `Scale` tells: a PDF can't hold more, and print shops expect it.
+- `Advice` says when a billboard has too many words, or when the photo is too small for the size.
+- An offer is an `Item` with its discount as the `Price`, such as "20% off", and a `Code` or `Terms`. The terms are always
+  printed.
 - `PicturePrompts` and `DesignPrompt` are texts to give another AI: for a photo to use in the ad, or for a whole design.
 
 ## Drawing something else

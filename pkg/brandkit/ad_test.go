@@ -139,3 +139,116 @@ func TestAdBleeds(t *testing.T) {
 		t.Fatalf("pdf: %v", err)
 	}
 }
+
+func TestLargeAds(t *testing.T) {
+	b := Business{Name: "Clay & Co", Phone: "077 123 4567"}
+	for _, c := range []struct {
+		a     Ad
+		w, h  float64
+		scale int
+	}{
+		{Ad{Size: Banner}, 1800, 900, 1},
+		{Ad{Size: RollUp}, 850, 2000, 1},
+		{Ad{Size: Billboard}, 610, 305, 10}, // a tenth: a PDF holds 5 metres
+		{Ad{Size: Banner, Width: 500, Height: 100}, 5000, 1000, 1},
+		{Ad{Size: Banner, Width: 501, Height: 100}, 501, 100, 10},
+		{Ad{Size: A4, Width: 500, Height: 100}, 210, 297, 1},
+	} {
+		p, err := c.a.Draw(b, cake(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		clean, _ := c.a.Clean(b)
+		if p.W != c.w || p.H != c.h || clean.Scale() != c.scale {
+			t.Errorf("%+v: %g × %g at 1:%d", c.a, p.W, p.H, clean.Scale())
+		}
+		if _, err := p.PDF(artwork.PDFOptions{Bleed: Bleed}); err != nil {
+			t.Error(err)
+		}
+	}
+	for field, a := range map[string]Ad{
+		"width": {Size: Banner, Width: 5}, "height": {Size: Banner, Width: 2000, Height: 100},
+	} {
+		var problem *FieldError
+		if _, err := a.Clean(b); !errors.As(err, &problem) || problem.Field != field {
+			t.Errorf("%s: %v", field, err)
+		}
+	}
+	if _, err := (Ad{Size: Banner, Height: 4000}).Clean(b); err == nil {
+		t.Error("a banner 40 metres high")
+	}
+}
+
+func TestAdAdvice(t *testing.T) {
+	b := Business{Name: "Clay & Co"}
+	advice := func(a Ad, wide int) string {
+		t.Helper()
+		var pic bytes.Buffer
+		if err := jpeg.Encode(&pic, image.NewGray(image.Rect(0, 0, wide, wide)), nil); err != nil {
+			t.Fatal(err)
+		}
+		it := cake(t)
+		it.Photo = pic.Bytes()
+		list, err := a.Advice(b, it)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(list, "\n")
+	}
+	if got := advice(Ad{Size: Billboard, Headline: "Six words are read in passing"}, 1500); got != "" {
+		t.Errorf("a good billboard: %s", got)
+	}
+	if got := advice(Ad{Size: Billboard, Headline: "Six words are read in passing", Text: "Three too many"}, 1500); !strings.Contains(got, "at most 7 words") || !strings.Contains(got, "It has 9 now") {
+		t.Errorf("many words: %s", got)
+	}
+	for _, c := range []struct {
+		size string
+		wide int
+		soft bool
+	}{{A5, 400, true}, {A5, 1200, false}, {A3, 600, true}, {Billboard, 300, true}, {Square, 200, false}} {
+		if got := advice(Ad{Size: c.size}, c.wide); strings.Contains(got, "too small") != c.soft {
+			t.Errorf("%s with %d pixels: %q", c.size, c.wide, got)
+		}
+	}
+}
+
+func TestOffers(t *testing.T) {
+	b := Business{Name: "Clay & Co"}
+	it := Item{Name: "All pots", Price: "20% off", Photo: photo(t), Code: "POT20", Terms: "Until 31 December"}
+	draw := func(a Ad, it Item) string {
+		t.Helper()
+		p, err := a.Draw(b, it)
+		if err != nil {
+			t.Fatal(err)
+		}
+		png, err := p.PreviewPNG(300)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(png)
+	}
+	for _, size := range []string{A5, Square, Banner} {
+		for _, style := range AdStyles {
+			a := Ad{Size: size, Style: style.Value}
+			noCode, noTerms := it, it
+			noCode.Code, noTerms.Terms = "", ""
+			if whole := draw(a, it); whole == draw(a, noCode) || whole == draw(a, noTerms) {
+				t.Errorf("%s %s leaves out the code or the terms", size, style.Value)
+			}
+			a.Action = "Code: POT20"
+			if draw(a, it) != draw(a, noCode) {
+				t.Errorf("%s %s: the code isn't in place of the button", size, style.Value)
+			}
+		}
+	}
+	text := (Ad{Size: Billboard}).DesignPrompt(b, it).Text
+	for _, want := range []string{"Design one finished billboard", "610 × 305 cm, landscape", "POT20", "Until 31 December"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, text)
+		}
+	}
+	it.Terms = "🎂"
+	if _, err := (Ad{}).Draw(b, it); err == nil {
+		t.Error("terms that can't be printed")
+	}
+}
