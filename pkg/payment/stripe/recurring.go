@@ -286,7 +286,10 @@ type invoice struct {
 	SubscriptionDetails struct {
 		Metadata map[string]string `json:"metadata"`
 	} `json:"subscription_details"`
-	Status string `json:"status"`
+	Status        string            `json:"status"`
+	Metadata      map[string]string `json:"metadata"`
+	HostedURL     string            `json:"hosted_invoice_url"`
+	PaymentIntent any               `json:"payment_intent"` // older API versions
 }
 
 func (in *invoice) subscriptionRefs() (ours, theirs string) {
@@ -342,9 +345,19 @@ func (g *Gateway) recurringEvent(ctx context.Context, typ string, obj json.RawMe
 			su.Status = "" // activation comes with the first paid invoice
 		}
 		return &payment.Update{Subscription: su}, true, nil
-	case typ == "invoice.paid" || typ == "invoice.payment_failed":
+	case typ == "invoice.paid" || typ == "invoice.payment_failed" || typ == "invoice.voided":
 		var in invoice
 		_ = json.Unmarshal(obj, &in)
+		if in.Metadata["payment_id"] != "" { // sent with SendInvoice
+			u := in.update()
+			if typ == "invoice.payment_failed" && u.Ignore {
+				u.Status, u.Ignore, u.FailureReason = payment.StatusFailed, false, "The payment was declined"
+			}
+			return u, true, nil
+		}
+		if typ == "invoice.voided" {
+			return &payment.Update{Ignore: true}, true, nil
+		}
 		ours, theirs := in.subscriptionRefs()
 		if ours == "" && theirs == "" {
 			return &payment.Update{Ignore: true}, true, nil

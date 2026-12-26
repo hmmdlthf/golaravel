@@ -163,6 +163,28 @@ mgr.Cancel(ctx, paymentID)                       // void an authorization, or ab
 mgr.Sync(ctx, paymentID)                         // ask the gateway for the current status
 ```
 
+## Invoices by email
+
+```go
+p, err := mgr.SendInvoice(ctx, "stripe", payment.InvoiceRequest{
+    CheckoutRequest: payment.CheckoutRequest{Reference: "INV-1042", Amount: 250000, Currency: "USD",
+        Customer: payment.Customer{FirstName: "Sam", Email: "sam@example.com"},
+        Items:    []payment.Item{{Name: "Website", Quantity: 1, UnitAmount: 250000}}},
+    DueAt: time.Now().AddDate(0, 0, 14),
+    Memo:  "Thank you for your business",
+})
+mgr.Cancel(ctx, p.ID) // void it, so it can't be paid anymore
+```
+
+The gateway emails the invoice, and the customer pays on its page, which `p.Action.URL` opens too. It needs `Features.Invoices` (Stripe, Whop, the test gateway).
+
+- An invoice is an ordinary payment: `payment.paid` fires when it's paid, and refunds work as usual. `p.IsInvoice()` and `p.Overdue(time.Now())` tell invoices and late ones apart.
+- A declined card or a closed page leaves it `pending`, because the customer can try again.
+- When the lines, shipping and tax don't add up to `Amount`, or there is a discount, the invoice has one line with the total.
+- **Stripe**: the key needs access to customers and invoices, and the webhook needs `invoice.paid`, `invoice.payment_failed` and `invoice.voided`. Stripe doesn't send emails in test mode.
+- **Whop**: only accounts with a verified identity can send invoices, in the sandbox too.
+- For invoices with your own numbers, tax and design, use `pkg/invoice`.
+
 ## Promo codes
 
 ```go

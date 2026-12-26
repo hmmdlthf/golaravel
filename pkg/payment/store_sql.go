@@ -291,13 +291,14 @@ type paymentExtra struct {
 	MethodID      string            `json:"payment_method_id,omitempty"`
 	PromoCodeID   string            `json:"promo_code_id,omitempty"`
 	Discount      int64             `json:"discount,omitempty"`
+	DueAt         *time.Time        `json:"due_at,omitempty"`
 }
 
 const paymentCols = "id, reference, gateway_id, driver, status, amount, currency, refunded, gateway_ref, customer_name, customer_email, mode, version, paid_at, created_at, updated_at, extra, subscription_id, tenant_id"
 
 func paymentArgs(p *Payment) []any {
 	extra, _ := json.Marshal(paymentExtra{p.Description, p.CustomerPhone, p.SuccessURL, p.CancelURL,
-		p.Action, p.FailureReason, p.Metadata, p.Data, p.PaymentMethodID, p.PromoCodeID, p.Discount})
+		p.Action, p.FailureReason, p.Metadata, p.Data, p.PaymentMethodID, p.PromoCodeID, p.Discount, p.DueAt})
 	var paid any
 	if p.PaidAt != nil {
 		paid = p.PaidAt.UnixMilli()
@@ -331,7 +332,7 @@ func scanPayment(row interface{ Scan(...any) error }) (*Payment, error) {
 	p.Description, p.CustomerPhone, p.SuccessURL, p.CancelURL = x.Description, x.CustomerPhone, x.SuccessURL, x.CancelURL
 	p.Action, p.FailureReason, p.Metadata, p.Data = x.Action, x.FailureReason, x.Metadata, x.Data
 	p.PaymentMethodID, p.SubscriptionID = x.MethodID, subID.String
-	p.PromoCodeID, p.Discount = x.PromoCodeID, x.Discount
+	p.PromoCodeID, p.Discount, p.DueAt = x.PromoCodeID, x.Discount, x.DueAt
 	return &p, nil
 }
 

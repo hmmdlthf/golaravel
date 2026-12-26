@@ -59,11 +59,11 @@ func Driver() *payment.Driver {
 			Webhooks: "Add the webhook in the sandbox dashboard. " + payment.TunnelHelp,
 		},
 		Features: payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
-			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true,
+			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Invoices: true,
 			Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true},
 		Fields: []payment.Field{
 			{Name: "api_key", Label: "API key", Type: payment.FieldSecret, Required: true,
-				Help: "Dashboard → Developer → API keys. It must be allowed to create checkouts and plans, and to read and manage payments; for saved cards and subscriptions also payment methods, members, memberships and products, for promo codes on subscriptions also promo codes, and for disputes also disputes and files."},
+				Help: "Dashboard → Developer → API keys. It must be allowed to create checkouts and plans, and to read and manage payments; for saved cards and subscriptions also payment methods, members, memberships and products, for promo codes on subscriptions also promo codes, for disputes also disputes and files, and for invoices also invoices."},
 			{Name: "webhook_secret", Label: "Webhook secret", Type: payment.FieldSecret, Required: true, Placeholder: "ws_…",
 				Help: "Dashboard → Developer → Webhooks: add the endpoint shown on this gateway with the payment.*, refund.*, setup_intent.*, membership.*, dispute.* and dispute_alert.* events. Whop shows the secret once."},
 			{Name: "account_id", Label: "Account ID", Type: payment.FieldText, Placeholder: "biz_…",

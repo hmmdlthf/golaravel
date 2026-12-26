@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -539,4 +540,44 @@ func TestWhopSandboxDisputes(t *testing.T) {
 func isStatus(err error, status int) bool {
 	var e *payment.APIError
 	return errors.As(err, &e) && e.Status == status
+}
+
+// TestWhopSandboxInvoices sends an invoice and voids it. Whop only sends
+// invoices of accounts with a verified identity; for others the test checks
+// that the draft is voided, because Whop would send it on its due date.
+func TestWhopSandboxInvoices(t *testing.T) {
+	w := startWhop(t, "payment.succeeded")
+	send := func(kind string) (*payment.Payment, error) {
+		return w.m.SendInvoice(w.ctx, "whop", payment.InvoiceRequest{DueAt: time.Now().AddDate(0, 0, 14), Memo: "golaravel invoice check",
+			CheckoutRequest: payment.CheckoutRequest{Reference: "SANDBOX-" + kind, Amount: 2500, Currency: "USD", ShippingAmount: 500,
+				Items: []payment.Item{{Name: "Mug", Quantity: 2, UnitAmount: 1000}}, Customer: w.buyer(kind)}})
+	}
+	p, err := send("invoice")
+	var e *payment.APIError
+	if errors.As(err, &e) && strings.Contains(e.Message+e.Body, "verif") {
+		if strings.Contains(err.Error(), "couldn't be voided") {
+			t.Fatal("the draft is still there")
+		}
+		t.Skip("the sandbox account's identity isn't verified, so Whop doesn't send its invoices; the draft was voided")
+	}
+	if err != nil {
+		t.Fatalf("send an invoice: %v", err)
+	}
+	w.visit(p.Action, "4242424242424242")
+	w.notify("payment.succeeded", func() bool {
+		q, err := w.m.Payment(w.ctx, p.ID)
+		return err == nil && q.Status == payment.StatusPaid
+	})
+	if p, err = w.m.Refund(w.ctx, p.ID, 0, "test"); err != nil || p.Status != payment.StatusRefunded {
+		t.Errorf("refund: %+v %v", p, err)
+	}
+	if p, err = send("voided"); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = w.m.Cancel(w.ctx, p.ID); err != nil || p.Status != payment.StatusCanceled {
+		t.Errorf("void: %+v %v", p, err)
+	}
+	if p, err = w.m.Sync(w.ctx, p.ID); err != nil || p.Status != payment.StatusCanceled {
+		t.Errorf("read a voided invoice: %+v %v", p, err)
+	}
 }

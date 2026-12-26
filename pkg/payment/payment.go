@@ -123,8 +123,10 @@ type Payment struct {
 	// PaymentMethodID is the saved method a merchant-initiated charge used.
 	PaymentMethodID string `json:"payment_method_id,omitempty"`
 	// Discount is what the promo code took off; Amount is what's left.
-	PromoCodeID   string            `json:"promo_code_id,omitempty"`
-	Discount      int64             `json:"discount,omitempty"`
+	PromoCodeID string `json:"promo_code_id,omitempty"`
+	Discount    int64  `json:"discount,omitempty"`
+	// DueAt is when an invoice (Manager.SendInvoice) is due; nil for others.
+	DueAt         *time.Time        `json:"due_at,omitempty"`
 	SuccessURL    string            `json:"success_url,omitempty"`
 	CancelURL     string            `json:"cancel_url,omitempty"`
 	Action        *Action           `json:"action,omitempty"`

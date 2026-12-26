@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CheckoutRequest.PromoCode` works with every gateway, and `SubscriptionRequest.PromoCode` on subscriptions billed to a
   saved card, and on those that Stripe and Whop run, for some periods or all. Run `SQLStore.Migrate` for the new tables. See
   [docs/payment-gateways.md](docs/payment-gateways.md#promo-codes).
+- **Invoices by email: `Manager.SendInvoice`.** Stripe and Whop email the customer an invoice with a due date and a payment
+  page, and it becomes an ordinary payment: paid by webhook, refundable, and voided with `Cancel`. Stripe's webhook needs
+  the `invoice.voided` event too. See [docs/payment-gateways.md](docs/payment-gateways.md#invoices-by-email).
 - **Disputes.** Chargebacks on Stripe and Whop are recorded with their deadline, and `Manager.RespondDispute` hands in the
   evidence and files, or `AcceptDispute` gives in. Early fraud warnings fire `dispute.alert`. Refunding money that a
   dispute holds or took is refused with `payment.ErrDisputed`. Run `SQLStore.Migrate` for the new `payment_disputes`
@@ -169,6 +172,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Stripe: refunding a period of a subscription that Stripe runs** failed, because the driver looked for a checkout
+  instead of the period's invoice. Syncing one failed too.
 - **Payments: searching payments, saved cards, subscriptions and payouts failed on MySQL** with a syntax error. It works now.
 - **Subscriptions billed by the app no longer charge a period twice** when the gateway takes more than an hour to say how
   a charge went, and count a charge that is confirmed later.

@@ -637,6 +637,10 @@ func (m *Manager) PayURL(p *Payment) string {
 // Checkout creates a payment and starts it at the gateway. Send the
 // customer to PayURL(payment) (or use payment.Action directly).
 func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRequest) (*Payment, error) {
+	return m.checkout(ctx, gatewayID, req, nil)
+}
+
+func (m *Manager) checkout(ctx context.Context, gatewayID string, req CheckoutRequest, inv *InvoiceRequest) (*Payment, error) {
 	if err := req.validate(); err != nil {
 		return nil, err
 	}
@@ -650,6 +654,10 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	if !d.SupportsCurrency(req.Currency) {
 		return nil, fmt.Errorf("payment: %s does not accept %s", d.Label, req.Currency)
 	}
+	invoicer, ok := gw.(Invoicer)
+	if inv != nil && !ok {
+		return nil, fmt.Errorf("%w: %s doesn't send invoices", ErrNotSupported, d.Label)
+	}
 	now := time.Now()
 	p := &Payment{
 		ID: NewID("pay"), TenantID: cfg.TenantID, Reference: req.Reference, GatewayID: cfg.ID, Driver: d.Name,
@@ -661,6 +669,13 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 		CreatedAt: now, UpdatedAt: now,
 	}
 	msg := "Checkout for %s via " + cfg.Name
+	if inv != nil {
+		due := inv.DueAt
+		if due.IsZero() {
+			due = now
+		}
+		p.DueAt, msg = &due, "Invoice for %s via "+cfg.Name
+	}
 	if req.PromoCode != "" {
 		q, err := m.takePromo(ctx, cfg, PromoCheck{Code: req.PromoCode, Reference: req.Reference, Amount: req.Amount,
 			Currency: req.Currency, Email: req.Customer.Email}, p.ID)
@@ -683,11 +698,17 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	ret := func(result string) string {
 		return m.URLFor(ctx, cfg.TenantID, p.ID+"/return", url.Values{"result": {result}})
 	}
-	sess, err := gw.Checkout(ctx, &GatewayCheckout{
+	gc := &GatewayCheckout{
 		CheckoutRequest: req, PaymentID: p.ID,
 		ReturnURL: ret("success"), CancelReturnURL: ret("cancel"), FailureReturnURL: ret("failure"),
 		NotifyURL: m.URLFor(ctx, cfg.TenantID, "webhooks/"+cfg.ID),
-	})
+	}
+	var sess *Session
+	if inv != nil {
+		sess, err = invoicer.SendInvoice(ctx, &GatewayInvoice{GatewayCheckout: *gc, DueAt: inv.DueAt, Memo: inv.Memo})
+	} else {
+		sess, err = gw.Checkout(ctx, gc)
+	}
 	if err != nil {
 		p.Status, p.FailureReason = StatusFailed, err.Error()
 		p.UpdatedAt = time.Now()
@@ -935,7 +956,8 @@ func (m *Manager) Capture(ctx context.Context, paymentID string, amount int64) (
 	return m.applyLocked(ctx, p.ID, upd, "capture", "Captured "+FormatMoney(amount, p.Currency))
 }
 
-// Cancel voids an authorized payment, or abandons a pending one locally.
+// Cancel voids an authorized payment or an unpaid invoice, or abandons a
+// pending checkout locally.
 func (m *Manager) Cancel(ctx context.Context, paymentID string) (*Payment, error) {
 	unlock := m.lock(paymentID)
 	defer unlock()
@@ -945,6 +967,9 @@ func (m *Manager) Cancel(ctx context.Context, paymentID string) (*Payment, error
 	}
 	switch p.Status {
 	case StatusPending:
+		if p.IsInvoice() {
+			return m.voidInvoice(ctx, p)
+		}
 		return m.applyLocked(ctx, p.ID, &Update{Status: StatusCanceled}, "cancel", "Canceled")
 	case StatusAuthorized:
 	default:
@@ -1015,7 +1040,7 @@ func (m *Manager) applyLocked(ctx context.Context, id string, upd *Update, sourc
 		}
 		from := p.Status
 		changed := upd.Status != "" && CanTransition(from, upd.Status)
-		if upd.Status == from && from != StatusPartiallyRefunded {
+		if upd.Status == from && from != StatusPartiallyRefunded || staysOpen(p, upd, source) {
 			changed = false
 		}
 		if upd.GatewayRef != "" && p.GatewayRef == "" {

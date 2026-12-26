@@ -34,7 +34,7 @@ func TestDriver() *Driver {
 			"Payouts of an amount ending in .13 fail; a sync reports the rest paid, or returned for amounts ending in .66.",
 		}},
 		Features: Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
-			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
+			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Invoices: true, Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
 			Payouts: true, PayoutOnboarding: true},
 		Fields: []Field{
 			{Name: "signing_secret", Label: "Signing secret", Type: FieldSecret, Required: true,
@@ -95,6 +95,14 @@ func (g *testGateway) Checkout(_ context.Context, req *GatewayCheckout) (*Sessio
 	ref := testRef(req.PaymentID)
 	return &Session{GatewayRef: ref, Action: Action{Type: ActionRedirect,
 		URL: g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL)}}, nil
+}
+
+func (g *testGateway) SendInvoice(ctx context.Context, req *GatewayInvoice) (*Session, error) {
+	return g.Checkout(ctx, &req.GatewayCheckout)
+}
+
+func (g *testGateway) VoidInvoice(context.Context, *Payment) (*Update, error) {
+	return &Update{Status: StatusCanceled, Event: "test.void"}, nil
 }
 
 func (g *testGateway) Preapprove(_ context.Context, req *GatewayPreapproval) (*Session, error) {
