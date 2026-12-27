@@ -38,6 +38,7 @@ var (
 	_ Store          = (*SQLStore)(nil)
 	_ IntakeStore    = (*SQLStore)(nil)
 	_ RecordingStore = (*SQLStore)(nil)
+	_ MessageCounter = (*SQLStore)(nil)
 )
 
 // NewSQLStore uses db; prefix (optional) is prepended to the table names.
@@ -661,4 +662,43 @@ func (s *SQLStore) ListIntakes(ctx context.Context, f IntakeFilter) ([]*Intake, 
 		out = append(out, &in)
 	}
 	return out, rows.Err()
+}
+
+// CountUserMessages implements MessageCounter.
+func (s *SQLStore) CountUserMessages(ctx context.Context, tenantID, userKey string, since time.Time) (int, error) {
+	// A ticket is updated with each of its messages, so older ones need no look.
+	query := "SELECT COUNT(*) FROM " + s.tickets + " t JOIN " + s.messages + ` m ON m.ticket_id = t.id
+		WHERE t.tenant_id = ? AND t.updated_at >= ? AND m.sender_type = 'user' AND m.created_at >= ?`
+	args := []any{tenantID, since.Unix(), since.UnixNano()}
+	if userKey != "" {
+		query += " AND t.user_key = ?"
+		args = append(args, userKey)
+	}
+	n := 0
+	err := s.db.QueryRowContext(ctx, s.q(query), args...).Scan(&n)
+	return n, err
+}
+
+// DeleteBefore deletes the tickets nobody wrote on since before, with their
+// messages, recordings and intakes, and returns how many. Audio kept on a disk
+// stays there. Use it to keep conversations no longer than you say you do.
+func (s *SQLStore) DeleteBefore(ctx context.Context, before time.Time) (int, error) {
+	deleted := 0
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		// The tickets go last: they say which rows belong to them.
+		old := "(SELECT id FROM " + s.tickets + " WHERE updated_at < ?)"
+		for _, table := range []string{s.messages, s.recordings, s.intakes} {
+			if _, err := tx.ExecContext(ctx, s.q("DELETE FROM "+table+" WHERE ticket_id IN "+old), before.Unix()); err != nil {
+				return err
+			}
+		}
+		res, err := tx.ExecContext(ctx, s.q("DELETE FROM "+s.tickets+" WHERE updated_at < ?"), before.Unix())
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		deleted = int(n)
+		return err
+	})
+	return deleted, err
 }

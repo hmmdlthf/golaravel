@@ -58,7 +58,8 @@ func TestWidgetLabels(t *testing.T) {
 		"thinking", "stop_reply", "new_conversation", "conversations", "no_conversations", "bigger", "smaller", "close", "jump",
 		"hello", "intro", "worked", "second_one", "second_other", "step_one", "step_other", "copy", "copied",
 		"again", "retry", "no_reply", "offline", "stopped", "too_long", "rate_limited", "own_answer", "no_answer",
-		"choose_several"}
+		"choose_several", "visitor_title", "visitor_intro", "visitor_notice", "contact", "contact_intro", "contact_name",
+		"contact_phone", "contact_email", "contact_note", "contact_send", "contact_bad", "chat_limit"}
 	for lang := range SupportedLanguages {
 		labels := widgetLabels(lang)
 		for _, k := range keys {
@@ -184,5 +185,20 @@ process.stdout.write(el.kids.map((k) => typeof k === "string" ? k : "<" + k.kids
 		if string(out) != want {
 			t.Errorf("%q: got %q, want %q", in, out, want)
 		}
+	}
+}
+
+func TestWidgetForVisitors(t *testing.T) {
+	out := renderWidget(t, WidgetProps{Endpoint: "/chat", Visitor: true})
+	for _, want := range []string{`data-visitor="1"`, "Chat with us", "An AI answers and can make mistakes."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("render lacks %q", want)
+		}
+	}
+	if strings.Contains(out, "gl-support-mic") {
+		t.Error("visitors have a microphone")
+	}
+	if users := renderWidget(t, WidgetProps{Endpoint: "/support"}); strings.Contains(users, "data-visitor") || strings.Contains(users, "gl-support-notice") {
+		t.Error("the chat for users changed")
 	}
 }

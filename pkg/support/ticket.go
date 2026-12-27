@@ -341,6 +341,24 @@ func (s *MemorySupportStore) UpdateTicket(ctx context.Context, t *Ticket) error 
 	return nil
 }
 
+// CountUserMessages implements MessageCounter.
+func (s *MemorySupportStore) CountUserMessages(ctx context.Context, tenantID, userKey string, since time.Time) (int, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	n := 0
+	for _, t := range s.tickets {
+		if t.TenantID != tenantID || (userKey != "" && t.UserKey != userKey) {
+			continue
+		}
+		for i := range t.Messages {
+			if t.Messages[i].SenderType == "user" && !t.Messages[i].CreatedAt.Before(since) {
+				n++
+			}
+		}
+	}
+	return n, nil
+}
+
 // MarkReceipt implements ReceiptStore. It stores a changed copy, as tickets
 // already handed out are read without the store's lock.
 func (s *MemorySupportStore) MarkReceipt(ctx context.Context, ticketID string, side Side, read bool, at time.Time) (bool, error) {

@@ -400,7 +400,7 @@ Use them to notify your team by mail, Slack or a push notification.
 
 ### Errors for the operator
 
-A failed provider call, a budget error, a speech service error or a failed write during a tool call shows the user a notice, and a failed handler answers `500 server_error`. None of that reaches your logs by itself. Each one is dispatched as a `*support.ErrorEvent{TicketID, Op, Err}`, with `Op` one of `"provider"`, `"budget"` (including `ai.ErrOverBudget` when a tenant runs out), `"speech"` (not for `ErrVoiceNotConfigured`), `"store"` (a tool's write failed; the model is only told it "could not be recorded, please try again") and `"http"` (`TicketID` is empty for list routes). `Err` never contains a provider or speech key. `Mount` never sends it to browsers. Log it:
+A failed provider call, a budget error, a speech service error or a failed write during a tool call shows the user a notice, and a failed handler answers `500 server_error`. None of that reaches your logs by itself. Each one is dispatched as a `*support.ErrorEvent{TicketID, Op, Err}`, with `Op` one of `"provider"`, `"budget"` (including `ai.ErrOverBudget` when a tenant runs out), `"speech"` (not for `ErrVoiceNotConfigured`), `"store"` (a tool's write failed; the model is only told it "could not be recorded, please try again"), `"tool"` (a lookup of a website for visitors failed) and `"http"` (`TicketID` is empty for list routes). `Err` never contains a provider or speech key. `Mount` never sends it to browsers. Log it:
 
 ```go
 svc.OnEvent(func(e any) {
@@ -466,6 +466,73 @@ Other defaults: 40 messages of history and 6 provider calls per user message; 20
 - The ticket's lock is held for the whole AI turn, so a staff reply or "Talk to a person" pressed during a slow turn waits for the turn to finish. The lock is per process: several app instances on one database do not serialise work on a ticket.
 
 ---
+
+## Visitors of public pages
+
+The chat also works on a landing page or an online store, for people who are not signed in. The visitor never pays: the owner of
+the page does. It is a service of its own, with its own store:
+
+```go
+store, _ := support.NewSQLStore(db, database.Postgres, "visitor_") // tables of its own; see Migrate
+visitors := support.NewVisitorService(store)
+visitors.SetProvider(provider)
+
+support.MountVisitors(app.Router, "/chat", visitors, support.VisitorOptions{
+	Site: func(c *gcontext.Context) (*support.VisitorSite, error) {
+		shop := shopByHost(c.Request.Host)
+		if shop == nil || !shop.ChatOn {
+			return nil, nil // no chat here: every route answers 404
+		}
+		return &support.VisitorSite{
+			ID:             shop.ID,
+			Name:           shop.Name,
+			About:          shop.Facts,  // what the assistant may answer from
+			Rules:          shop.Rules,  // what the owner wants it to do and not to do
+			Budget:         shopCredits, // who pays; from credits.Meter.Budget
+			Account:        shop.ID,     // the account that budget is asked with
+			Tools:          []support.VisitorTool{findProducts(shop)},
+			Panel:          "app",
+			MessagesPerDay: shop.ChatMessagesPerDay,
+		}, nil
+	},
+})
+```
+
+On the page, outside of any CSRF middleware: `@support.Widget(support.WidgetProps{Endpoint: "/chat", Lang: lang, Visitor: true})`.
+
+**Who pays.** Each request says which budget pays. For the app's own landing page use `Meter.PaidBy`, for a customer's page
+`Meter.Budget` with the customer as `Account`. Without a budget the assistant does not answer. When the credits are gone,
+visitors are not told about credits: they are asked for their contact details.
+
+**What it can do.** Answer from `About` and `Tools`, ask questions with answers to press, and take a name with a phone number or
+email address. `Tools` must only read, and only what every visitor may see. The assistant has none of the tools for signed-in
+users, and is told to stay with the website, to promise no prices or delivery times that it was not given, and to ask for no
+passwords or card numbers. Voice messages are off.
+
+**Limits**, all in `VisitorOptions`:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `MaxMessageLen` | 1000 | Characters per message. |
+| `VisitorPerMinute`, `VisitorPerDay` | 6, 30 | Messages of one visitor. |
+| `AddressPerMinute`, `AddressPerDay` | 12, 60 | Messages from one internet address, whatever the cookie. IPv6 counts per /64. |
+| `SitePerMinute`, `SitePerDay` | 30, 200 | Messages on one website; `VisitorSite.MessagesPerDay` overrides the day. |
+| `PerConversation` | 30 | The visitor's messages in one conversation. |
+| `ContactsPerHour` | 5 | Contact details left from one internet address. |
+
+An answer is at most 1,500 tokens, with 20 messages of history and 4 provider calls. A day is the last 24 hours. The days of a
+visitor and a website are counted from the store, the others in `pkg/ratelimit`; a counter that fails refuses the message. The
+limits of a day and a conversation answer `429 chat_limit`, those of a minute `429 rate_limited`. Behind a proxy, the limits per
+address need `context.SetTrustedProxies`.
+
+**A person.** Nobody may be there to take over, so "Talk to a person" shows a form for contact details; it works without the
+assistant too. The ticket becomes `escalated` with the details in `EscalatedReason`, and listeners get a `TicketEscalatedEvent`.
+The assistant keeps answering until somebody writes with `SendAgentMessage`; from then on only people do, until the ticket is
+resolved.
+
+**Privacy.** A page view sets no cookie. The first message sets `gl_visitor` (HttpOnly, 30 days), of which only a hash is stored,
+and a conversation is found only with that cookie on the website it began on. Requests that change something must come from the
+page's own origin. Delete old conversations with `SQLStore.DeleteBefore`, and mention the chat in your privacy page.
 
 ## App clients (Flutter)
 

@@ -105,6 +105,10 @@
 #gl-support .gl-support-suggestion:hover, #gl-support .gl-support-row:hover { color: var(--gl-support-link); }
 .gl-support-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gl-support-row[aria-current] .gl-support-subject { font-weight: 600; }
+.gl-support-contact { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--gl-support-border); border-radius: 14px; }
+.gl-support-contact label { display: grid; gap: 4px; font-size: 14px; }
+.gl-support-problem { margin: 0; font-size: 14px; color: var(--gl-support-error); }
+.gl-support-notice { margin: 0; padding: 0 18px 10px; font-size: 12px; text-align: center; color: var(--gl-support-muted); }
 .gl-support-hint { margin: 0; font-size: 14px; color: var(--gl-support-muted); }
 
 .gl-support-msg { min-width: 0; }
