@@ -113,10 +113,10 @@ final support = SupportClient(
   headers: () async => {'Authorization': 'Bearer ${await token()}'},
 );
 
-SupportChat(client: support); // ticket list, thread, composer, voice notes
+SupportChat(client: support); // answers as they are written, earlier chats, voice notes
 ```
 
-It streams live updates (polling on the web), records voice notes where the platform can (microphone permission is asked for only when the mic is tapped) and speaks `en`, `si`, `ta`, `ar` (right to left), `es` and `de`. The server needs a bearer-token mount of the support service: see "App clients (Flutter)" in `docs/support-chat.md`. The app setup, including the microphone entries for Android, iOS and macOS, is in `docs/flutter-multiplatform.md` ("Support chat").
+It shows the assistant's steps and its answer as it is written, streams live updates (polling on the web), records voice notes where the platform can (microphone permission is asked for only when the mic is tapped) and speaks `en`, `si`, `ta`, `ar` (right to left), `es` and `de`. The server needs a bearer-token mount of the support service: see "App clients (Flutter)" in `docs/support-chat.md`. The app setup, including the microphone entries for Android, iOS and macOS, is in `docs/flutter-multiplatform.md` ("Support chat").
 
 ## Walkthroughs
 

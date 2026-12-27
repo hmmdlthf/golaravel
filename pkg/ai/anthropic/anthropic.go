@@ -30,7 +30,7 @@ type Config struct {
 	Model     string         // default DefaultModel
 	BaseURL   string         // default DefaultBaseURL
 	MaxTokens int            // default DefaultMaxTokens, used when Request.MaxTokens is 0
-	Timeout   time.Duration  // default 60s
+	Timeout   time.Duration  // default 60s; for Stream the longest silence, not the whole call
 	Client    *glhttp.Client // default glhttp.NewClient()
 }
 
@@ -111,6 +111,7 @@ type requestBody struct {
 	Messages  []message `json:"messages"`
 	Tools     []tool    `json:"tools,omitempty"`
 	Thinking  *thinking `json:"thinking,omitempty"`
+	Stream    bool      `json:"stream,omitempty"`
 }
 
 type thinking struct {
@@ -136,15 +137,17 @@ func (b *responseBlock) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type usage struct {
+	InputTokens  int `json:"input_tokens"`
+	OutputTokens int `json:"output_tokens"`
+	CacheRead    int `json:"cache_read_input_tokens"`
+	CacheWrite   int `json:"cache_creation_input_tokens"`
+}
+
 type responseBody struct {
 	Content    []responseBlock `json:"content"`
 	StopReason string          `json:"stop_reason"`
-	Usage      struct {
-		InputTokens  int `json:"input_tokens"`
-		OutputTokens int `json:"output_tokens"`
-		CacheRead    int `json:"cache_read_input_tokens"`
-		CacheWrite   int `json:"cache_creation_input_tokens"`
-	} `json:"usage"`
+	Usage      usage           `json:"usage"`
 }
 
 type errorBody struct {
@@ -154,13 +157,13 @@ type errorBody struct {
 	} `json:"error"`
 }
 
-// Complete sends req to the Messages API and maps the reply.
-func (p *Provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, error) {
+// payload is the JSON body for req.
+func (p *Provider) payload(req ai.Request, stream bool) ([]byte, error) {
 	maxTokens := req.MaxTokens
 	if maxTokens == 0 {
 		maxTokens = p.cfg.MaxTokens
 	}
-	body := requestBody{Model: p.cfg.Model, MaxTokens: maxTokens, System: req.System}
+	body := requestBody{Model: p.cfg.Model, MaxTokens: maxTokens, System: req.System, Stream: stream}
 	// Claude Sonnet 5.5 rejects thinking {type:"disabled"}; "between_tools" is
 	// its way to turn thinking off. The model may still return short progress
 	// updates as thinking blocks; Complete hands those back as opaque parts in
@@ -206,28 +209,51 @@ func (p *Provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, 
 	if err != nil {
 		return nil, fmt.Errorf("anthropic: %w", err)
 	}
-	resp, err := p.cfg.Client.Request().
+	return payload, nil
+}
+
+func (p *Provider) request(ctx context.Context) *glhttp.PendingRequest {
+	return p.cfg.Client.Request().
 		WithContext(ctx).
 		Timeout(p.cfg.Timeout).
 		WithHeader("x-api-key", p.cfg.APIKey).
 		WithHeader("anthropic-version", apiVersion).
-		WithHeader("content-type", "application/json").
-		Post(strings.TrimRight(p.cfg.BaseURL, "/")+"/v1/messages", payload)
+		WithHeader("content-type", "application/json")
+}
+
+func (p *Provider) url() string { return strings.TrimRight(p.cfg.BaseURL, "/") + "/v1/messages" }
+
+// apiError reads an answer that is not successful.
+func apiError(resp *glhttp.Response) *Error {
+	e := &Error{Status: resp.StatusCode()}
+	var eb errorBody
+	if json.Unmarshal(resp.Body(), &eb) == nil {
+		e.Type, e.Message = eb.Error.Type, eb.Error.Message
+	}
+	return e
+}
+
+// Complete sends req to the Messages API and maps the reply.
+func (p *Provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, error) {
+	payload, err := p.payload(req, false)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := p.request(ctx).Post(p.url(), payload)
 	if err != nil {
 		return nil, fmt.Errorf("anthropic: %w", err)
 	}
 	if !resp.Successful() {
-		apiErr := &Error{Status: resp.StatusCode()}
-		var eb errorBody
-		if json.Unmarshal(resp.Body(), &eb) == nil {
-			apiErr.Type, apiErr.Message = eb.Error.Type, eb.Error.Message
-		}
-		return nil, apiErr
+		return nil, apiError(resp)
 	}
 	var rb responseBody
 	if err := json.Unmarshal(resp.Body(), &rb); err != nil {
 		return nil, fmt.Errorf("anthropic: decode response: %w", err)
 	}
+	return rb.response(), nil
+}
+
+func (rb *responseBody) response() *ai.Response {
 	out := &ai.Response{
 		Usage: ai.Usage{InputTokens: rb.Usage.InputTokens, OutputTokens: rb.Usage.OutputTokens,
 			CacheReadTokens: rb.Usage.CacheRead, CacheWriteTokens: rb.Usage.CacheWrite},
@@ -249,7 +275,7 @@ func (p *Provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, 
 		}
 	}
 	out.Text = strings.Join(texts, "\n")
-	return out, nil
+	return out
 }
 
 var _ ai.Provider = (*Provider)(nil)

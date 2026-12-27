@@ -65,6 +65,7 @@ func TicketChannel(ticketID string) string { return ticketChannelBase + ticketID
 //
 //	GET /config, POST /tickets, GET /tickets, GET /tickets/{id},
 //	POST /tickets/{id}/messages, /voice and /human,
+//	POST /tickets/{id}/stop (stop the reply being written),
 //	POST /tickets/{id}/receipt (a message arrived, or was seen),
 //	GET /requests (what the user asked for and how far it is; 404 without a
 //	request queue),
@@ -72,6 +73,10 @@ func TicketChannel(ticketID string) string { return ticketChannelBase + ticketID
 //	GET /widget.js and GET /widget.css (the chat widget's assets, public),
 //	and, when Options.Staff is set, GET /staff/tickets, GET /staff/tickets/{id},
 //	POST /staff/tickets/{id}/messages and /resolve.
+//
+// The routes that make the assistant answer (POST /tickets, /messages and
+// /voice) answer with JSON, or, to a client that accepts text/event-stream,
+// with what the assistant is doing and its reply as it is written.
 //
 // Each ticket's messages and state changes are broadcast on
 // TicketChannel(id) through Options.Hub, unless Options.SkipBroadcast is set.
@@ -115,12 +120,13 @@ func Mount(r router.RouteRegistrar, prefix string, svc *Service, opts Options) {
 	r.GET(prefix+"/widget.css", assetHandler("text/css; charset=utf-8", widgetCSS))
 
 	r.GET(prefix+"/config", h.requireUser, h.config)
-	r.POST(prefix+"/tickets", h.requireUser, msgLimit, h.createTicket)
+	r.POST(prefix+"/tickets", h.requireUser, msgLimit, h.live, h.createTicket)
 	r.GET(prefix+"/tickets", h.requireUser, h.listTickets)
 	r.GET(prefix+"/requests", h.requireUser, h.listRequests)
 	r.GET(prefix+"/tickets/{id}", h.requireUser, h.showTicket)
-	r.POST(prefix+"/tickets/{id}/messages", h.requireUser, msgLimit, h.postMessage)
-	r.POST(prefix+"/tickets/{id}/voice", h.requireUser, voiceLimit, h.postVoice)
+	r.POST(prefix+"/tickets/{id}/messages", h.requireUser, msgLimit, h.live, h.postMessage)
+	r.POST(prefix+"/tickets/{id}/stop", h.requireUser, h.stopReply)
+	r.POST(prefix+"/tickets/{id}/voice", h.requireUser, voiceLimit, h.live, h.postVoice)
 	r.POST(prefix+"/tickets/{id}/human", h.requireUser, msgLimit, h.requestHuman)
 	r.POST(prefix+"/tickets/{id}/receipt", h.requireUser, h.postReceipt)
 	r.GET(prefix+"/events", h.requireAny, broadcast.SSEHandlerWith(broadcast.Options{Hub: opts.Hub, AuthorizeErr: h.authorizeChannel}))
@@ -366,6 +372,9 @@ func respondNotFound(c *gcontext.Context) error {
 }
 
 func failure(c *gcontext.Context, status int, code string) error {
+	if l := liveOf(c); l != nil && l.begun {
+		return l.send("error", map[string]string{"error": code})
+	}
 	return c.JSON(status, map[string]string{"error": code})
 }
 
@@ -562,7 +571,7 @@ func (h *handlers) createTicket(c *gcontext.Context) error {
 	if cur, err := h.svc.Store().GetTicket(c.Context(), t.ID); err == nil {
 		h.addWalk(c, out, cur)
 	}
-	return c.JSON(http.StatusCreated, out)
+	return answer(c, http.StatusCreated, out)
 }
 
 // config answers the limits a client checks before sending, and whether
@@ -672,7 +681,7 @@ func (h *handlers) sent(c *gcontext.Context, ticketID string, msg, reply *Suppor
 		out["notice"] = h.messageJSON(&t.Messages[n-1])
 	}
 	h.addWalk(c, out, t)
-	return c.JSON(http.StatusOK, out)
+	return answer(c, http.StatusOK, out)
 }
 
 // addWalk adds the ticket's walk to an answer when it has an active or

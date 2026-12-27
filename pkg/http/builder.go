@@ -44,6 +44,7 @@ type PendingRequest struct {
 	files      []fileAttachment
 	ctx        context.Context
 	maxResp    int64
+	sink       func(io.Reader) error // set by Stream
 }
 
 // DefaultMaxResponseSize caps how much of a response body is read into
@@ -253,6 +254,76 @@ func (r *PendingRequest) Head(targetURL string, query ...map[string]string) (*Re
 	return r.Send(http.MethodHead, targetURL)
 }
 
+// ErrStreamIdle is the cause of a Stream that got no data for its timeout.
+var ErrStreamIdle = errors.New("http: the stream went silent")
+
+// Stream sends a request and hands the body of a successful (2xx) answer to
+// read while it arrives, for server-sent events and other long answers. The
+// returned Response has no body then; an answer that is not successful is read
+// whole, as Send does, and read is not called. Timeout is the longest silence
+// rather than the length of the whole call, and MaxResponseSize does not apply.
+// Retry covers only what fails before read is called.
+func (r *PendingRequest) Stream(method, targetURL string, read func(io.Reader) error, body ...any) (*Response, error) {
+	r.sink = read
+	return r.Send(method, targetURL, body...)
+}
+
+func successful(status int) bool { return status >= 200 && status < 300 }
+
+// idleReader pushes the end of a stream's patience back on every read.
+type idleReader struct {
+	io.Reader
+	timer *time.Timer
+	idle  time.Duration
+}
+
+func (r idleReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.timer.Reset(r.idle)
+	}
+	return n, err
+}
+
+// stream runs one attempt of Stream. handled is false when the answer is not
+// successful: the caller reads its body as usual, then calls stop.
+func (r *PendingRequest) stream(req *http.Request) (resp *http.Response, handled bool, stop func(), err error) {
+	idle := r.timeout
+	if idle <= 0 {
+		idle = r.httpClient.Timeout
+	}
+	client := *r.httpClient
+	client.Timeout = 0 // it would cut a long answer that is still arriving
+	ctx, cancel := context.WithCancelCause(req.Context())
+	stop = func() { cancel(nil) }
+	var timer *time.Timer
+	if idle > 0 {
+		timer = time.AfterFunc(idle, func() { cancel(ErrStreamIdle) })
+		stop = func() { timer.Stop(); cancel(nil) }
+	}
+	cause := func(err error) error {
+		if err != nil && errors.Is(context.Cause(ctx), ErrStreamIdle) {
+			return ErrStreamIdle
+		}
+		return err
+	}
+	resp, err = client.Do(req.WithContext(ctx))
+	if err != nil {
+		stop()
+		return nil, false, func() {}, cause(err)
+	}
+	if !successful(resp.StatusCode) {
+		return resp, false, stop, nil
+	}
+	defer stop()
+	defer resp.Body.Close()
+	var body io.Reader = resp.Body
+	if timer != nil {
+		body = idleReader{resp.Body, timer, idle}
+	}
+	return resp, true, func() {}, cause(r.sink(body))
+}
+
 // Send executes the HTTP request with configured retry and fake handling.
 func (r *PendingRequest) Send(method, targetURL string, body ...any) (*Response, error) {
 	fullURL := targetURL
@@ -348,6 +419,9 @@ func (r *PendingRequest) Send(method, targetURL string, body ...any) (*Response,
 				mockResp.request = wrappedReq
 			}
 			r.faker.Record(wrappedReq, mockResp, mockErr)
+			if r.sink != nil && mockErr == nil && mockResp != nil && successful(mockResp.StatusCode()) {
+				return mockResp, r.sink(bytes.NewReader(mockResp.Body()))
+			}
 			return mockResp, mockErr
 		}
 	}
@@ -375,7 +449,20 @@ func (r *PendingRequest) Send(method, targetURL string, body ...any) (*Response,
 		}
 
 		start := time.Now()
-		httpResp, execErr := client.Do(stdReq)
+		var httpResp *http.Response
+		var execErr error
+		stop := func() {}
+		if r.sink != nil {
+			var handled bool
+			httpResp, handled, stop, execErr = r.stream(stdReq)
+			if handled {
+				// What arrived was already used: never try again.
+				lastResp, lastErr = NewResponse(httpResp, nil, time.Since(start), wrappedReq), execErr
+				break
+			}
+		} else {
+			httpResp, execErr = client.Do(stdReq)
+		}
 		duration := time.Since(start)
 
 		if execErr != nil {
@@ -402,6 +489,7 @@ func (r *PendingRequest) Send(method, targetURL string, body ...any) (*Response,
 			respBody, readErr = io.ReadAll(httpResp.Body)
 		}
 		httpResp.Body.Close()
+		stop()
 
 		if readErr != nil {
 			lastErr = readErr

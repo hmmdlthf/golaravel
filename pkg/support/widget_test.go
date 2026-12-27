@@ -53,8 +53,12 @@ func TestWidgetRender(t *testing.T) {
 }
 
 func TestWidgetLabels(t *testing.T) {
-	keys := []string{"title", "placeholder", "send", "record", "stop", "human", "typing", "ai", "staff", "system", "you", "error",
-		"tick_sent", "tick_delivered", "tick_read"}
+	keys := []string{"title", "placeholder", "send", "record", "stop", "human", "ai", "staff", "system", "you", "error",
+		"tick_sent", "tick_delivered", "tick_read",
+		"thinking", "stop_reply", "new_conversation", "conversations", "no_conversations", "bigger", "smaller", "close", "jump",
+		"hello", "intro", "worked", "second_one", "second_other", "step_one", "step_other", "copy", "copied",
+		"again", "retry", "no_reply", "offline", "stopped", "too_long", "rate_limited", "own_answer", "no_answer",
+		"choose_several"}
 	for lang := range SupportedLanguages {
 		labels := widgetLabels(lang)
 		for _, k := range keys {
@@ -71,6 +75,26 @@ func TestWidgetLabels(t *testing.T) {
 		if unknown[k] != en[k] {
 			t.Errorf("unknown language label %s = %q, want English %q", k, unknown[k], en[k])
 		}
+	}
+}
+
+// A new chat offers the application's own words and questions, as text.
+func TestWidgetNewChat(t *testing.T) {
+	out := renderWidget(t, WidgetProps{Endpoint: "/support", Intro: "I can explain a figure.", Suggestions: []Suggestion{
+		{Text: "Which <b>students</b> owe?", Icon: "search"}, {Text: "What is new?"}, {Text: "Odd", Icon: "no-such-icon"},
+	}})
+	for _, want := range []string{"What are you looking for?", "I can explain a figure.", "Which &lt;b&gt;students&lt;/b&gt; owe?",
+		widgetIcons["search"], "What is new?"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("render lacks %q", want)
+		}
+	}
+	// The launcher, and the two suggestions without an icon of their own.
+	if n := strings.Count(out, widgetIcons["chat"]); n != 3 {
+		t.Errorf("the chat icon shows %d times, want 3", n)
+	}
+	if plain := renderWidget(t, WidgetProps{Endpoint: "/support"}); strings.Contains(plain, "gl-support-suggestion") {
+		t.Error("suggestions without any given")
 	}
 }
 

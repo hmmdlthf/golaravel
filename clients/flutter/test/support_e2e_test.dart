@@ -135,6 +135,28 @@ void main() {
       await sub.cancel();
     });
 
+    test('an answer arrives live: stored, thinking, its text, then the same reply as ever', () async {
+      final c = app('u3');
+      final got = <SupportProgress>[];
+      final created = await c.createTicket('My printer jams', language: 'en', onProgress: got.add);
+      final id = created.ticket!.id;
+      expect((got.first as SupportStored).ticketId, id);
+      expect((got.first as SupportStored).message.content, 'My printer jams');
+      expect(got.whereType<SupportStep>().map((s) => (s.kind, s.label)), [('thinking', 'Thinking')]);
+      expect(got.whereType<SupportText>().map((t) => t.text).join(), aiReply);
+      expect(created.reply!.content, aiReply);
+      expect(created.ticket!.messages.map((m) => m.senderType), ['user', 'ai']);
+
+      got.clear();
+      final audio = Uint8List.fromList([0x4f, 0x67, 0x67, 0x53, 0, 2, 1, 2, 3, 4]);
+      final voice = await c.sendVoice(
+          id, RecordedAudio(bytes: audio, mimeType: 'audio/ogg', duration: const Duration(seconds: 1)),
+          onProgress: got.add);
+      expect((got.first as SupportStored).message.content, transcript);
+      expect(voice.reply!.content, aiReply);
+      expect(await c.stopReply(id), isFalse); // nothing is being written
+    });
+
     test('another user gets 404 on the ticket and 403 on its events; no bearer is 401', () async {
       final created = await app('u1').createTicket('Private question');
       final id = created.ticket!.id;

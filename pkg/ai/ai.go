@@ -97,6 +97,30 @@ type Provider interface {
 	Complete(ctx context.Context, req Request) (*Response, error)
 }
 
+// Streamer is a Provider that can hand over the text of a reply while the
+// model writes it.
+type Streamer interface {
+	Provider
+	// Stream is Complete that calls onText, in order and never at the same
+	// time, with each new piece of Response.Text. When it fails after the reply
+	// began, the Response is not nil: it holds the Usage known by then.
+	Stream(ctx context.Context, req Request, onText func(string)) (*Response, error)
+}
+
+// Stream completes req with p, and calls onText with the text as it comes. A
+// provider that is no Streamer hands its text over in one piece at the end,
+// and none for a reply that calls tools.
+func Stream(ctx context.Context, p Provider, req Request, onText func(string)) (*Response, error) {
+	if s, ok := p.(Streamer); ok {
+		return s.Stream(ctx, req, onText)
+	}
+	res, err := p.Complete(ctx, req)
+	if err == nil && res != nil && res.Text != "" && len(res.ToolCalls) == 0 {
+		onText(res.Text)
+	}
+	return res, err
+}
+
 // Text builds a single-part text message.
 func Text(role Role, text string) Message {
 	return Message{Role: role, Parts: []Part{{Text: text}}}

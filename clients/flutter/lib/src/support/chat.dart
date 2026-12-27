@@ -1,5 +1,5 @@
-// SupportChat: the drop-in support chat. It shows the user's tickets, or
-// one thread with its composer, and keeps them in the chat's language and
+// SupportChat: the drop-in support chat. It shows one thread with its
+// composer, or the earlier ones, and keeps them in the chat's language and
 // direction. All state lives in a SupportChatController.
 
 import 'dart:async';
@@ -18,11 +18,22 @@ import 'texts.dart';
 import 'voice.dart';
 import 'voice_plugins.dart';
 
+export 'chat_thread.dart' show SupportSuggestion;
+
 /// The support chat, for a screen or a sheet of the app.
 ///
 /// It talks to the server through [client]. Its language is [language],
 /// else the app's locale when the chat has it (see [supportLanguages]),
 /// else English; Arabic is laid out right to left.
+///
+/// It opens in the conversation the user is in (see
+/// [SupportChatController.recent]), else in a new one, which greets with
+/// [hello], [intro] and the [suggestions] to tap. Its header has the
+/// [title], a new chat, the earlier ones, and what the place it is shown in
+/// can do: [onClose], and [onResize] while that place can be [big] or small.
+///
+/// Its colours are the theme's: `primary`, `surface`, `onSurface`,
+/// `onSurfaceVariant`, `outlineVariant` and `error`.
 ///
 /// Without a [controller] it makes one, starts it and disposes it. A given
 /// [controller] is started when it has not loaded yet, and never disposed
@@ -45,6 +56,13 @@ class SupportChat extends StatefulWidget {
     this.controller,
     this.recorder,
     this.player,
+    this.title,
+    this.hello,
+    this.intro,
+    this.suggestions = const [],
+    this.big = false,
+    this.onResize,
+    this.onClose,
   });
 
   final SupportClient client;
@@ -52,6 +70,23 @@ class SupportChat extends StatefulWidget {
   final SupportChatController? controller;
   final VoiceRecorder? recorder;
   final VoicePlayer? player;
+
+  /// The header's text; "Support" when null.
+  final String? title;
+
+  /// What a new conversation greets with; the chat's own words when null.
+  final String? hello;
+  final String? intro;
+  final List<SupportSuggestion> suggestions;
+
+  /// The place the chat is in is at its larger size.
+  final bool big;
+
+  /// Changes that size; null leaves the button out.
+  final VoidCallback? onResize;
+
+  /// Closes the chat; null leaves the button out.
+  final VoidCallback? onClose;
 
   @override
   State<SupportChat> createState() => _SupportChatState();
@@ -63,12 +98,17 @@ class _SupportChatState extends State<SupportChat> {
   /// The controller this state has looked at starting, once per controller.
   SupportChatController? _started;
 
-  /// A thread is shown: the user opened a ticket or started a new one. A new
-  /// one has no current ticket until its first send.
-  bool _inThread = false;
-
-  /// The first screen shows the user's requests, not the conversations.
+  /// The earlier conversations are shown, or the user's requests.
+  bool _showEarlier = false;
   bool _showRequests = false;
+
+  /// The user chose a conversation, so none is opened for them any more.
+  bool _chose = false;
+
+  /// Bumped for each conversation shown, so nothing of the last one stays.
+  int _view = 0;
+
+  final _text = TextEditingController();
 
   late SupportVoice _voice;
   VoiceRecorder? _ownedRecorder;
@@ -92,7 +132,9 @@ class _SupportChatState extends State<SupportChat> {
   void didUpdateWidget(SupportChat old) {
     super.didUpdateWidget(old);
     if (old.controller != widget.controller) {
-      _inThread = false;
+      _showEarlier = false;
+      _chose = false;
+      _view++;
       final owned = _owned;
       if (widget.controller != null && owned != null) {
         // A given controller replaces ours. Disposed after this frame, once
@@ -119,6 +161,7 @@ class _SupportChatState extends State<SupportChat> {
   @override
   void dispose() {
     _owned?.dispose();
+    _text.dispose();
     _voice.dispose();
     _ownedRecorder?.dispose();
     _ownedPlayer?.dispose();
@@ -143,8 +186,15 @@ class _SupportChatState extends State<SupportChat> {
     // Not now: starting notifies the controller's listeners, which may be
     // widgets being built.
     scheduleMicrotask(() {
-      if (mounted && identical(c, _controller) && c.config == null && !c.loading) unawaited(c.start());
+      if (mounted && identical(c, _controller) && c.config == null && !c.loading) unawaited(_start(c));
     });
+  }
+
+  Future<void> _start(SupportChatController c) async {
+    await c.start();
+    final recent = c.recent;
+    if (!mounted || !identical(c, _controller) || _chose || recent == null) return;
+    if (c.current == null && c.thread.isEmpty) await c.open(recent.id);
   }
 
   String _language(BuildContext context) {
@@ -154,26 +204,28 @@ class _SupportChatState extends State<SupportChat> {
     return supportLanguages.contains(locale) ? locale! : 'en';
   }
 
+  void _show(void Function() change) => setState(() {
+        _chose = true;
+        _showEarlier = false;
+        _view++;
+        change();
+      });
+
   void _open(String ticketId) {
-    setState(() => _inThread = true);
-    unawaited(_controller.open(ticketId));
+    if (ticketId == _controller.current?.id) return setState(() => _showEarlier = false);
+    _show(() => unawaited(_controller.open(ticketId)));
   }
 
-  void _new() {
-    setState(() => _inThread = true);
-    _controller.newConversation();
-  }
+  void _new() => _show(_controller.newConversation);
 
-  void _back() {
-    setState(() => _inThread = false);
-    _controller.closeThread();
-  }
-
-  /// Shows the user's requests, freshly loaded, or the conversations.
-  void _setShowRequests(bool show) {
-    if (_inThread || _controller.current != null) _back();
-    setState(() => _showRequests = show);
-    if (show) unawaited(_controller.loadRequests());
+  /// Shows the user's requests or the conversations, freshly loaded.
+  void _earlier({required bool requests}) {
+    setState(() {
+      _chose = true;
+      _showEarlier = true;
+      _showRequests = requests;
+    });
+    unawaited(requests ? _controller.loadRequests() : _controller.loadTickets());
   }
 
   @override
@@ -186,19 +238,72 @@ class _SupportChatState extends State<SupportChat> {
         type: MaterialType.transparency,
         child: ListenableBuilder(
           listenable: c,
-          builder: (context, _) => _inThread || c.current != null
-              ? SupportThreadView(
-                  controller: c, voice: _voice, lang: lang, onBack: _back, onRequests: () => _setShowRequests(true))
-              : SupportTicketList(
-                  controller: c,
-                  lang: lang,
-                  onOpen: _open,
-                  onNew: _new,
-                  showRequests: _showRequests,
-                  onShowRequests: _setShowRequests,
-                ),
+          builder: (context, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _header(context, lang),
+              Expanded(
+                child: _showEarlier
+                    ? SupportTicketList(
+                        controller: c,
+                        lang: lang,
+                        onOpen: _open,
+                        showRequests: _showRequests,
+                        onShowRequests: (on) => _earlier(requests: on),
+                      )
+                    : SupportThreadView(
+                        key: ValueKey(_view),
+                        controller: c,
+                        voice: _voice,
+                        lang: lang,
+                        text: _text,
+                        hello: widget.hello,
+                        intro: widget.intro,
+                        suggestions: widget.suggestions,
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _header(BuildContext context, String lang) {
+    final theme = Theme.of(context);
+    String t(String key) => supportText(lang, key);
+    Widget button(IconData icon, String key, VoidCallback onPressed) => IconButton(
+          icon: Icon(icon, size: 22),
+          color: theme.colorScheme.onSurfaceVariant,
+          tooltip: t(key),
+          onPressed: onPressed,
+        );
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(_showEarlier ? 6 : 18, 6, 8, 4),
+      child: Row(children: [
+        if (_showEarlier)
+          IconButton(
+            icon: const BackButtonIcon(),
+            tooltip: t('back'),
+            onPressed: () => setState(() => _showEarlier = false),
+          ),
+        Expanded(
+          child: Text(
+            _showEarlier && !_showRequests ? t('conversations') : widget.title ?? t('title'),
+            style: theme.textTheme.titleMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        button(Icons.add, 'new_conversation', _new),
+        if (!_showEarlier) button(Icons.history, 'conversations', () => _earlier(requests: false)),
+        if (!_showEarlier && _controller.config?.requests == true)
+          button(Icons.checklist, 'requests', () => _earlier(requests: true)),
+        if (widget.onResize != null)
+          button(widget.big ? Icons.close_fullscreen : Icons.open_in_full, widget.big ? 'smaller' : 'bigger',
+              widget.onResize!),
+        if (widget.onClose != null) button(Icons.close, 'close', widget.onClose!),
+      ]),
     );
   }
 }

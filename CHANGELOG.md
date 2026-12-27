@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`mail.SMTPDriver.Check`** connects and signs in to the mail server without sending anything.
+- **The support chat shows the assistant at work, with a new look on web and Flutter.** It lists the steps, writes the
+  answer out as it comes with a stop button, asks questions in a card on the web too, and has copy, ask again, earlier
+  chats, a bigger window, dark mode and suggested questions (`WidgetProps.Hello`, `Intro`, `Suggestions`; the same on
+  `SupportChat`). The routes stream to clients that ask with `Accept: text/event-stream`, and answer the others as before.
+  `ai.Streamer` is for providers that can stream. See [docs/support-chat.md](docs/support-chat.md).
+  - Before you update: the widget's markup and class names changed, so check CSS of your own that reaches into it. Its
+    `--gl-support-*` variables stay, except `-ai-bg` and `-system-bg`. In Flutter, `SupportChat` has its own header and
+    opens on a new or recent chat instead of the list, and a class that overrides `SupportClient.createTicket`,
+    `sendMessage` or `sendVoice` needs the new `onProgress` and `abort` parameters.
 - **Buy AI credits through any payment gateway: `pkg/ai/credits/packs`.** The customer pays for a pack with Stripe, PayHere,
   Whop or any other driver, and the credits are added once the payment is confirmed. See
   [docs/ai-credits.md](docs/ai-credits.md).

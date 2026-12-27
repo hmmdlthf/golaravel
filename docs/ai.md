@@ -236,6 +236,7 @@ Rules for a driver:
 - Fill `StopReason` with the service's own value when it reports one.
 - Return an error for a failed call; do not put the API key in it.
 - Map `Request.System`, `Messages`, `Tools` (each `Schema` is a JSON Schema object) and `MaxTokens` to your service. `Part.Opaque`, when set, belongs to the provider that produced it.
+- To hand over the text while the model writes it, also implement `ai.Streamer`: `Stream(ctx, req, onText)` is `Complete` that calls `onText` with each new piece. `ai.Stream(ctx, provider, req, onText)` works with any provider; one without `Stream` hands its text over in one piece at the end. The Anthropic provider and `ai.NewFake` stream.
 - Use `pkg/http` for the network call so the app's mocking and retry tools work.
 
 The examples on this page are compiled, and run where they have output, by `go test ./pkg/ai/...` (`pkg/ai/example_test.go`).
