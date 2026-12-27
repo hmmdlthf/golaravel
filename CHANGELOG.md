@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`mail.SMTPDriver.Check`** connects and signs in to the mail server without sending anything.
+- **The AI chat for visitors of public pages: `support.NewVisitorService` and `support.MountVisitors`.** People who are not
+  signed in can ask the assistant on a landing page or an online store, and leave their contact details for a person. The owner of
+  the page pays, never the visitor: each website names its budget, facts, rules and lookups. There are limits per visitor,
+  internet address, website and conversation. See "Visitors of public pages" in [docs/support-chat.md](docs/support-chat.md).
 - **The support chat shows the assistant at work, with a new look on web and Flutter.** It lists the steps, writes the
   answer out as it comes with a stop button, asks questions in a card on the web too, and has copy, ask again, earlier
   chats, a bigger window, dark mode and suggested questions (`WidgetProps.Hello`, `Intro`, `Suggestions`; the same on

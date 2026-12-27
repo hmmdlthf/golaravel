@@ -8,6 +8,7 @@
 
   var endpoint = (root.getAttribute("data-endpoint") || "").replace(/\/+$/, "");
   var lang = root.getAttribute("data-lang") || "en";
+  var visitor = root.getAttribute("data-visitor") === "1"; // nobody signed in: see MountVisitors
   var labels = {};
   try {
     labels = JSON.parse(root.getAttribute("data-labels") || "{}");
@@ -35,7 +36,7 @@
   var form = q(".gl-support-form");
   var input = q(".gl-support-input");
   var sendBtn = q(".gl-support-send");
-  var micBtn = q(".gl-support-mic");
+  var micBtn = q(".gl-support-mic") || make("button"); // visitors have none
   var humanBtn = q(".gl-support-human");
   var newBtn = q(".gl-support-new");
   var earlierBtn = q(".gl-support-earlier-open");
@@ -62,6 +63,7 @@
   var recTimer = null;
   var discardRecording = false;
   var errorLine = null;
+  var contactForm = null; // the form for a visitor's contact details
 
   // Ticks: how far each of the user's messages got. receipts stays null when
   // the server keeps none, and then no ticks show.
@@ -280,14 +282,39 @@
     var parts = text.split(/\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*/);
     for (var i = 0; i < parts.length; i++) {
       if (!parts[i]) continue;
-      var node = document.createTextNode(parts[i]);
+      var into = el;
       if (i % 2 === 1) {
-        var strong = document.createElement("strong");
-        strong.appendChild(node);
-        node = strong;
+        into = document.createElement("strong");
+        el.appendChild(into);
       }
-      el.appendChild(node);
+      if (visitor) paintLinks(into, parts[i]);
+      else into.appendChild(document.createTextNode(parts[i]));
     }
+  }
+
+  // paintLinks makes links of [name](address) and plain addresses, for
+  // visitors. Only of pages of this website: what a visitor or a product text
+  // says can end up in an answer, and must not lead people elsewhere.
+  function paintLinks(el, text) {
+    var pattern = /\[([^\]\n]+)\]\(([^\s()]+)\)|https?:\/\/[^\s<>()]*[^\s<>().,!?:;'"]/g;
+    var at = 0;
+    var found;
+    while ((found = pattern.exec(text))) {
+      var page;
+      try {
+        page = new URL(found[2] || found[0], location.href);
+      } catch (e) {
+        continue;
+      }
+      if (page.origin !== location.origin) continue;
+      if (found.index > at) el.appendChild(document.createTextNode(text.slice(at, found.index)));
+      var link = document.createElement("a");
+      link.href = page.href;
+      link.appendChild(document.createTextNode(found[1] || found[0]));
+      el.appendChild(link);
+      at = pattern.lastIndex;
+    }
+    if (at < text.length) el.appendChild(document.createTextNode(text.slice(at)));
   }
 
   function addLine(kind, who, text) {
@@ -768,6 +795,8 @@
         if (!res.ok) return failTurn(t, res, retry);
         takeResult(res.data);
         endTurn(t);
+        // A notice instead of an answer: a person can still help.
+        if (visitor && !t.stopping && res.data && res.data.reply && res.data.reply.sender_type === "system") showContact();
         if (res.data && res.data.walk) {
           document.dispatchEvent(new CustomEvent("gl-support:walk", { detail: res.data.walk }));
         }
@@ -798,6 +827,8 @@
       }
       if (code === "message_too_long") {
         showError(maxMessageLen ? label("too_long", { max: maxMessageLen }) : label("error"));
+      } else if (code === "chat_limit") {
+        showContact(false, label("chat_limit"));
       } else if (res.status === 429) {
         showError(label("rate_limited", { seconds: Math.max(1, parseInt(res.retryAfter, 10) || 60) }));
       } else {
@@ -1006,9 +1037,75 @@
       });
   }
 
+  // showContact asks a visitor how a person can reach them. Nobody may be
+  // there to take over the chat, and this works without the assistant too.
+  // why replaces the line that says what happens with the details.
+  function showContact(focus, why) {
+    remove(contactForm);
+    var box = make("form", "gl-support-contact");
+    box.noValidate = true; // the server checks, and says it in the chat's language
+    box.appendChild(make("strong", "", label("contact")));
+    box.appendChild(make("p", "gl-support-hint", why || label("contact_intro")));
+    var fields = {};
+    [["name", "text", "name"], ["phone", "tel", "tel"], ["email", "email", "email"], ["note", "text", "off"]].forEach(function (f) {
+      var field = make("label", "", label("contact_" + f[0]));
+      var el = make("input", "gl-support-own");
+      el.type = f[1];
+      el.name = f[0];
+      el.autocomplete = f[2];
+      el.dir = "auto";
+      field.appendChild(el);
+      box.appendChild(field);
+      fields[f[0]] = el;
+    });
+    var problem = make("p", "gl-support-problem");
+    problem.setAttribute("role", "alert");
+    problem.hidden = true;
+    box.appendChild(problem);
+    var submitBtn = make("button", "gl-support-primary", label("contact_send"));
+    submitBtn.type = "submit";
+    box.appendChild(submitBtn);
+    box.addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (submitBtn.disabled) return;
+      var body = { language: lang };
+      Object.keys(fields).forEach(function (k) { body[k] = fields[k].value.trim(); });
+      submitBtn.disabled = true;
+      problem.hidden = true;
+      var viewNow = view;
+      var path = ticketId ? "/tickets/" + encodeURIComponent(ticketId) + "/contact" : "/contact";
+      request("POST", path, body)
+        .catch(function () { return { ok: false, data: null }; })
+        .then(function (res) {
+          submitBtn.disabled = false;
+          if (view !== viewNow) return;
+          if (res.ok && res.data && res.data.ticket) {
+            remove(box);
+            if (contactForm === box) contactForm = null;
+            clearError();
+            adopt(res.data.ticket);
+            scrollDown();
+            return;
+          }
+          var code = (res.data && res.data.error) || "";
+          problem.textContent = code === "bad_contact" ? label("contact_bad")
+            : res.status === 429 ? label("rate_limited", { seconds: Math.max(1, parseInt(res.retryAfter, 10) || 60) }) : label("error");
+          problem.hidden = false;
+          follow();
+        });
+    });
+    remove(hello);
+    list.appendChild(box);
+    contactForm = box;
+    if (why) say(why);
+    scrollDown();
+    if (focus) fields.name.focus();
+  }
+
   humanBtn.addEventListener("click", function () {
     (ready || Promise.resolve()).then(function () {
       if (turn) return;
+      if (visitor) return showContact(true);
       if (ticketId) return toHuman();
       // A conversation starts with a message, so this one says it.
       return ask(label("human")).then(function (ok) {
@@ -1127,6 +1224,7 @@
     openQuestions = null;
     lastText = "";
     errorLine = null;
+    contactForm = null;
     clearTicks();
     list.textContent = "";
     humanBtn.hidden = false;

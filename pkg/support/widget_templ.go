@@ -25,6 +25,12 @@ type WidgetProps struct {
 	Hello       string       // default: localized "What are you looking for?"
 	Intro       string       // the line below Hello; default: a localized general one
 	Suggestions []Suggestion // questions to press; three or four read best
+
+	// Visitor is for routes made with MountVisitors: "Talk to a person" asks
+	// for contact details, there are no voice messages, and a line says that
+	// an AI answers. Notice replaces that line, in the user's language.
+	Visitor bool
+	Notice  string
 }
 
 // Suggestion is a question a new chat offers. Pressing it asks Text.
@@ -82,6 +88,10 @@ var widgetTexts = map[string]map[string]string{
 		"offline": "The connection dropped. Your question is kept.", "stopped": "You stopped this answer.", "too_long": "This message is too long. The limit is {max} characters.",
 		"rate_limited": "Too many messages. Try again in {seconds} seconds.", "own_answer": "Type your own answer", "no_answer": "(no answer)",
 		"choose_several": "Choose one or more",
+		"visitor_title":  "Chat with us", "visitor_intro": "Ask anything about what we offer. You can also leave your details for a person.", "visitor_notice": "An AI answers and can make mistakes.",
+		"contact": "Leave your details", "contact_intro": "A person will get back to you.", "contact_name": "Name",
+		"contact_phone": "Phone number", "contact_email": "Email address", "contact_note": "What is it about?",
+		"contact_send": "Send details", "contact_bad": "Please give your name and a valid phone number or email address.", "chat_limit": "The chat has reached its limit for now. Leave your details and a person will get back to you.",
 	},
 	"si": {
 		"title": "සහාය", "placeholder": "ඔබගේ පණිවිඩය ටයිප් කරන්න", "send": "යවන්න", "record": "හඬ පණිවිඩයක් පටිගත කරන්න",
@@ -99,6 +109,10 @@ var widgetTexts = map[string]map[string]string{
 		"offline": "සම්බන්ධතාව බිඳ වැටුණි. ඔබගේ ප්‍රශ්නය තබා ඇත.", "stopped": "ඔබ මෙම පිළිතුර නැවැත්වීය.", "too_long": "මෙම පණිවිඩය දිග වැඩිය. උපරිමය අක්ෂර {max} කි.",
 		"rate_limited": "පණිවිඩ වැඩියි. තත්පර {seconds} කින් නැවත උත්සාහ කරන්න.", "own_answer": "ඔබේම පිළිතුරක් ටයිප් කරන්න", "no_answer": "(පිළිතුරක් නැත)",
 		"choose_several": "එකක් හෝ කිහිපයක් තෝරන්න",
+		"visitor_title":  "අප සමඟ කතාබස් කරන්න", "visitor_intro": "අප ලබා දෙන දේ ගැන ඕනෑම දෙයක් අසන්න. පුද්ගලයෙකු සඳහා ඔබගේ විස්තර තැබීමටද හැක.", "visitor_notice": "AI සහායකයෙක් පිළිතුරු දෙයි, වැරදි සිදු විය හැක.",
+		"contact": "ඔබගේ විස්තර තබන්න", "contact_intro": "පුද්ගලයෙකු ඔබව සම්බන්ධ කර ගනීවි.", "contact_name": "නම",
+		"contact_phone": "දුරකථන අංකය", "contact_email": "විද්‍යුත් තැපෑල", "contact_note": "කුමක් ගැනද?",
+		"contact_send": "විස්තර යවන්න", "contact_bad": "කරුණාකර ඔබගේ නම සහ වලංගු දුරකථන අංකයක් හෝ විද්‍යුත් තැපෑලක් දෙන්න.", "chat_limit": "කතාබස් සීමාව දැනට අවසන්. ඔබගේ විස්තර තබන්න, පුද්ගලයෙකු ඔබව සම්බන්ධ කර ගනීවි.",
 	},
 	"ta": {
 		"title": "ஆதரவு", "placeholder": "உங்கள் செய்தியை தட்டச்சு செய்யவும்", "send": "அனுப்பு", "record": "குரல் செய்தியை பதிவு செய்யவும்",
@@ -116,6 +130,10 @@ var widgetTexts = map[string]map[string]string{
 		"offline": "இணைப்பு துண்டிக்கப்பட்டது. உங்கள் கேள்வி பாதுகாக்கப்பட்டுள்ளது.", "stopped": "இந்தப் பதிலை நிறுத்தினீர்கள்.", "too_long": "இந்தச் செய்தி மிக நீளமானது. வரம்பு {max} எழுத்துகள்.",
 		"rate_limited": "அதிகமான செய்திகள். {seconds} வினாடிகளில் மீண்டும் முயற்சிக்கவும்.", "own_answer": "உங்கள் சொந்த பதிலை எழுதவும்", "no_answer": "(பதில் இல்லை)",
 		"choose_several": "ஒன்று அல்லது அதற்கு மேற்பட்டவற்றைத் தேர்ந்தெடுக்கவும்",
+		"visitor_title":  "எங்களுடன் அரட்டையடிக்கவும்", "visitor_intro": "நாங்கள் வழங்குவதைப் பற்றி எதையும் கேளுங்கள். ஒருவர் தொடர்புகொள்ள உங்கள் விவரங்களையும் விடலாம்.", "visitor_notice": "AI பதிலளிக்கிறது, தவறுகள் ஏற்படலாம்.",
+		"contact": "உங்கள் விவரங்களை விடுங்கள்", "contact_intro": "ஒருவர் உங்களைத் தொடர்புகொள்வார்.", "contact_name": "பெயர்",
+		"contact_phone": "தொலைபேசி எண்", "contact_email": "மின்னஞ்சல் முகவரி", "contact_note": "எதைப் பற்றியது?",
+		"contact_send": "விவரங்களை அனுப்பு", "contact_bad": "உங்கள் பெயரையும் சரியான தொலைபேசி எண் அல்லது மின்னஞ்சல் முகவரியையும் தரவும்.", "chat_limit": "அரட்டை இப்போதைக்கு வரம்பை எட்டிவிட்டது. உங்கள் விவரங்களை விடுங்கள், ஒருவர் உங்களைத் தொடர்புகொள்வார்.",
 	},
 	"ar": {
 		"title": "الدعم", "placeholder": "اكتب رسالتك", "send": "إرسال", "record": "تسجيل رسالة صوتية",
@@ -133,6 +151,10 @@ var widgetTexts = map[string]map[string]string{
 		"offline": "انقطع الاتصال. سؤالك محفوظ.", "stopped": "أوقفت هذا الرد.", "too_long": "هذه الرسالة طويلة جدًا. الحد الأقصى {max} حرفًا.",
 		"rate_limited": "رسائل كثيرة جدًا. حاول مرة أخرى بعد {seconds} ثانية.", "own_answer": "اكتب إجابتك", "no_answer": "(بلا إجابة)",
 		"choose_several": "اختر واحدًا أو أكثر",
+		"visitor_title":  "تحدث معنا", "visitor_intro": "اسأل عن أي شيء نقدمه. ويمكنك أيضًا ترك بياناتك ليتواصل معك شخص.", "visitor_notice": "يجيب ذكاء اصطناعي وقد يخطئ.",
+		"contact": "اترك بياناتك", "contact_intro": "سيتواصل معك أحد الأشخاص.", "contact_name": "الاسم",
+		"contact_phone": "رقم الهاتف", "contact_email": "البريد الإلكتروني", "contact_note": "ما الموضوع؟",
+		"contact_send": "إرسال البيانات", "contact_bad": "يرجى كتابة اسمك ورقم هاتف أو بريد إلكتروني صحيح.", "chat_limit": "وصلت المحادثة إلى حدها الآن. اترك بياناتك وسيتواصل معك أحد الأشخاص.",
 	},
 	"es": {
 		"title": "Soporte", "placeholder": "Escriba su mensaje", "send": "Enviar", "record": "Grabar un mensaje de voz",
@@ -150,6 +172,10 @@ var widgetTexts = map[string]map[string]string{
 		"offline": "Se perdió la conexión. Su pregunta se conserva.", "stopped": "Detuvo esta respuesta.", "too_long": "Este mensaje es demasiado largo. El límite es de {max} caracteres.",
 		"rate_limited": "Demasiados mensajes. Inténtelo de nuevo en {seconds} segundos.", "own_answer": "Escriba su propia respuesta", "no_answer": "(sin respuesta)",
 		"choose_several": "Elija una o varias",
+		"visitor_title":  "Chatee con nosotros", "visitor_intro": "Pregunte lo que quiera sobre lo que ofrecemos. También puede dejar sus datos para una persona.", "visitor_notice": "Responde una IA y puede equivocarse.",
+		"contact": "Deje sus datos", "contact_intro": "Una persona se pondrá en contacto con usted.", "contact_name": "Nombre",
+		"contact_phone": "Teléfono", "contact_email": "Correo electrónico", "contact_note": "¿De qué se trata?",
+		"contact_send": "Enviar datos", "contact_bad": "Indique su nombre y un teléfono o correo electrónico válido.", "chat_limit": "El chat ha llegado a su límite por ahora. Deje sus datos y una persona se pondrá en contacto con usted.",
 	},
 	"de": {
 		"title": "Support", "placeholder": "Nachricht eingeben", "send": "Senden", "record": "Sprachnachricht aufnehmen",
@@ -167,6 +193,10 @@ var widgetTexts = map[string]map[string]string{
 		"offline": "Die Verbindung brach ab. Ihre Frage ist gespeichert.", "stopped": "Sie haben diese Antwort beendet.", "too_long": "Diese Nachricht ist zu lang. Das Limit liegt bei {max} Zeichen.",
 		"rate_limited": "Zu viele Nachrichten. Bitte versuchen Sie es in {seconds} Sekunden erneut.", "own_answer": "Eigene Antwort eingeben", "no_answer": "(keine Antwort)",
 		"choose_several": "Wählen Sie eine oder mehrere",
+		"visitor_title":  "Chatten Sie mit uns", "visitor_intro": "Fragen Sie alles zu unserem Angebot. Sie können auch Ihre Kontaktdaten für eine Person hinterlassen.", "visitor_notice": "Eine KI antwortet und kann Fehler machen.",
+		"contact": "Kontaktdaten hinterlassen", "contact_intro": "Eine Person meldet sich bei Ihnen.", "contact_name": "Name",
+		"contact_phone": "Telefonnummer", "contact_email": "E-Mail-Adresse", "contact_note": "Worum geht es?",
+		"contact_send": "Daten senden", "contact_bad": "Bitte geben Sie Ihren Namen und eine gültige Telefonnummer oder E-Mail-Adresse an.", "chat_limit": "Der Chat hat sein Limit vorerst erreicht. Hinterlassen Sie Ihre Kontaktdaten, und eine Person meldet sich bei Ihnen.",
 	},
 }
 
@@ -215,6 +245,14 @@ func widgetGuideAttrs(p WidgetProps) templ.Attributes {
 	return templ.Attributes{"data-guide-endpoint": strings.TrimRight(p.Guide, "/")}
 }
 
+// widgetVisitorAttrs tells widget.js that visitors use the chat.
+func widgetVisitorAttrs(p WidgetProps) templ.Attributes {
+	if !p.Visitor {
+		return nil
+	}
+	return templ.Attributes{"data-visitor": "1"}
+}
+
 func widgetEndpoint(p WidgetProps) string { return strings.TrimRight(p.Endpoint, "/") }
 
 func icon(name string) templ.Component {
@@ -241,7 +279,7 @@ func icon(name string) templ.Component {
 		var templ_7745c5c3_Var2 string
 		templ_7745c5c3_Var2, templ_7745c5c3_Err = templruntime.NewAttributeExpression(widgetIcon(name)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 212, Col: 95}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 250, Col: 95}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var2)
 		if templ_7745c5c3_Err != nil {
@@ -302,7 +340,7 @@ func iconButton(class, name, text string) templ.Component {
 			var templ_7745c5c3_Var6 string
 			templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression(text).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 217, Col: 80}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 255, Col: 80}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 			if templ_7745c5c3_Err != nil {
@@ -315,7 +353,7 @@ func iconButton(class, name, text string) templ.Component {
 			var templ_7745c5c3_Var7 string
 			templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression(text).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 217, Col: 95}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 255, Col: 95}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 			if templ_7745c5c3_Err != nil {
@@ -372,6 +410,9 @@ func Widget(p WidgetProps) templ.Component {
 		ctx = templ.ClearChildren(ctx)
 		lang := widgetLang(p.Lang)
 		labels := widgetLabels(lang)
+		if p.Visitor {
+			labels["title"], labels["intro"] = labels["visitor_title"], labels["visitor_intro"]
+		}
 		title := firstOf(p.Title, labels["title"])
 		{
 			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
@@ -384,7 +425,7 @@ func Widget(p WidgetProps) templ.Component {
 			var templ_7745c5c3_Var9 string
 			templ_7745c5c3_Var9, templ_7745c5c3_Err = templruntime.NewAttributeExpression(widgetEndpoint(p)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 228, Col: 74}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 269, Col: 74}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var9)
 			if templ_7745c5c3_Err != nil {
@@ -397,7 +438,7 @@ func Widget(p WidgetProps) templ.Component {
 			var templ_7745c5c3_Var10 string
 			templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(lang).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 228, Col: 93}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 269, Col: 93}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 			if templ_7745c5c3_Err != nil {
@@ -410,7 +451,7 @@ func Widget(p WidgetProps) templ.Component {
 			var templ_7745c5c3_Var11 string
 			templ_7745c5c3_Var11, templ_7745c5c3_Err = templruntime.NewAttributeExpression(widgetDir(lang)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 228, Col: 117}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 269, Col: 117}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var11)
 			if templ_7745c5c3_Err != nil {
@@ -423,7 +464,7 @@ func Widget(p WidgetProps) templ.Component {
 			var templ_7745c5c3_Var12 string
 			templ_7745c5c3_Var12, templ_7745c5c3_Err = templruntime.NewAttributeExpression(widgetLabelsJSON(lang)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 228, Col: 156}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 269, Col: 156}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var12)
 			if templ_7745c5c3_Err != nil {
@@ -434,6 +475,10 @@ func Widget(p WidgetProps) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", widgetGuideAttrs(p))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "div", widgetVisitorAttrs(p))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -454,7 +499,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var13 string
 		templ_7745c5c3_Var13, templ_7745c5c3_Err = templruntime.NewAttributeExpression(title).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 229, Col: 70}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 270, Col: 70}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var13)
 		if templ_7745c5c3_Err != nil {
@@ -467,7 +512,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var14 string
 		templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(title).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 229, Col: 86}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 270, Col: 86}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 		if templ_7745c5c3_Err != nil {
@@ -488,7 +533,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var15 string
 		templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(title).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 232, Col: 68}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 273, Col: 68}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 		if templ_7745c5c3_Err != nil {
@@ -501,7 +546,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var16 string
 		templ_7745c5c3_Var16, templ_7745c5c3_Err = templ.JoinStringErrs(title)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 234, Col: 40}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 275, Col: 40}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var16))
 		if templ_7745c5c3_Err != nil {
@@ -534,7 +579,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var17 string
 		templ_7745c5c3_Var17, templ_7745c5c3_Err = templruntime.NewAttributeExpression(title).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 241, Col: 82}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 282, Col: 82}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var17)
 		if templ_7745c5c3_Err != nil {
@@ -547,7 +592,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var18 string
 		templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(firstOf(p.Hello, labels["hello"]))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 243, Col: 50}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 284, Col: 50}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 		if templ_7745c5c3_Err != nil {
@@ -560,7 +605,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var19 string
 		templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(firstOf(p.Intro, labels["intro"]))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 244, Col: 49}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 285, Col: 49}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var19))
 		if templ_7745c5c3_Err != nil {
@@ -586,7 +631,7 @@ func Widget(p WidgetProps) templ.Component {
 			var templ_7745c5c3_Var20 string
 			templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(s.Text)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 248, Col: 27}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 289, Col: 27}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
 			if templ_7745c5c3_Err != nil {
@@ -604,7 +649,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var21 string
 		templ_7745c5c3_Var21, templ_7745c5c3_Err = templruntime.NewAttributeExpression(labels["jump"]).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 254, Col: 77}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 295, Col: 77}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var21)
 		if templ_7745c5c3_Err != nil {
@@ -617,7 +662,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var22 string
 		templ_7745c5c3_Var22, templ_7745c5c3_Err = templruntime.NewAttributeExpression(labels["jump"]).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 254, Col: 102}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 295, Col: 102}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var22)
 		if templ_7745c5c3_Err != nil {
@@ -638,7 +683,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var23 string
 		templ_7745c5c3_Var23, templ_7745c5c3_Err = templruntime.NewAttributeExpression(labels["placeholder"]).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 259, Col: 148}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 300, Col: 148}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var23)
 		if templ_7745c5c3_Err != nil {
@@ -651,7 +696,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var24 string
 		templ_7745c5c3_Var24, templ_7745c5c3_Err = templruntime.NewAttributeExpression(labels["placeholder"]).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 259, Col: 185}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 300, Col: 185}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var24)
 		if templ_7745c5c3_Err != nil {
@@ -672,19 +717,21 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var25 string
 		templ_7745c5c3_Var25, templ_7745c5c3_Err = templ.JoinStringErrs(labels["human"])
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 263, Col: 23}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 304, Col: 23}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var25))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "</button> <span class=\"gl-support-space\"></span>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "</button> <span class=\"gl-support-space\"></span> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = iconButton("gl-support-mic", "mic", labels["record"]).Render(ctx, templ_7745c5c3_Buffer)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
+		if !p.Visitor {
+			templ_7745c5c3_Err = iconButton("gl-support-mic", "mic", labels["record"]).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		}
 		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "<button type=\"submit\" class=\"gl-support-send\" aria-label=\"")
 		if templ_7745c5c3_Err != nil {
@@ -693,7 +740,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var26 string
 		templ_7745c5c3_Var26, templ_7745c5c3_Err = templruntime.NewAttributeExpression(labels["send"]).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 267, Col: 78}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 310, Col: 78}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var26)
 		if templ_7745c5c3_Err != nil {
@@ -706,7 +753,7 @@ func Widget(p WidgetProps) templ.Component {
 		var templ_7745c5c3_Var27 string
 		templ_7745c5c3_Var27, templ_7745c5c3_Err = templruntime.NewAttributeExpression(labels["send"]).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 267, Col: 103}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 310, Col: 103}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var27)
 		if templ_7745c5c3_Err != nil {
@@ -720,33 +767,56 @@ func Widget(p WidgetProps) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "<span class=\"gl-support-square\"></span></button></div></form></section><div class=\"gl-support-spoken\" role=\"status\" aria-live=\"polite\"></div><link rel=\"stylesheet\" href=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "<span class=\"gl-support-square\"></span></button></div></form>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		var templ_7745c5c3_Var28 string
-		templ_7745c5c3_Var28, templ_7745c5c3_Err = templruntime.NewAttributeExpression(widgetEndpoint(p) + "/widget.css").ResolveURL(ctx)
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 275, Col: 65}
+		if p.Visitor {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "<p class=\"gl-support-notice\"><bdi>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var28 string
+			templ_7745c5c3_Var28, templ_7745c5c3_Err = templ.JoinStringErrs(firstOf(p.Notice, labels["visitor_notice"]))
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 317, Col: 83}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var28))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "</bdi></p>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var28)
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "\"><script defer src=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 41, "</section><div class=\"gl-support-spoken\" role=\"status\" aria-live=\"polite\"></div><link rel=\"stylesheet\" href=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var29 string
-		templ_7745c5c3_Var29, templ_7745c5c3_Err = templruntime.NewAttributeExpression(widgetEndpoint(p) + "/widget.js").ResolveURL(ctx)
+		templ_7745c5c3_Var29, templ_7745c5c3_Err = templruntime.NewAttributeExpression(widgetEndpoint(p) + "/widget.css").ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 276, Col: 54}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 321, Col: 65}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var29)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "\"></script></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "\"><script defer src=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var30 string
+		templ_7745c5c3_Var30, templ_7745c5c3_Err = templruntime.NewAttributeExpression(widgetEndpoint(p) + "/widget.js").ResolveURL(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `pkg/support/widget.templ`, Line: 322, Col: 54}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var30)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "\"></script></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

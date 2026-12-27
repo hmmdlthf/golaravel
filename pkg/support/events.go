@@ -58,13 +58,19 @@ type ticketResolvedEvent struct {
 // ErrorEvent is emitted when something fails that the user only sees as a
 // notice or a server_error: a provider call, the token budget, the speech
 // service, the store during a tool call, or an HTTP handler. Op is
-// "provider", "budget", "speech", "store" or "http". TicketID is empty when
+// "provider", "budget", "speech", "store", "tool" or "http". TicketID is empty when
 // the failure concerns no single ticket. Err never contains a provider or
 // speech key. Log it; it is never sent to browsers.
 type ErrorEvent struct {
 	TicketID string
 	Op       string
 	Err      error
+}
+
+// ticketModeEvent is emitted when a person takes a visitor's conversation
+// over from the assistant.
+type ticketModeEvent struct {
+	Ticket *Ticket
 }
 
 // ticketReopenedEvent is emitted when a resolved or closed ticket goes back

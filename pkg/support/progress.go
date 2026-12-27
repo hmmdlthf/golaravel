@@ -17,6 +17,7 @@ const (
 	StepWalk     = "walk"     // getting a walkthrough ready
 	StepRecord   = "record"   // writing down a bug or a request
 	StepHandOff  = "hand_off" // passing the conversation to a person
+	StepLookUp   = "look_up"  // a visitor's assistant looks something up on the website
 )
 
 // Step is one thing the assistant does before it answers. Label says it in
@@ -86,6 +87,15 @@ func (fn progressFunc) clear() {
 // stepOf is what a tool call looks like to the user. ask_user is no step:
 // the questions are the reply.
 func (r *toolRun) stepOf(ctx context.Context, tc ai.ToolCall) (Step, bool) {
+	if r.site != nil {
+		switch tc.Name {
+		case askTool.Name:
+			return Step{}, false
+		case contactTool.Name:
+			return Step{Kind: StepRecord}, true
+		}
+		return Step{Kind: StepLookUp}, true
+	}
 	switch tc.Name {
 	case "find_screen":
 		return Step{Kind: StepSearch}, true
@@ -244,6 +254,14 @@ var stepLabels = map[string]map[string]string{
 		"ar": "أدوّن ذلك للفريق",                  // unreviewed
 		"es": "Anotándolo para el equipo",         // unreviewed
 		"de": "Schreibt es für das Team auf",      // unreviewed
+	},
+	StepLookUp: {
+		"en": "Looking it up",
+		"si": "සොයා බලමින්",        // unreviewed
+		"ta": "தேடிப் பார்க்கிறது", // unreviewed
+		"ar": "أبحث عن ذلك",        // unreviewed
+		"es": "Buscándolo",         // unreviewed
+		"de": "Sieht nach",         // unreviewed
 	},
 	StepHandOff: {
 		"en": "Passing you to a person",
