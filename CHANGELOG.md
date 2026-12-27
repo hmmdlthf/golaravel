@@ -216,6 +216,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Bold words in the support chat.** The assistant's answers showed `**bold**` with the stars; the widget now shows the
+  words in bold. The rest of an answer is still plain text.
 - **Stripe: refunding a period of a subscription that Stripe runs** failed, because the driver looked for a checkout
   instead of the period's invoice. Syncing one failed too.
 - **Payments: searching payments, saved cards, subscriptions and payouts failed on MySQL** with a syntax error. It works now.

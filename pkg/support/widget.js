@@ -140,6 +140,22 @@
     errorLine = null;
   }
 
+  // The assistant marks bold words with two stars. They become <strong>
+  // elements; everything else stays plain text, never markup.
+  function paintAnswer(el, text) {
+    var parts = text.split(/\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*/);
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i]) continue;
+      var node = document.createTextNode(parts[i]);
+      if (i % 2 === 1) {
+        var strong = document.createElement("strong");
+        strong.appendChild(node);
+        node = strong;
+      }
+      el.appendChild(node);
+    }
+  }
+
   function addLine(kind, who, text) {
     var el = document.createElement("div");
     el.className = "gl-support-msg gl-support-msg-" + kind;
@@ -148,7 +164,8 @@
     w.textContent = who;
     var t = document.createElement("div");
     t.className = "gl-support-text";
-    t.textContent = text;
+    if (kind === "ai") paintAnswer(t, text);
+    else t.textContent = text;
     el.appendChild(w);
     el.appendChild(t);
     list.appendChild(el);
