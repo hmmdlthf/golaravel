@@ -490,6 +490,9 @@ func TestCountAndDeleteOldConversations(t *testing.T) {
 			}
 		}
 	}
+	if list, err := st.ListTickets(ctx, TicketFilter{TenantID: "tea", Limit: 1}); err != nil || len(list) != 1 {
+		t.Errorf("a limit of 1 lists %d, %v", len(list), err)
+	}
 	if _, err := db.Exec("UPDATE x_support_tickets SET updated_at = ? WHERE id = 'a'", now.Add(-time.Hour).Unix()); err != nil {
 		t.Fatal(err)
 	}

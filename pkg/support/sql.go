@@ -404,6 +404,9 @@ func (s *SQLStore) ListTickets(ctx context.Context, f TicketFilter) ([]*Ticket, 
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
 	query += " ORDER BY updated_at DESC, created_at DESC, id"
+	if f.Limit > 0 {
+		query += fmt.Sprintf(" LIMIT %d", f.Limit)
+	}
 	rows, err := s.db.QueryContext(ctx, s.q(query), args...)
 	if err != nil {
 		return nil, err

@@ -170,6 +170,8 @@ type TicketFilter struct {
 	TargetPanel string
 	// IncludeEmptyTarget also keeps tickets whose TargetPanel is empty.
 	IncludeEmptyTarget bool
+	// Limit keeps only the most recently updated tickets; 0 is all.
+	Limit int
 }
 
 // Store defines repository storage for support tickets, chat transcripts, and voice feature requests.
@@ -296,6 +298,9 @@ func (s *MemorySupportStore) ListTickets(ctx context.Context, filter TicketFilte
 		}
 		return a.ID < b.ID
 	})
+	if filter.Limit > 0 && len(list) > filter.Limit {
+		list = list[:filter.Limit]
+	}
 	return list, nil
 }
 
