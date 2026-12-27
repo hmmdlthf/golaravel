@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Costs and suppliers of a small business: `pkg/costs`.** Costs paid at once, suppliers' bills with a due date and part
+  payments, costs that come back every month, and employees' claims for what they paid themselves, all recorded in
+  `pkg/books`. See [docs/costs.md](docs/costs.md).
 - **Quotes and invoices of a small business: `pkg/sales`.** A price list, quotes the customer answers on a page of their own,
   invoices with payments and credit notes, and invoices that come back every month or year, all recorded in `pkg/books`. See
   [docs/sales.md](docs/sales.md).
