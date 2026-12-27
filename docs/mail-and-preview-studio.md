@@ -233,3 +233,6 @@ mail.SetDriver(mail.NewSMTPDriver(mail.SMTPConfig{
     Encryption: "starttls", // or "tls" for implicit port 465
 }))
 ```
+
+`(*SMTPDriver).Check()` connects and signs in without sending anything. Call it in a deploy or a settings screen to find
+a wrong password, a closed port or a bad certificate before the first email does.

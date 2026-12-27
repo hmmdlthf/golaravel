@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`mail.SMTPDriver.Check`** connects and signs in to the mail server without sending anything.
 - **Buy AI credits through any payment gateway: `pkg/ai/credits/packs`.** The customer pays for a pack with Stripe, PayHere,
   Whop or any other driver, and the credits are added once the payment is confirmed. See
   [docs/ai-credits.md](docs/ai-credits.md).
