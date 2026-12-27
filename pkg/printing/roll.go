@@ -22,6 +22,8 @@ import (
 type Roll struct {
 	widthMM int
 	title   string
+	locale  string // In
+	rtl     bool
 	sheets  []*sheet
 }
 
@@ -42,6 +44,7 @@ type block struct {
 	Src     string   `json:"src,omitempty"` // image: its address; the client puts the picture in "image"
 	MaxW    float64  `json:"maxWidthMM,omitempty"`
 	MaxH    float64  `json:"maxHeightMM,omitempty"`
+	asIs    bool     // AsIs
 }
 
 type column struct {
@@ -63,6 +66,7 @@ var (
 	Huge   Style = func(b *block) { b.Size = 3 }
 	Invert Style = func(b *block) { b.Invert = true } // white on a black bar
 	Strike Style = func(b *block) { b.Strike = true } // crossed out
+	AsIs   Style = func(b *block) { b.asIs = true }   // a name or a note: In leaves it as it is
 )
 
 // NewRoll starts a receipt for paper widthMM wide: 58, or 80 for anything else.
@@ -75,6 +79,64 @@ func NewRoll(widthMM int) *Roll {
 
 // Title names the page, as the browser shows it.
 func (r *Roll) Title(s string) *Roll { r.title = s; return r }
+
+// In puts what is on the roll so far in another language: say translates one line of text, and
+// returns what it doesn't know unchanged. Lines with the AsIs style stay as they are. For a language
+// that is written from right to left, rtl turns the layout around: labels go on the right, amounts on
+// the left. Call it once, last.
+func (r *Roll) In(locale string, rtl bool, say func(string) string) *Roll {
+	r.locale, r.rtl = locale, rtl
+	r.title = say(r.title)
+	line := func(s string) string {
+		text := strings.TrimLeft(s, " \u00a0")
+		if text == "" {
+			return s
+		}
+		return s[:len(s)-len(text)] + say(text)
+	}
+	for _, s := range r.sheets {
+		for i := range s.blocks {
+			b := &s.blocks[i]
+			if b.asIs {
+				continue
+			}
+			lines := strings.Split(b.Text, "\n")
+			for i := range lines {
+				lines[i] = line(lines[i])
+			}
+			b.Text = strings.Join(lines, "\n")
+			for i := range b.Columns {
+				b.Columns[i].Text = line(b.Columns[i].Text)
+			}
+		}
+	}
+	return r
+}
+
+// mirrored is b as a right-to-left receipt document prints it.
+func (b block) mirrored() block {
+	turn := func(align string) string {
+		switch align {
+		case "", "left":
+			return "right"
+		case "right":
+			return "left"
+		}
+		return align
+	}
+	switch b.Type {
+	case "text":
+		b.Align = turn(b.Align)
+	case "row":
+		cols := make([]column, len(b.Columns))
+		for i, c := range b.Columns {
+			c.Align = turn(c.Align)
+			cols[len(cols)-1-i] = c
+		}
+		b.Columns = cols
+	}
+	return b
+}
 
 // WidthMM is the paper's width.
 func (r *Roll) WidthMM() int { return r.widthMM }
@@ -156,11 +218,18 @@ func (r *Roll) Documents() []any {
 		if len(s.blocks) == 0 {
 			continue
 		}
+		blocks := s.blocks[:len(s.blocks):len(s.blocks)]
+		if r.rtl {
+			blocks = make([]block, len(s.blocks))
+			for i, b := range s.blocks {
+				blocks[i] = b.mirrored()
+			}
+		}
 		out = append(out, struct {
 			Version string  `json:"version"`
 			RollMM  int     `json:"rollMM"`
 			Blocks  []block `json:"blocks"`
-		}{"1", r.widthMM, append(s.blocks[:len(s.blocks):len(s.blocks)], block{Type: "cut"})})
+		}{"1", r.widthMM, append(blocks, block{Type: "cut"})})
 	}
 	return out
 }
@@ -174,8 +243,17 @@ func (r *Roll) HTML() string {
 	if r.widthMM == 58 {
 		body, font = 48, 11
 	}
+	attrs, rtl := "", ""
+	if r.locale != "" {
+		attrs = ` lang="` + html.EscapeString(r.locale) + `"`
+	}
+	if r.rtl {
+		attrs += ` dir="rtl"`
+		// a name in Latin letters reads from the left, but stays on its side
+		rtl = "\n.text, td { unicode-bidi: plaintext; text-align: right } .center { text-align: center } .right { text-align: left }"
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `<!doctype html><html><head><meta charset="utf-8"><title>%s</title><style>
+	fmt.Fprintf(&b, `<!doctype html><html%s><head><meta charset="utf-8"><title>%s</title><style>
 %s
 body { margin: 0; color: #000; font: %dpx/1.35 ui-monospace, Menlo, Consolas, monospace }
 .sheet { width: %dmm; margin: 0 4mm; padding: 4mm 0; break-after: page; page-break-after: always }
@@ -188,8 +266,8 @@ body { margin: 0; color: #000; font: %dpx/1.35 ui-monospace, Menlo, Consolas, mo
 table { width: 100%%; border-collapse: collapse; table-layout: fixed } td { vertical-align: top; padding: 1px 0; overflow-wrap: anywhere; white-space: pre-wrap }
 hr { border: 0; border-top: 1px dashed #000; margin: 6px 0 }
 .qr svg { display: block; width: 50%%; height: auto; margin: 4px auto }
-img { display: block; margin: 0 auto 4px; max-width: 60%%; max-height: 22mm }
-</style></head><body>`, html.EscapeString(r.title), RollCSS(r.widthMM), font, body)
+img { display: block; margin: 0 auto 4px; max-width: 60%%; max-height: 22mm }%s
+</style></head><body>`, attrs, html.EscapeString(r.title), RollCSS(r.widthMM), font, body, rtl)
 	for _, s := range r.sheets {
 		if len(s.blocks) == 0 {
 			continue

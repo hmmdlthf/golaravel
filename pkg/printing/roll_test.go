@@ -73,3 +73,26 @@ func TestRollPageHasARealLength(t *testing.T) {
 		t.Error("an unknown width is not 80 mm")
 	}
 }
+
+func TestRollIn(t *testing.T) {
+	words := map[string]string{"Total": "الإجمالي", "Discount": "خصم", "Receipt": "إيصال"}
+	say := func(s string) string {
+		if to, ok := words[s]; ok {
+			return to
+		}
+		return s
+	}
+	r := NewRoll(80).Title("Receipt").Text("Total", AsIs).Text("Discount\nx").Pair("\u00a0\u00a0Discount", "-5.00").Text("Total", Center)
+	r.In("ar", true, say)
+	page := r.HTML()
+	for _, want := range []string{`<html lang="ar" dir="rtl">`, "<title>إيصال</title>", ">Total</div>", ">خصم\nx</div>", "\u00a0\u00a0خصم</td>", "-5.00", `text center">الإجمالي<`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q in %s", want, page)
+		}
+	}
+	docs, _ := json.Marshal(r.Documents())
+	// the amount is the left column, the label the right one
+	if want := `"columns":[{"text":"-5.00","width":2,"align":"left"},{"text":"` + "\u00a0\u00a0" + `خصم","width":3,"align":"right"}]`; !strings.Contains(string(docs), want) {
+		t.Errorf("no %s in %s", want, docs)
+	}
+}
