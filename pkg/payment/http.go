@@ -1,6 +1,7 @@
 package payment
 
 import (
+	"context"
 	"errors"
 	"html"
 	"io"
@@ -45,7 +46,7 @@ func (h Handlers) Pay(c *gcontext.Context) error {
 			}
 			return c.Redirect(http.StatusSeeOther, dest)
 		}
-		return WriteAction(&c.Response, c.Request, act)
+		return h.action(c, ctx, id, act)
 	}
 	p, err := h.m.Payment(ctx, id)
 	if err != nil {
@@ -55,7 +56,14 @@ func (h Handlers) Pay(c *gcontext.Context) error {
 		_, dest, _ := h.m.HandleReturn(ctx, p.ID, "", c.Request)
 		return c.Redirect(http.StatusSeeOther, dest)
 	}
-	return WriteAction(&c.Response, c.Request, p.Action)
+	return h.action(c, ctx, p.ID, p.Action)
+}
+
+func (h Handlers) action(c *gcontext.Context, ctx context.Context, id string, a *Action) error {
+	if a.Type == ActionOnPage {
+		return h.m.writeOnPage(ctx, &c.Response, id)
+	}
+	return WriteAction(&c.Response, c.Request, a)
 }
 
 // Return is where the gateway sends the customer back:
@@ -181,7 +189,10 @@ func (h Handlers) TestGateway(c *gcontext.Context) error {
 // application's own page to use.
 func WriteAction(w http.ResponseWriter, r *http.Request, a *Action) error {
 	switch a.Type {
-	case ActionRedirect:
+	case ActionRedirect, ActionOnPage: // Handlers.Pay shows the form
+		if a.URL == "" {
+			break
+		}
 		http.Redirect(w, r, a.URL, http.StatusSeeOther)
 		return nil
 	case ActionPostForm:

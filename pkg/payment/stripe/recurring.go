@@ -64,12 +64,12 @@ func (g *Gateway) Preapprove(ctx context.Context, req *payment.GatewayPreapprova
 	} else {
 		f.Set("payment_method_types[0]", "card")
 	}
-	var s session
-	if err := g.call(ctx, http.MethodPost, "/v1/checkout/sessions", f, &s); err != nil {
+	s, act, err := g.checkoutSession(ctx, f, req.OnPage)
+	if err != nil {
 		return nil, err
 	}
 	return &payment.Session{GatewayRef: "", Data: map[string]string{"customer": cus, "checkout_session": s.ID},
-		Action: payment.Action{Type: payment.ActionRedirect, URL: s.URL}}, nil
+		Action: act}, nil
 }
 
 // methodFromSetupIntent reads the saved card behind a setup intent.
@@ -189,12 +189,12 @@ func (g *Gateway) Subscribe(ctx context.Context, req *payment.GatewaySubscriptio
 		}
 		f.Set("discounts[0][coupon]", coupon)
 	}
-	var s session
-	if err := g.call(ctx, http.MethodPost, "/v1/checkout/sessions", f, &s); err != nil {
+	s, act, err := g.checkoutSession(ctx, f, req.OnPage)
+	if err != nil {
 		return nil, err
 	}
 	return &payment.Session{Data: map[string]string{"checkout_session": s.ID},
-		Action: payment.Action{Type: payment.ActionRedirect, URL: s.URL}}, nil
+		Action: act}, nil
 }
 
 // months is n intervals in months, or 0 for days and weeks.

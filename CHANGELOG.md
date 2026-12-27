@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   evidence and files, or `AcceptDispute` gives in. Early fraud warnings fire `dispute.alert`. Refunding money that a
   dispute holds or took is refused with `payment.ErrDisputed`. Run `SQLStore.Migrate` for the new `payment_disputes`
   table, and add the dispute events to the webhook. See [docs/payment-gateways.md](docs/payment-gateways.md#disputes).
+- **Pay on your own page: `OnPage`.** Stripe's and Whop's form on a page of your app, for payments, saved cards and
+  subscriptions, with `Manager.OnPageHTML`. Stripe needs the publishable key in its settings. See
+  [docs/payment-gateways.md](docs/payment-gateways.md#the-form-on-your-own-page).
+- **Whop's Resolution Center.** Customers' complaints to Whop are in the list of disputes, marked `AtGateway`. Refuse,
+  accept, or ask the customer with `Manager.AskCustomer`. The webhook needs the `resolution_center_case.*` events.
+- **Payment rules: `Manager.SavePaymentRule`.** Block payments, hold them for review or ask for 3-D Secure, on Whop. See
+  [docs/payment-gateways.md](docs/payment-gateways.md#payment-rules).
 - **Campaigns: `pkg/campaigns`.** A link for each post, ad or leaflet, and what it brought: only numbers, nothing about
   who opened it. See [docs/campaigns.md](docs/campaigns.md).
 - **Landing pages: `pkg/landing`.** One page with a form, prices and answers, without JavaScript or cookies. See

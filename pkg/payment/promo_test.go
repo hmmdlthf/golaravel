@@ -65,6 +65,7 @@ func TestPromoCodes(t *testing.T) {
 			if p2, _ = h.m.Payment(ctx, p2.ID); p2.Discount != 2000 || p2.PromoCodeID != c.ID {
 				t.Fatalf("stored %+v", p2)
 			}
+			time.Sleep(2 * time.Millisecond) // the list below is by time, kept in milliseconds
 			if _, err := promoCheckout(h.m, "save20", "b@example.com", 10000); err != nil {
 				t.Fatal(err)
 			}
