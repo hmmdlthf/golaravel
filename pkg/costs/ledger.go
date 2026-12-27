@@ -10,6 +10,7 @@ import (
 
 	"github.com/hmmdlthf/golaravel/pkg/books"
 	"github.com/hmmdlthf/golaravel/pkg/records"
+	"github.com/hmmdlthf/golaravel/pkg/taxes"
 )
 
 // What the books have of a cost follows from the cost alone: an entry for its
@@ -116,8 +117,11 @@ func (c *Costs) wanted(x *Cost) (map[string]books.Entry, error) {
 		if p.Undone {
 			continue
 		}
-		err := entry(Ref(x.ID)+":paid:"+p.ID, p.Date, "Paid", p.Reference, p.By,
-			books.Line{Account: books.Payable, Debit: p.Amount, Currency: x.Currency}, books.Line{Account: p.Money, Credit: p.Amount, Currency: x.Currency})
+		lines := []books.Line{{Account: books.Payable, Debit: p.Amount, Currency: x.Currency}, {Account: p.Money, Credit: p.Amount - p.Held, Currency: x.Currency}}
+		if p.Held > 0 {
+			lines = append(lines, books.Line{Account: taxes.KeptAccount, Credit: p.Held, Currency: x.Currency})
+		}
+		err := entry(Ref(x.ID)+":paid:"+p.ID, p.Date, "Paid", p.Reference, p.By, lines...)
 		if err != nil {
 			return nil, err
 		}

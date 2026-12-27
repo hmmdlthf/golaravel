@@ -15,6 +15,7 @@ import (
 	"github.com/hmmdlthf/golaravel/pkg/costs"
 	"github.com/hmmdlthf/golaravel/pkg/database"
 	"github.com/hmmdlthf/golaravel/pkg/ledger"
+	"github.com/hmmdlthf/golaravel/pkg/taxes"
 )
 
 const org = "org1"
@@ -52,7 +53,8 @@ func newWorld(t *testing.T) *world {
 	store, err := costs.NewSQLStore(db, database.SQLite, "own_")
 	w.must(err)
 	w.must(store.Migrate(ctx))
-	w.b = books.New(books.Options{Ledger: ledger.New(ledger.Options{Store: flaky{ledger.NewMemoryStore(), w}, Tenancy: true, Now: now}),
+	w.b = books.New(books.Options{Chart: func(string) []books.Account { return books.WithAccounts(books.DefaultChart(), taxes.Accounts()...) },
+		Ledger:   ledger.New(ledger.Options{Store: flaky{ledger.NewMemoryStore(), w}, Tenancy: true, Now: now}),
 		Defaults: func(context.Context, string) books.Settings { return books.Settings{Base: "LKR"} }, Now: now})
 	w.Costs, err = costs.New(costs.Options{Store: store, Books: w.b, Now: now, Currency: func(context.Context, string) (string, error) { return "LKR", nil }})
 	w.must(err)
@@ -178,6 +180,32 @@ func TestBill(t *testing.T) {
 	if c = w.save(*c, nil); c.Supplier != "Printer House" || c.SupplierID != "" {
 		t.Fatalf("%+v", c)
 	}
+}
+
+// Tax kept back from a photographer goes to the tax office, not to them.
+func TestTaxKeptBack(t *testing.T) {
+	w := newWorld(t)
+	c := w.save(costs.Cost{Supplier: "Photographer", For: "6800", Amount: 150_000_00}, nil)
+	for _, n := range []int64{-1, 150_000_00} {
+		_, err := w.Pay(ctx, org, c.ID, costs.Payment{Money: books.Bank, Held: n})
+		w.field(err, "held")
+	}
+	c, err := w.Pay(ctx, org, c.ID, costs.Payment{Money: books.Bank, Held: 7_500_00})
+	w.must(err)
+	if w.Status(c) != costs.Paid {
+		t.Fatalf("%+v", c)
+	}
+	w.has(map[string]int64{"6800": 150_000_00, books.Bank: -142_500_00, taxes.KeptAccount: 7_500_00})
+	_, err = w.UndoPayment(ctx, org, c.ID)
+	w.must(err)
+	w.has(map[string]int64{"6800": 150_000_00, books.Payable: 150_000_00})
+
+	// the amount of one paid at once can't go below the tax
+	c = w.save(costs.Cost{Supplier: "Photographer", For: "6800", Amount: 200_00}, &costs.Payment{Money: books.Cash, Held: 100_00})
+	low := *c
+	low.Amount = 100_00
+	_, err = w.Save(ctx, org, low, nil)
+	w.field(err, "amount")
 }
 
 func TestMistakes(t *testing.T) {

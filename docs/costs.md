@@ -18,6 +18,7 @@ x, err = c.Pay(ctx, owner, x.ID, costs.Payment{Money: books.Bank}) // the rest
 ```
 
 - **`Categories`** are what a cost can be for: the expense accounts of the owner's books. **`MoneyAccounts`** are where a payment can come from. `OwnMoney` is the business owner's own pocket.
+- **Tax kept back:** `Payment.Held` is the part of a payment that goes to the tax office instead. It needs `taxes.Accounts()` in the chart, see [`pkg/taxes`](./taxes.md).
 - **`Claim`** writes down what an employee paid for the business. It counts when it is approved (`Approve`), and is paid back like a bill. `Decline` needs a reason. Employees change and delete only claims of their own that nobody decided on.
 - **`Repeat`** writes the same cost every month, quarter or year, such as the rent. Call `Run(ctx, owner)` every hour for each owner.
 - **`Summary`** says what is owed, what is late, what falls due in the next 7 days and how many claims wait.

@@ -64,4 +64,22 @@ These entries are made by the app: they are undone here, not in the journal.
 - EPF 8% and 12% and ETF 3%, by the last working day of the next month. They count on the salary, allowances and commission, not on overtime, bonuses or repaid expenses.
 - APIT by the monthly table for people with one job (tax-free up to Rs 150,000 since April 2025), by the 15th of the month after the salary was paid.
 
-Public holidays are not known to the due dates. Not included: the table for yearly bonuses and other special cases (type the tax of that payslip in `Input.Tax`), higher EPF rates than the minimum, gratuity, and the files the EPF, ETF and tax office ask for. When rates change, add a `TaxTable` with the month it starts.
+- Gratuity: half a month's salary for each full year (14 days' pay for people paid by the day) after five full years, within 30 days of leaving. The law asks it of employers with 15 people or more.
+
+Public holidays are not known to the due dates. Not included: the table for yearly bonuses and other special cases (type the tax of that payslip in `Input.Tax`), higher EPF rates than the minimum and allowances that count for the gratuity. The lists below are spreadsheets with the columns the offices ask for, not files made for their upload pages. When rates change, add a `TaxTable` with the month it starts.
+
+## 5. Lists for the offices
+
+```go
+err = pr.SaveEmployer(ctx, owner, payroll.Employer{Zone: "A", Number: "12345"}) // in the EPF
+sheet, err := pr.DueSheet(ctx, owner, dues[0].ID()) // everyone in it: number, name, earnings, contributions
+
+returns, err := pr.Returns(ctx, owner) // the half-yearly ETF list and the yearly salary tax, each with its last day
+sheets, err := pr.ReturnSheets(ctx, owner, returns[0].ID)
+
+leaving, people, err := pr.Leavings(ctx, owner) // the gratuity of everyone, on today's salary
+```
+
+- Lists hold paid payslips only. The salary tax counts in the month the salary was paid.
+- They are `taxes.Sheet`s: a name, a header and rows of text, ready for a spreadsheet.
+- `Leavings` needs each person's first day. `Amount` is also given before someone is entitled, as what to put aside. `people` is the most the owner employed at once in the last twelve months.

@@ -32,6 +32,7 @@ import (
 	"github.com/hmmdlthf/golaravel/pkg/database"
 	"github.com/hmmdlthf/golaravel/pkg/ledger"
 	"github.com/hmmdlthf/golaravel/pkg/records"
+	"github.com/hmmdlthf/golaravel/pkg/taxes"
 )
 
 var (
@@ -101,6 +102,9 @@ type Payment struct {
 	Money     string `json:"money,omitempty"` // the books' account it left, or OwnMoney
 	Reference string `json:"reference,omitempty"`
 	By        string `json:"by,omitempty"`
+	// Held is the part of Amount that was kept back as tax, for the tax
+	// office (taxes.KeptAccount). The rest left Money.
+	Held int64 `json:"held,omitempty"`
 	// Undone payments were a mistake. They stay for the books.
 	Undone bool `json:"undone,omitempty"`
 }
@@ -606,8 +610,9 @@ func (c *Costs) edit(ctx context.Context, owner string, x Cost, mine *Person) (*
 		old.Supplier, old.SupplierID, old.For, old.Amount, old.Tax = x.Supplier, x.SupplierID, x.For, x.Amount, x.Tax
 		old.Date, old.Due, old.Number, old.Note, old.File = x.Date, x.Due, x.Number, x.Note, x.File
 		if before.Amount != old.Amount {
-			// paid at once and typed wrong: the payment was as wrong
-			if i := slices.IndexFunc(old.Payments, func(p Payment) bool { return !p.Undone }); i >= 0 && old.Payments[i].Amount == before.Amount {
+			// paid at once and typed wrong: the payment was as wrong. With
+			// tax kept back only they know how much of it was tax.
+			if i := slices.IndexFunc(old.Payments, func(p Payment) bool { return !p.Undone }); i >= 0 && old.Payments[i].Amount == before.Amount && old.Payments[i].Held == 0 {
 				again := old.Payments[i]
 				again.ID, again.Amount = newID(), old.Amount
 				old.Payments = slices.Clone(old.Payments)
@@ -687,6 +692,10 @@ func (c *Costs) pay(ctx context.Context, owner string, x *Cost, p Payment) error
 		return invalid("amount", "type how much was paid")
 	case p.Amount > x.Left():
 		return invalid("amount", "that is more than there is to pay")
+	case p.Held < 0 || p.Held >= p.Amount:
+		return invalid("held", "the tax is a part of the payment")
+	case p.Held > 0 && !c.KeepsTax(ctx, owner):
+		return invalid("held", "your accounting has no account for tax you keep back")
 	case !isDay(p.Date) || p.Date > c.Today():
 		return invalid("date", "choose today or an earlier day")
 	case !has(list, p.Money):
@@ -696,6 +705,13 @@ func (c *Costs) pay(ctx context.Context, owner string, x *Cost, p Payment) error
 	}
 	x.Payments = append(slices.Clone(x.Payments), p)
 	return nil
+}
+
+// KeepsTax says whether a Payment of this owner may have Held: their books
+// have the account for it.
+func (c *Costs) KeepsTax(ctx context.Context, owner string) bool {
+	list, err := c.o.Books.Accounts(c.o.Scope(ctx, owner))
+	return err == nil && slices.ContainsFunc(list, func(a books.Account) bool { return a.Code == taxes.KeptAccount })
 }
 
 // Pay writes down a payment, all of what is left or a part.

@@ -220,6 +220,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Leads: stages, follow-ups, offers, passing on ([pkg/leads](./leads.md))
    - Quotes and invoices of a small business ([pkg/sales](./sales.md))
    - Costs and suppliers of a small business ([pkg/costs](./costs.md))
+   - Taxes of a small business and a file for its accountant ([pkg/taxes](./taxes.md))
    - Goals and commission for people who sell ([pkg/goals](./goals.md))
    - Day plan and leave of a small team ([pkg/planner](./planner.md))
    - Sales kit: messages with links and prices filled in ([pkg/saleskit](./sales-kit.md))

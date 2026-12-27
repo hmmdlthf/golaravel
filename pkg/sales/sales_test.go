@@ -22,6 +22,7 @@ import (
 	"github.com/hmmdlthf/golaravel/pkg/invoice"
 	"github.com/hmmdlthf/golaravel/pkg/ledger"
 	"github.com/hmmdlthf/golaravel/pkg/sales"
+	"github.com/hmmdlthf/golaravel/pkg/taxes"
 )
 
 const org = "org1"
@@ -80,7 +81,8 @@ func newWorld(t *testing.T) *world {
 	w.must(err)
 	w.must(invoices.Migrate(ctx))
 	w.store = store
-	w.b = books.New(books.Options{Ledger: ledger.New(ledger.Options{Store: ledger.NewMemoryStore(), Tenancy: true}),
+	w.b = books.New(books.Options{Chart: func(string) []books.Account { return books.WithAccounts(books.DefaultChart(), taxes.Accounts()...) },
+		Ledger:   ledger.New(ledger.Options{Store: ledger.NewMemoryStore(), Tenancy: true}),
 		Defaults: func(context.Context, string) books.Settings { return books.Settings{Base: "LKR"} }, Now: now})
 	w.Sales, err = sales.New(sales.Options{Store: store, Invoices: invoice.New(invoice.Options{Store: invoices, Tenancy: true, Now: now}), Books: w.b, Now: now,
 		Scope: func(ctx context.Context, owner string) context.Context {
@@ -229,6 +231,35 @@ func TestPayments(t *testing.T) {
 	_, err = w.Cancel(ctx, org, inv.ID, "Wrong shop")
 	w.must(err)
 	w.has(nil)
+}
+
+// A customer keeps back 5% for the tax office: the invoice is paid all the same.
+func TestTaxKeptBack(t *testing.T) {
+	w := newWorld(t)
+	inv, err := w.SaveInvoice(ctx, org, "", paper())
+	w.must(err)
+	inv, err = w.Issue(ctx, org, inv.ID)
+	w.must(err)
+	for _, n := range []int64{-1, 50_000_00} {
+		_, err = w.Pay(ctx, org, inv.ID, sales.Payment{Amount: 50_000_00, Money: books.Bank, Held: n})
+		w.field(err, "held")
+	}
+	inv, err = w.Pay(ctx, org, inv.ID, sales.Payment{Amount: 50_000_00, Money: books.Bank, Held: 2_500_00, Reference: "T1"})
+	w.must(err)
+	if inv.Status != invoice.Paid {
+		t.Fatal(inv.Status)
+	}
+	w.has(map[string]int64{books.Bank: 47_500_00, taxes.HeldAccount: 2_500_00, books.Sales: 50_000_00})
+	inv, err = w.UndoPayment(ctx, org, inv.ID)
+	w.must(err)
+	if inv.AmountDue != 50_000_00 {
+		t.Fatal(inv.AmountDue)
+	}
+	w.has(map[string]int64{books.Receivable: 50_000_00, books.Sales: 50_000_00})
+	// again, without tax
+	_, err = w.Pay(ctx, org, inv.ID, sales.Payment{Amount: 50_000_00, Money: books.Cash})
+	w.must(err)
+	w.has(map[string]int64{books.Cash: 50_000_00, books.Sales: 50_000_00})
 }
 
 func TestBooksCatchUp(t *testing.T) {

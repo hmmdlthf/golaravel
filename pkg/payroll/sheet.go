@@ -56,6 +56,8 @@ type Share struct {
 
 // Sheet is a payslip worked out.
 type Sheet struct {
+	// Days are the days it pays for, also of people paid by the month.
+	Days float64 `json:"days,omitempty"`
 	// Lines are the salary and what was added, then what was taken off.
 	// Contributions and tax are not among them.
 	Lines []Line `json:"lines"`
@@ -119,6 +121,7 @@ func Calculate(p Person, month string, in Input, r Rules, advances []Advance) (S
 	worked := p.daysIn(first)
 	switch p.Per {
 	case PerDay:
+		s.Days = in.Days
 		if in.Days > inMonth {
 			return s, invalid("days", "this month has "+quantity(inMonth)+" days")
 		}
@@ -128,6 +131,7 @@ func Calculate(p Person, month string, in Input, r Rules, advances []Advance) (S
 		if in.UnpaidDays > worked {
 			return s, invalid("unpaid_days", "they worked "+quantity(worked)+" days this month")
 		}
+		s.Days = max(worked-unpaid, 0)
 		name := "Salary"
 		if worked < inMonth {
 			name = "Salary, " + quantity(worked) + " of " + quantity(inMonth) + " days"

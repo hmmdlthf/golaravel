@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Taxes of a small business: `pkg/taxes`.** VAT for each month or quarter, tax kept back from people it paid and tax its
+  customers kept back, worked out from `pkg/books`, with the lists behind them and one file for the accountant.
+  `costs.Payment.Held` and `sales.Payment.Held` say how much of a payment was kept back. See [docs/taxes.md](docs/taxes.md).
+- **Lists for the EPF, ETF and tax office, and gratuity: `payroll.DueSheet`, `Returns`, `ReturnSheets` and `Leavings`.** See
+  [docs/payroll.md](docs/payroll.md).
 - **The day plan and leave of a small team: `pkg/planner`.** Tasks, visits and calls with a day, a time and who does them,
   that can come back every day, week or month, in one list with what other parts of the app know (`LeadFollowUps`). People
   ask for leave, days are counted by kind and year, and `payroll.Options.Unpaid` takes unpaid leave off the payslip. See

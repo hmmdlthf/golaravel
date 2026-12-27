@@ -11,6 +11,7 @@ import (
 	"github.com/hmmdlthf/golaravel/pkg/books"
 	"github.com/hmmdlthf/golaravel/pkg/invoice"
 	"github.com/hmmdlthf/golaravel/pkg/records"
+	"github.com/hmmdlthf/golaravel/pkg/taxes"
 )
 
 const creditPrefix = "CN-"
@@ -223,6 +224,24 @@ func (s *Sales) Issue(ctx context.Context, owner, id string) (*invoice.Invoice, 
 	})
 }
 
+func holdsTax(list []books.Account) bool {
+	return slices.ContainsFunc(list, func(a books.Account) bool { return a.Code == taxes.HeldAccount })
+}
+
+// HoldsTax says whether a Payment to this owner may have Held: their books
+// have the account for it.
+func (s *Sales) HoldsTax(ctx context.Context, owner string) bool {
+	if s.o.Books == nil {
+		return false
+	}
+	list, err := s.o.Books.Accounts(s.o.Scope(ctx, owner))
+	return err == nil && holdsTax(list)
+}
+
+// heldRef ends the Ref of a payment that is tax the customer kept back, after
+// the Ref of the money it came with.
+const heldRef = "-held"
+
 // Pay records money the customer paid.
 func (s *Sales) Pay(ctx context.Context, owner, id string, p Payment) (*invoice.Invoice, error) {
 	inv, err := s.Invoice(ctx, owner, id)
@@ -237,6 +256,9 @@ func (s *Sales) Pay(ctx context.Context, owner, id string, p Payment) (*invoice.
 	}
 	if p.Amount > inv.AmountDue {
 		return nil, invalid("amount", "that is more than is owed")
+	}
+	if p.Held < 0 || p.Held >= p.Amount {
+		return nil, invalid("held", "the tax is a part of the payment")
 	}
 	p.Date = cmp.Or(p.Date, s.Today())
 	at, err := time.ParseInLocation(dayLayout, p.Date, s.o.Location)
@@ -254,9 +276,18 @@ func (s *Sales) Pay(ctx context.Context, owner, id string, p Payment) (*invoice.
 		if !slices.ContainsFunc(list, func(a books.Account) bool { return a.Code == p.Money && a.Money }) {
 			return nil, invalid("money", "choose where the money went")
 		}
+		if p.Held > 0 && !holdsTax(list) {
+			return nil, invalid("held", "your accounting has no account for tax customers keep back")
+		}
 	}
 	return s.booked(ctx, owner, id, func(ctx context.Context) (*invoice.Invoice, error) {
-		return s.o.Invoices.RecordPayment(ctx, id, invoice.PaymentRecord{Ref: newID(), Amount: p.Amount, Method: p.Money, At: at.Add(12 * time.Hour), Note: short(p.Reference, 100)})
+		r := invoice.PaymentRecord{Ref: newID(), Amount: p.Amount - p.Held, Method: p.Money, At: at.Add(12 * time.Hour), Note: short(p.Reference, 100)}
+		inv, err := s.o.Invoices.RecordPayment(ctx, id, r)
+		if err != nil || p.Held == 0 {
+			return inv, err
+		}
+		r.Ref, r.Amount, r.Method = r.Ref+heldRef, p.Held, taxes.HeldAccount
+		return s.o.Invoices.RecordPayment(ctx, id, r)
 	})
 }
 
@@ -271,6 +302,12 @@ func (s *Sales) UndoPayment(ctx context.Context, owner, id string) (*invoice.Inv
 	}
 	ref := inv.Payments[len(inv.Payments)-1].Ref
 	return s.booked(ctx, owner, id, func(ctx context.Context) (*invoice.Invoice, error) {
+		if of, held := strings.CutSuffix(ref, heldRef); held { // the money that came with it too
+			if _, err := s.o.Invoices.UndoPayment(ctx, id, ref); err != nil {
+				return nil, err
+			}
+			ref = of
+		}
 		return s.o.Invoices.UndoPayment(ctx, id, ref)
 	})
 }

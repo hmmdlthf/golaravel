@@ -275,6 +275,7 @@ const (
 	kindGiven   = "advance"
 	kindPayslip = "payslip"
 	kindDue     = "due"
+	kindOffice  = "employer"
 )
 
 func newID() string { return strings.ToLower(rand.Text()) }

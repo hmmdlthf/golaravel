@@ -27,6 +27,7 @@ inv, err = s.Pay(ctx, owner, inv.ID, sales.Payment{Amount: inv.AmountDue, Money:
 - **A mistake can be undone**: `UndoPayment` takes the last payment back, `Credit` lowers what is owed with a credit note, `Cancel` takes back an invoice nothing was paid on, and `GiveUp` writes it off.
 - **`Run(ctx, owner)`** writes the drafts of the repeating invoices whose day has come. Call it every hour for each owner, and tell them about what it returns.
 - **The books** get every invoice, payment and credit note by themselves. When they can't be written, the customer's paper goes on all the same and `Run` catches up.
+- **Tax the customer kept back:** `Payment.Held` is the part they pay to the tax office for you. The invoice is paid all the same. It needs `taxes.Accounts()` in the chart, see [`pkg/taxes`](./taxes.md).
 - A `*sales.FieldError` is a mistake to show to the person who typed.
 
 ## The customer's page
