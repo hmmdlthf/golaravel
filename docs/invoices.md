@@ -94,6 +94,8 @@ inv, _ = m.MarkUncollectible(ctx, inv.ID, "Customer gone")
 - **Payments:** a payment's `Ref` is recorded once, so a replayed webhook doesn't pay twice. Partial payments are fine. Paying more than is due returns `ErrOverpaid`.
 - **Issued invoices are kept:** a finalized invoice is never edited or deleted. A wrong one is voided (if unpaid) or corrected with a credit note.
 
+A payment recorded by mistake is taken back with `UndoPayment(ctx, inv.ID, ref)`. `books.SyncInvoice` then writes the opposite entry. `SetMeta` keeps your own values on an invoice at any time, and `Invoice.TermsDays` gives one invoice another number of days to pay than the issuer's `Terms`.
+
 ## 5. Credit notes
 
 ```go

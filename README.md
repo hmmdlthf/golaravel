@@ -126,6 +126,7 @@ Explore the in-depth documentation guides in [`docs/`](./docs/):
 - 📒 **[Double-Entry Ledger](./docs/ledger.md)**
 - 📚 **[Accounting: Journal, Bills & Reports](./docs/books.md)**
 - 📇 **[Leads: Stages, Follow-ups & Offers](./docs/leads.md)**
+- 🧾 **[Quotes and Invoices of a Small Business](./docs/sales.md)**
 - 📣 **[Campaigns: Links & What They Bring](./docs/campaigns.md)**
 - 🛬 **[Landing Pages with a Form](./docs/landing-pages.md)**
 - 💬 **[Sales Kit: Messages with Links & Prices](./docs/sales-kit.md)**
