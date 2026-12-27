@@ -34,3 +34,15 @@ that builds its documents in the browser, such as a page of labels:
 const tray = await TraySpool.connect();   // null when the app is not there, or the site is not allowed
 if (tray) await tray.print({id: 'labels-1', kind: 'label', printer: {role: 'label'}, data: doc});
 ```
+
+## Rows on a roll: labels and price cards
+
+`FlowScript` is JavaScript for a page that prints rows, one under the other. A page cannot choose the printer's paper, the
+dialog does, so an `@page` size of one row wastes a whole sheet on every row when the paper is any larger. `RollFlow.css`
+gives the style that fits the rows on whatever paper there is: one row on label-sized paper, as many as fit on longer
+paper, the roll's gap apart.
+
+```js
+// <style id="page-size"></style> … <div class="roll-run"><div class="roll-row">…</div>…</div>
+document.getElementById('page-size').textContent = RollFlow.css(100, 25, 3);   // width, height and gap in mm
+```
