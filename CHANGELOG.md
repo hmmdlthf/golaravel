@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `--gl-support-*` variables stay, except `-ai-bg` and `-system-bg`. In Flutter, `SupportChat` has its own header and
     opens on a new or recent chat instead of the list, and a class that overrides `SupportClient.createTicket`,
     `sendMessage` or `sendVoice` needs the new `onProgress` and `abort` parameters.
+- **Buy AI credits through any payment gateway: `pkg/ai/credits/packs`.** The customer pays for a pack with Stripe, PayHere,
+  Whop or any other driver, and the credits are added once the payment is confirmed. See
+  [docs/ai-credits.md](docs/ai-credits.md).
+- **AI limits for accounts that don't pay: `credits.Config.Unpaid`**, for example tokens a day for staff and partners.
+  `Meter.PaidBy` is the budget of work the app does for a customer at its own expense, and `Meter.ProviderFor` a provider
+  for one account.
 - **Devices a small business sells or lends: `pkg/devices`.** Printers, scanners and tills with their serial numbers: in
   stock, at which customer, in repair or gone, until when the supplier's and the customer's warranty run, and what happened
   to each. See [docs/devices.md](docs/devices.md).

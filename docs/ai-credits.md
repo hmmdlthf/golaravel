@@ -11,6 +11,8 @@ result from the account's credits: first the free ones of the month, then the on
 - **Bought, given and adjusted credits**, added once per ID, so a payment reported twice counts once.
 - **Two ways in**: an `ai.Budget` for code that takes one (support chat, requests, guide), or an `ai.Provider` that
   checks and charges by itself.
+- **Limits for those who don't pay**, such as your staff or partners: a number of tokens a day.
+- **Packs sold through any payment gateway** of [pkg/payment](./payment-gateways.md), with `pkg/ai/credits/packs`.
 
 ## Setting it up
 
@@ -52,7 +54,25 @@ if errors.Is(err, ai.ErrOverBudget) {
 Calls are charged after they end, at their real token count. The call that uses up the credits still finishes, and the
 account goes slightly below zero; the next credits it gets cover that. `Left()` never shows a number below zero.
 
+`m.ProviderFor(claude, "sort-products", model, tenantID)` is a provider for one account, without `credits.For`.
+
 Use `ai.Budgets(a, b)` to keep a daily token limit next to the credits.
+
+### Accounts that don't pay, and work you pay for
+
+Accounts for which `Pays` is false are never charged. Give them a limit of their own with `Unpaid`:
+
+```go
+daily, err := ai.NewSQLBudget(db, database.Postgres, ai.FixedLimit(200_000), "app_")
+m, err := credits.New(credits.Config{ /* ... */ Pays: pays, Unpaid: daily})
+```
+
+Some work is for a customer but at your expense, such as writing up the bugs they report. `PaidBy` records it on your
+own account, takes no credits, and holds each customer to the `Unpaid` limit apart from their other use:
+
+```go
+writeUps, err := m.PaidBy("platform", "requests", model) // an ai.Budget, whose key is the customer
+```
 
 ## What a credit is worth
 
@@ -78,7 +98,34 @@ err = m.UpdateSettings(ctx, func(s *credits.Settings) error {
 sells, costs := m.PackValue(1000, credits.Profit{Percent: 50}) // compare a pack's price with these
 ```
 
-A pack is only a price list entry. Sell it with your own invoices and add its credits when they are paid:
+### Selling packs through a payment gateway
+
+`pkg/ai/credits/packs` takes the payment with any gateway of your `payment.Manager` (Stripe, PayHere, Whop, ...) and adds
+the credits when it is confirmed, once, however often the gateway reports it:
+
+```go
+sales, err := packs.New(m, payments, packs.Config{}) // once, at start
+
+offers, err := sales.Offers(ctx, "LKR")
+ways, err := sales.Gateways(ctx, "LKR") // the customer's choice of gateway
+p, err := sales.Buy(ctx, packs.Order{Account: tenantID, Pack: "small", Currency: "LKR", Gateway: ways[0].ID,
+    Customer: payment.Customer{Email: user.Email}, SuccessURL: back, CancelURL: back})
+http.Redirect(w, r, sales.PayURL(p), http.StatusSeeOther)
+```
+
+`sales.Open(ctx, tenantID)` lists the unpaid orders of the last hour, to finish one instead of starting again.
+
+Call `sales.Settle(ctx, tenantID)` on the page that shows the balance: it adds the credits of a payment that came in while
+the credits store was down. In production (`payment.Options.Environment`) a gateway in test mode sells nothing. When
+payments are kept per tenant, the platform's own gateways are used. Credits stay when a payment is refunded: take them back
+with an `Adjusted` entry.
+
+gofilament's `pkg/aicredits` has the buying screen.
+
+### Selling packs on an invoice
+
+An app that bills with invoices adds the credits when the invoice is paid. gofilament-saas does this with
+`Billing.SellCredits`; by hand it is:
 
 ```go
 added, err := m.Add(ctx, credits.Entry{ID: "invoice:" + inv.ID, Account: tenantID,

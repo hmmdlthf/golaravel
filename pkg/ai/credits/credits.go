@@ -74,6 +74,9 @@ type Config struct {
 	// such as the app's own staff, is recorded and never charged or refused.
 	// nil: every account pays.
 	Pays func(ctx context.Context, account string) (bool, error)
+	// Unpaid holds the accounts that don't pay to a limit of their own, such
+	// as an ai.SQLBudget's tokens a day. nil: they have none.
+	Unpaid ai.Budget
 	// Location decides when a month starts (nil: UTC).
 	Location *time.Location
 	// OnError hears of use that could not be recorded after a call ended.
@@ -259,11 +262,15 @@ func (m *Meter) Balance(ctx context.Context, account string) (Balance, error) {
 	return b, nil
 }
 
-// Allow returns ai.ErrOverBudget when the account has no credits left.
+// Allow returns ai.ErrOverBudget when the account has no credits left, or,
+// for one that doesn't pay, when Config.Unpaid says so.
 func (m *Meter) Allow(ctx context.Context, account string) error {
 	b, err := m.Balance(ctx, account)
 	if err != nil {
 		return err
+	}
+	if !b.Pays && m.cfg.Unpaid != nil {
+		return m.cfg.Unpaid.Allow(ctx, account)
 	}
 	if b.Empty() {
 		return ai.ErrOverBudget
@@ -286,24 +293,38 @@ type Use struct {
 
 // Charge records a finished call and takes its price from the account.
 func (m *Meter) Charge(ctx context.Context, account, feature, model string, u ai.Usage) (Use, error) {
+	use, err := m.record(ctx, account, feature, model, u)
+	if err != nil || use.pays || m.cfg.Unpaid == nil {
+		return use.Use, err
+	}
+	return use.Use, m.cfg.Unpaid.Spend(ctx, account, u)
+}
+
+type recorded struct {
+	Use
+	pays bool
+}
+
+func (m *Meter) record(ctx context.Context, account, feature, model string, u ai.Usage) (recorded, error) {
 	price, err := m.cfg.Prices.Of(model)
 	if err != nil {
-		return Use{}, err
+		return recorded{}, err
 	}
 	pays, free, err := m.terms(ctx, account)
 	if err != nil {
-		return Use{}, err
+		return recorded{}, err
 	}
 	month, _, _ := m.month()
 	use := Use{ID: newID(), Account: account, Feature: feature, Model: model, Tokens: u, Cost: price.Cost(u), At: m.cfg.Now()}
 	if pays {
 		set, err := m.Settings(ctx)
 		if err != nil {
-			return Use{}, err
+			return recorded{}, err
 		}
 		use.Charged = m.credits(set.Profit.Sell(use.Cost))
 	}
-	return m.cfg.Store.Record(ctx, use, month, free)
+	use, err = m.cfg.Store.Record(ctx, use, month, free)
+	return recorded{use, pays}, err
 }
 
 // Estimate is what a call that uses u would take from an account that pays,
@@ -444,6 +465,42 @@ func (b budget) Spend(ctx context.Context, key string, u ai.Usage) error {
 	return err
 }
 
+// PaidBy is an ai.Budget for work the app does for its customers at its own
+// expense: the calls are recorded on payer, which should not be an account
+// that pays, and cost the customer nothing. The budget key is the customer.
+// Config.Unpaid holds each one to its limit, apart from its other use, so
+// one customer can't use it all up.
+func (m *Meter) PaidBy(payer, feature, model string) (ai.Budget, error) {
+	if payer == "" {
+		return nil, ErrNoAccount
+	}
+	if _, err := m.cfg.Prices.Of(model); err != nil {
+		return nil, err
+	}
+	return paidBy{m, payer, feature, model}, nil
+}
+
+type paidBy struct {
+	m                     *Meter
+	payer, feature, model string
+}
+
+func (b paidBy) Allow(ctx context.Context, key string) error {
+	if b.m.cfg.Unpaid == nil {
+		return nil
+	}
+	return b.m.cfg.Unpaid.Allow(ctx, b.feature+":"+key)
+}
+
+func (b paidBy) Spend(ctx context.Context, key string, u ai.Usage) error {
+	ctx = context.WithoutCancel(ctx)
+	_, err := b.m.record(ctx, b.payer, b.feature, b.model, u)
+	if b.m.cfg.Unpaid != nil {
+		err = errors.Join(err, b.m.cfg.Unpaid.Spend(ctx, b.feature+":"+key, u))
+	}
+	return err
+}
+
 type accountKey struct{}
 
 // For returns ctx in which Provider calls are paid by account.
@@ -464,13 +521,25 @@ func (m *Meter) Provider(p ai.Provider, feature, model string) (ai.Provider, err
 	if _, err := m.cfg.Prices.Of(model); err != nil {
 		return nil, err
 	}
-	return &provider{m, p, feature, model}, nil
+	return &provider{m: m, next: p, feature: feature, model: model}, nil
+}
+
+// ProviderFor is Provider for one account, whatever For says.
+func (m *Meter) ProviderFor(p ai.Provider, feature, model, account string) (ai.Provider, error) {
+	if account == "" {
+		return nil, ErrNoAccount
+	}
+	if _, err := m.cfg.Prices.Of(model); err != nil {
+		return nil, err
+	}
+	return &provider{m: m, next: p, feature: feature, model: model, account: account}, nil
 }
 
 type provider struct {
 	m              *Meter
 	next           ai.Provider
 	feature, model string
+	account        string // "": the one set with For
 }
 
 func (p *provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, error) {
@@ -484,7 +553,10 @@ func (p *provider) Stream(ctx context.Context, req ai.Request, onText func(strin
 }
 
 func (p *provider) charged(ctx context.Context, call func() (*ai.Response, error)) (*ai.Response, error) {
-	account := Account(ctx)
+	account := p.account
+	if account == "" {
+		account = Account(ctx)
+	}
 	if err := p.m.Allow(ctx, account); err != nil {
 		return nil, err
 	}
