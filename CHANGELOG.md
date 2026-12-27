@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Leads from a list: `leads.Match`** finds the same phone number or email address in a list of leads, and `Leads.Add`
+  keeps what is known already as a note (`Lead.Log`).
 - **Taxes of a small business: `pkg/taxes`.** VAT for each month or quarter, tax kept back from people it paid and tax its
   customers kept back, worked out from `pkg/books`, with the lists behind them and one file for the accountant.
   `costs.Payment.Held` and `sales.Payment.Held` say how much of a payment was kept back. See [docs/taxes.md](docs/taxes.md).
