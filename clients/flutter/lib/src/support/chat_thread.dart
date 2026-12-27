@@ -8,40 +8,63 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 // until the package's Flutter floor (3.22) can use the replacement.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 
 import '../errors.dart';
+import 'chat_answer.dart';
 import 'chat_questions.dart';
 import 'chat_voice.dart';
+import 'chat_work.dart';
 import 'controller.dart';
 import 'models.dart';
 import 'texts.dart';
+import 'turn.dart';
 
-/// One thread and its composer, with voice notes through [voice].
+/// A question the chat offers in a new conversation, to tap instead of
+/// typing it.
+class SupportSuggestion {
+  const SupportSuggestion(this.text, {this.icon = Icons.chat_bubble_outline});
+
+  final String text;
+  final IconData icon;
+}
+
+/// One thread and its composer, with voice notes through [voice]. An empty
+/// one greets with [hello], [intro] and the [suggestions].
 class SupportThreadView extends StatefulWidget {
   const SupportThreadView({
     super.key,
     required this.controller,
     required this.voice,
     required this.lang,
-    required this.onBack,
-    this.onRequests,
+    required this.text,
+    this.hello,
+    this.intro,
+    this.suggestions = const [],
   });
 
   final SupportChatController controller;
   final SupportVoice voice;
   final String lang;
-  final VoidCallback onBack;
 
-  /// Opens the user's requests; its button shows when the server lists them.
-  final VoidCallback? onRequests;
+  /// What the user is writing; it outlives this view.
+  final TextEditingController text;
+  final String? hello;
+  final String? intro;
+  final List<SupportSuggestion> suggestions;
 
   @override
   State<SupportThreadView> createState() => _SupportThreadViewState();
 }
 
 class _SupportThreadViewState extends State<SupportThreadView> with WidgetsBindingObserver {
-  final _text = TextEditingController();
+  TextEditingController get _text => widget.text;
+  final _scroll = ScrollController();
+  final _growth = _Growth();
+
+  /// The newest message is out of sight.
+  final _above = ValueNotifier(false);
   late final _focus = FocusNode(onKeyEvent: _onKey);
 
   /// The message whose questions the user closed without answering.
@@ -56,6 +79,7 @@ class _SupportThreadViewState extends State<SupportThreadView> with WidgetsBindi
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _scroll.addListener(() => _above.value = _scroll.offset > _nearEnd);
     final life = WidgetsBinding.instance.lifecycleState;
     widget.controller.viewing = life == null || life == AppLifecycleState.resumed;
   }
@@ -78,19 +102,27 @@ class _SupportThreadViewState extends State<SupportThreadView> with WidgetsBindi
     WidgetsBinding.instance.removeObserver(this);
     widget.controller.viewing = false;
     widget.voice.leaveThread();
-    _text.dispose();
+    _scroll.dispose();
+    _above.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  bool get _canSend => widget.controller.config != null && widget.controller.checkText(_text.text) == null;
+  bool get _canSend =>
+      widget.controller.config != null &&
+      widget.controller.turn == null &&
+      widget.controller.checkText(_text.text) == null;
 
   void _send() {
     if (!_canSend) return;
     final text = _text.text;
     _text.clear();
-    setState(() {});
+    _ask(text);
+  }
+
+  void _ask(String text) {
     unawaited(widget.controller.send(text));
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   /// Enter sends and Shift+Enter starts a new line. Enter that ends an input
@@ -140,69 +172,156 @@ class _SupportThreadViewState extends State<SupportThreadView> with WidgetsBindi
   Widget build(BuildContext context) {
     final c = widget.controller;
     final ticket = c.current;
-    final theme = Theme.of(context);
     final open = c.openQuestions;
-    final asked = open == null || open.id == _closedQuestions ? null : open;
+    final asked = open == null || open.id == _closedQuestions || c.turn != null ? null : open;
+    final turn = c.turn;
+    final empty = c.thread.isEmpty && turn == null && ticket == null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            IconButton(icon: const BackButtonIcon(), tooltip: t('back'), onPressed: widget.onBack),
-            Expanded(
-              child: Text(
-                ticket?.subject ?? t('new_conversation'),
-                style: theme.textTheme.titleMedium,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (widget.onRequests != null && c.config?.requests == true)
-              IconButton(icon: const Icon(Icons.checklist), tooltip: t('requests'), onPressed: widget.onRequests),
-            if (ticket != null && !ticket.isLive)
-              TextButton(onPressed: _asking ? null : _talkToPerson, child: Text(t('human'))),
-          ],
-        ),
-        if (c.loading) const LinearProgressIndicator(),
+        if (c.loading) const LinearProgressIndicator(minHeight: 2),
         Expanded(
-          // Reversed, so it opens at the newest entry and stays there as
-          // entries arrive.
-          child: ListView(
-            reverse: true,
-            padding: const EdgeInsets.all(12),
-            children: [
-              if (asked != null)
-                SupportQuestionCard(
-                  key: ValueKey('questions-${asked.id}'),
-                  questions: asked.questions,
-                  lang: widget.lang,
-                  maxLength: c.config?.maxMessageLen,
-                  onAnswer: (text) => unawaited(c.send(text)),
-                  onClose: () => setState(() => _closedQuestions = asked.id),
-                ),
-              for (final e in c.thread.reversed)
-                // The card asks the questions while they are open.
-                if (asked == null || e.message?.id != asked.id || asked.intro.isNotEmpty)
-                  _EntryView(
-                    introOnly: asked != null && e.message?.id == asked.id,
-                    key: ValueKey(e.key),
-                    entry: e,
-                    tick: c.tickOf(e),
-                    voice: widget.voice,
-                    lang: widget.lang,
-                    maxMessageLen: c.config?.maxMessageLen,
-                    onRetry: () => unawaited(_retry(e)),
-                  ),
-            ],
-          ),
+          child: empty
+              ? (c.loading ? const SizedBox.shrink() : _greeting(context))
+              : Stack(children: [
+                  Positioned.fill(child: _messages(c, turn, asked)),
+                  PositionedDirectional(bottom: 8, start: 0, end: 0, child: Center(child: _jump(context))),
+                ]),
         ),
         // Off while a SupportGuide runs the walk in this app.
         if (c.walkNotice) _Notice(t('walk_web')),
         if (ticket != null && ticket.isClosed) _Notice(t('resolved')),
         if (ticket != null && c.connectionKnown && !c.connected && !c.streamEnded) _Notice(t('reconnecting')),
         if (c.error != null) SupportErrorLine(controller: c, lang: widget.lang),
-        ListenableBuilder(listenable: widget.voice, builder: (context, _) => _composer(theme)),
+        ListenableBuilder(
+          listenable: Listenable.merge([widget.voice, _text, _focus]),
+          builder: (context, _) => _composer(Theme.of(context)),
+        ),
       ],
+    );
+  }
+
+  // Reversed, so it opens at the newest entry and stays there as entries
+  // arrive.
+  Widget _messages(SupportChatController c, SupportTurn? turn, SupportMessage? asked) {
+    final last = c.thread.where((e) => !(e.message?.isSystem ?? false)).lastOrNull;
+    // Ticks tell whether a person saw a message: the assistant always does.
+    final person = (c.current?.isLive ?? false) || c.thread.any((e) => e.message?.isAgent ?? false);
+    final question = c.lastQuestion;
+    return ListView(
+      controller: _scroll,
+      reverse: true,
+      physics: _HoldPlacePhysics(_growth),
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+      children: [
+        if (asked != null)
+          SupportQuestionCard(
+            key: ValueKey('questions-${asked.id}'),
+            questions: asked.questions,
+            lang: widget.lang,
+            maxLength: c.config?.maxMessageLen,
+            onAnswer: _ask,
+            onClose: () => setState(() => _closedQuestions = asked.id),
+          ),
+        if (c.unanswered != null)
+          _NoAnswer(
+            reason: t(c.unansweredError is GoLaravelNetworkError ? 'dropped' : 'error'),
+            lang: widget.lang,
+            onRetry: () => unawaited(c.askAgain()),
+          ),
+        if (turn != null && !turn.answered)
+          _Growing(
+            key: ObjectKey(turn),
+            growth: _growth,
+            child: Padding(padding: const EdgeInsets.only(top: 16), child: _LiveAnswer(turn, lang: widget.lang)),
+          ),
+        for (final e in c.thread.reversed)
+          // The card asks the questions while they are open.
+          if (asked == null || e.message?.id != asked.id || asked.intro.isNotEmpty || e.work != null)
+            _EntryView(
+              introOnly: asked != null && e.message?.id == asked.id,
+              key: ValueKey(e.key),
+              entry: e,
+              tick: person ? c.tickOf(e) : null,
+              voice: widget.voice,
+              lang: widget.lang,
+              maxMessageLen: c.config?.maxMessageLen,
+              onRetry: () => unawaited(_retry(e)),
+              onAgain: identical(e, last) && turn == null && c.unanswered == null && question != null
+                  ? () => _ask(question)
+                  : null,
+            ),
+      ],
+    );
+  }
+
+  Widget _jump(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ValueListenableBuilder(
+      valueListenable: _above,
+      builder: (context, above, _) => !above
+          ? const SizedBox.shrink()
+          : Material(
+              color: scheme.surface,
+              elevation: 3,
+              shape: CircleBorder(side: BorderSide(color: scheme.outlineVariant)),
+              child: IconButton(
+                icon: const Icon(Icons.arrow_downward, size: 20),
+                tooltip: t('jump'),
+                onPressed: () => _scroll.jumpTo(0),
+              ),
+            ),
+    );
+  }
+
+  /// What a new conversation shows: a question, what the chat can do, and
+  /// what others ask.
+  Widget _greeting(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // The app's words may be in another language than the chat: they keep
+    // their own direction, on the chat's side.
+    final align = Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
+    Text say(String text, TextStyle? style) =>
+        Text(text, style: style, textAlign: align, textDirection: directionOf(text));
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight > 20 ? box.maxHeight - 20 : 0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: say(
+                  widget.hello ?? t('hello'),
+                  theme.textTheme.titleLarge?.copyWith(fontSize: 23, height: 1.2, fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(height: 6),
+              say(widget.intro ?? t('intro'),
+                  theme.textTheme.bodyMedium?.copyWith(fontSize: 15, color: scheme.onSurfaceVariant)),
+              const SizedBox(height: 16),
+              for (final s in widget.suggestions)
+                InkWell(
+                  onTap: widget.controller.config == null ? null : () => _ask(s.text),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: scheme.outlineVariant))),
+                    child: Row(children: [
+                      Icon(s.icon, size: 20, color: scheme.primary),
+                      const SizedBox(width: 12),
+                      Expanded(child: say(s.text, theme.textTheme.bodyMedium?.copyWith(fontSize: 15))),
+                    ]),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -215,55 +334,243 @@ class _SupportThreadViewState extends State<SupportThreadView> with WidgetsBindi
     final tooLong = c.checkText(_text.text) == LimitProblem.tooLong;
     final error = TextStyle(color: theme.colorScheme.error);
     final problem = voice.problem;
+    final scheme = theme.colorScheme;
+    final turn = c.turn;
+    final ticket = c.current;
+    const none = InputBorder.none;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (tooLong) Text(t('too_long').replaceAll('{max}', '$max'), style: error),
-          if (problem != null) Text(t(problem), style: error),
-          Row(
-            children: [
-              Expanded(
-                child: recording
-                    ? Text(_clock(voice.elapsed), style: theme.textTheme.bodyLarge)
-                    : TextField(
-                        controller: _text,
-                        focusNode: _focus,
-                        enabled: c.config != null,
-                        minLines: 1,
-                        maxLines: 5,
-                        keyboardType: TextInputType.multiline,
-                        textInputAction: _action,
-                        decoration: InputDecoration(hintText: t('placeholder')),
-                        onChanged: (_) => setState(() {}),
-                        onSubmitted: (_) => _send(),
-                      ),
-              ),
-              if (recording)
-                IconButton(
-                  icon: const Icon(Icons.stop),
-                  tooltip: t('stop'),
-                  onPressed: () => unawaited(voice.stopRecording()),
-                )
-              else if (voice.micFor(c))
-                IconButton(
-                  icon: const Icon(Icons.mic),
-                  tooltip: t('record'),
-                  onPressed: voice.busy ? null : () => unawaited(voice.startRecording(c)),
-                ),
-              const SizedBox(width: 8),
-              FilledButton(onPressed: _canSend && !recording ? _send : null, child: Text(t('send'))),
-            ],
-          ),
-          // The counter shows within 10 % of the limit.
-          if (max != null && length * 10 >= max * 9)
-            Text(
-              '$length/$max',
-              textAlign: TextAlign.end,
-              style: theme.textTheme.bodySmall?.copyWith(color: tooLong ? theme.colorScheme.error : null),
+          if (tooLong)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              child: Text(t('too_long').replaceAll('{max}', '$max'), style: error),
             ),
+          if (problem != null)
+            Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 6), child: Text(t(problem), style: error)),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _focus.requestFocus,
+            child: Container(
+              // The border's width changes, not the field's size.
+              padding: EdgeInsets.all(_focus.hasFocus ? 4 : 5),
+              decoration: BoxDecoration(
+                color: scheme.surface,
+                border: Border.all(
+                    color: _focus.hasFocus ? scheme.primary : scheme.outlineVariant, width: _focus.hasFocus ? 2 : 1),
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (recording)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 9, 10, 4),
+                      child: Text(_clock(voice.elapsed), style: theme.textTheme.bodyLarge),
+                    )
+                  else
+                    TextField(
+                      controller: _text,
+                      focusNode: _focus,
+                      enabled: c.config != null,
+                      minLines: 1,
+                      maxLines: 5,
+                      textDirection: directionOf(_text.text),
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: _action,
+                      style: theme.textTheme.bodyLarge?.copyWith(fontSize: 16, height: 1.4),
+                      decoration: InputDecoration(
+                        hintText: t('placeholder'),
+                        hintStyle: theme.textTheme.bodyLarge
+                            ?.copyWith(fontSize: 16, height: 1.4, color: scheme.onSurfaceVariant),
+                        isDense: true,
+                        filled: false,
+                        contentPadding: const EdgeInsets.fromLTRB(10, 9, 10, 4),
+                        border: none,
+                        enabledBorder: none,
+                        focusedBorder: none,
+                        disabledBorder: none,
+                      ),
+                      onEditingComplete: () {}, // keeps the focus for the next message
+                      onSubmitted: (_) => _send(),
+                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: ticket != null && !ticket.isLive
+                              ? TextButton.icon(
+                                  onPressed: _asking ? null : _talkToPerson,
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: scheme.onSurfaceVariant,
+                                    minimumSize: const Size(0, 44),
+                                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  icon: const Icon(Icons.person_outline, size: 20),
+                                  label: Text(t('human'), overflow: TextOverflow.ellipsis),
+                                )
+                              : const SizedBox(height: 44),
+                        ),
+                      ),
+                      // The counter shows within 10 % of the limit.
+                      if (max != null && length * 10 >= max * 9)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text(
+                            '$length/$max',
+                            style: theme.textTheme.bodySmall?.copyWith(color: tooLong ? scheme.error : null),
+                          ),
+                        ),
+                      if (recording)
+                        IconButton(
+                          icon: const Icon(Icons.stop),
+                          color: scheme.error,
+                          tooltip: t('stop'),
+                          onPressed: () => unawaited(voice.stopRecording()),
+                        )
+                      else if (voice.micFor(c))
+                        IconButton(
+                          icon: const Icon(Icons.mic_none),
+                          tooltip: t('record'),
+                          onPressed: voice.busy || turn != null ? null : () => unawaited(voice.startRecording(c)),
+                        ),
+                      const SizedBox(width: 4),
+                      IconButton.filled(
+                        key: const Key('support-send'),
+                        constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+                        icon: Icon(turn == null ? Icons.arrow_upward : Icons.stop_rounded, size: 22),
+                        tooltip: t(turn == null ? 'send' : 'stop_reply'),
+                        onPressed: turn == null
+                            ? (_canSend && !recording ? _send : null)
+                            : (turn.stopping ? null : () => unawaited(c.stop())),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// This close to the newest message, the thread follows it.
+const _nearEnd = 60.0;
+
+/// How much the answer being written grew since the thread was last laid out.
+class _Growth {
+  double? height;
+  double by = 0;
+}
+
+/// Reports its child's growth to [growth].
+class _Growing extends SingleChildRenderObjectWidget {
+  const _Growing({super.key, required this.growth, required super.child});
+
+  final _Growth growth;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderGrowing(growth..height = null);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderGrowing renderObject) => renderObject.growth = growth;
+}
+
+class _RenderGrowing extends RenderProxyBox {
+  _RenderGrowing(this.growth);
+
+  _Growth growth;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final was = growth.height;
+    if (was != null) growth.by += size.height - was;
+    growth.height = size.height;
+  }
+}
+
+/// Keeps what the user reads in its place while the answer below grows. At
+/// the end of the thread it stays at the end.
+class _HoldPlacePhysics extends ScrollPhysics {
+  const _HoldPlacePhysics(this.growth, {super.parent});
+
+  final _Growth growth;
+
+  @override
+  _HoldPlacePhysics applyTo(ScrollPhysics? ancestor) => _HoldPlacePhysics(growth, parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    final by = growth.by;
+    growth.by = 0;
+    if (by != 0 && oldPosition.pixels > _nearEnd) return newPosition.pixels + by;
+    return super.adjustPositionForNewDimensions(
+        oldPosition: oldPosition, newPosition: newPosition, isScrolling: isScrolling, velocity: velocity);
+  }
+}
+
+/// The assistant at work: its steps, then the answer as it is written.
+class _LiveAnswer extends StatelessWidget {
+  const _LiveAnswer(this.turn, {required this.lang});
+
+  final SupportTurn turn;
+  final String lang;
+
+  @override
+  Widget build(BuildContext context) {
+    final work = turn.work;
+    if (turn.text.isEmpty) return SupportStepList(turn.steps, working: true);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (work != null) SupportWorkLine(work, lang: lang),
+        SupportAnswerText(turn.text, writing: true),
+      ],
+    );
+  }
+}
+
+/// Stands where the answer would be, when it did not arrive.
+class _NoAnswer extends StatelessWidget {
+  const _NoAnswer({required this.reason, required this.lang, required this.onRetry});
+
+  final String reason;
+  final String lang;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final error = theme.colorScheme.error;
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Container(
+        margin: const EdgeInsets.only(top: 16),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(border: Border.all(color: error), borderRadius: BorderRadius.circular(14)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(supportText(lang, 'no_reply'),
+                style: theme.textTheme.bodyMedium?.copyWith(color: error, fontWeight: FontWeight.w600)),
+            Text(reason),
+            const SizedBox(height: 10),
+            FilledButton(onPressed: onRetry, child: Text(supportText(lang, 'retry'))),
+          ],
+        ),
       ),
     );
   }
@@ -272,8 +579,9 @@ class _SupportThreadViewState extends State<SupportThreadView> with WidgetsBindi
 /// Seconds as `m:ss`, e.g. `1:05`.
 String _clock(int seconds) => '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
 
-/// One line of the thread: who sent it, what it says, a voice note's play
-/// control, and for a failed send why and a Retry.
+/// One entry of the thread: the user's words in a bubble at the end, a
+/// person's in one at the start, the assistant's across the whole width; a
+/// voice note's play control; and for a failed send why, and a Retry.
 class _EntryView extends StatelessWidget {
   const _EntryView({
     super.key,
@@ -283,6 +591,7 @@ class _EntryView extends StatelessWidget {
     required this.maxMessageLen,
     required this.onRetry,
     this.tick,
+    this.onAgain,
     this.introOnly = false,
   });
 
@@ -294,6 +603,9 @@ class _EntryView extends StatelessWidget {
   final String lang;
   final int? maxMessageLen;
   final VoidCallback onRetry;
+
+  /// Asks the question before this answer once more; null without a button.
+  final VoidCallback? onAgain;
 
   /// Shows only what the message says before its questions.
   final bool introOnly;
@@ -344,46 +656,147 @@ class _EntryView extends StatelessWidget {
     final mine = m == null || m.isUser;
     final failed = entry.state == EntryState.failed;
     final reason = failed ? _reason() : null;
-    final error = TextStyle(color: theme.colorScheme.error);
-    return Align(
-      alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        constraints: const BoxConstraints(maxWidth: 480),
-        decoration: BoxDecoration(
-          color: mine ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Opacity(
-          opacity: entry.state == EntryState.sending ? 0.6 : 1,
-          // As wide as the text, with the ticks at its end.
-          child: IntrinsicWidth(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(_sender(m), style: theme.textTheme.labelSmall),
-                if (m != null && m.hasAudio)
-                  _PlayControl(voice: voice, recordingId: m.recordingId!, lang: lang)
-                else if (m == null && entry.audio != null)
-                  const Icon(Icons.mic, size: 20),
-                Text(_content(m)),
-                if (tick != null)
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: SupportTickMark(tick!, label: supportText(lang, 'tick_${tick!.name}')),
-                  ),
-                if (failed) ...[
-                  Text(t('failed'), style: error),
-                  if (reason != null) Text(reason, style: error),
-                  TextButton(onPressed: onRetry, child: Text(t('retry'))),
-                ],
-              ],
-            ),
+    final scheme = theme.colorScheme;
+    final error = theme.textTheme.bodySmall?.copyWith(color: scheme.error);
+    final content = _content(m);
+    final work = entry.work;
+    final spoken = m != null && m.hasAudio ? _PlayControl(voice: voice, recordingId: m.recordingId!, lang: lang) : null;
+    if (m != null && m.isAi) {
+      return Semantics(
+        label: _sender(m),
+        container: true,
+        // Read out once it is all there, not word by word.
+        liveRegion: work != null,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (work != null) SupportWorkLine(work, lang: lang),
+              if (spoken != null) spoken,
+              if (content.isNotEmpty) SupportAnswerText(content),
+              if (!introOnly && m.questions.isEmpty) _Actions(text: content, lang: lang, onAgain: onAgain),
+            ],
           ),
         ),
+      );
+    }
+    const round = Radius.circular(18), tail = Radius.circular(5);
+    final tint = mine
+        ? Color.alphaBlend(scheme.primary.withAlpha(theme.brightness == Brightness.dark ? 64 : 30), scheme.surface)
+        : (theme.brightness == Brightness.dark ? const Color(0xFF143524) : const Color(0xFFE7F6EC));
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              label: mine ? _sender(m) : null,
+              container: true,
+              child: Opacity(
+                opacity: entry.state == EntryState.sending && m == null ? 0.6 : 1,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  constraints: BoxConstraints(maxWidth: box.maxWidth * 0.84),
+                  decoration: BoxDecoration(
+                    color: tint,
+                    borderRadius: BorderRadiusDirectional.only(
+                      topStart: round,
+                      topEnd: round,
+                      bottomStart: mine ? round : tail,
+                      bottomEnd: mine ? tail : round,
+                    ),
+                  ),
+                  // As wide as the text, with the ticks at its end.
+                  child: IntrinsicWidth(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!mine)
+                          Text(_sender(m),
+                              style: theme.textTheme.bodySmall?.copyWith(fontSize: 13, fontWeight: FontWeight.w600)),
+                        if (spoken != null) spoken,
+                        if (m == null && entry.audio != null) const Icon(Icons.mic, size: 20),
+                        if (content.isNotEmpty)
+                          Text(content,
+                              textDirection: directionOf(content),
+                              style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.45)),
+                        if (tick != null)
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: SupportTickMark(tick!, label: supportText(lang, 'tick_${tick!.name}')),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (failed) ...[
+              const SizedBox(height: 4),
+              Text(t('failed'), style: error?.copyWith(fontWeight: FontWeight.w600)),
+              if (reason != null) Text(reason, style: error, textAlign: TextAlign.end),
+              TextButton(onPressed: onRetry, child: Text(t('retry'))),
+            ],
+          ],
+        ),
       ),
+    );
+  }
+}
+
+/// What the user can do with an answer.
+class _Actions extends StatefulWidget {
+  const _Actions({required this.text, required this.lang, this.onAgain});
+
+  final String text;
+  final String lang;
+  final VoidCallback? onAgain;
+
+  @override
+  State<_Actions> createState() => _ActionsState();
+}
+
+class _ActionsState extends State<_Actions> {
+  Timer? _copied;
+
+  @override
+  void dispose() {
+    _copied?.cancel();
+    super.dispose();
+  }
+
+  void _copy() {
+    unawaited(Clipboard.setData(ClipboardData(text: widget.text)));
+    _copied?.cancel();
+    setState(() => _copied = Timer(const Duration(seconds: 2), () => setState(() => _copied = null)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    String t(String key) => supportText(widget.lang, key);
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    final copied = _copied != null;
+    return Transform.translate(
+      // The icons, not their touch areas, line up with the text.
+      offset: Offset(Directionality.of(context) == TextDirection.rtl ? 12 : -12, 0),
+      child: Row(children: [
+        IconButton(
+          icon: Icon(copied ? Icons.check : Icons.copy_rounded, size: 18),
+          color: color,
+          tooltip: t(copied ? 'copied' : 'copy'),
+          onPressed: _copy,
+        ),
+        if (widget.onAgain != null)
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded, size: 20),
+            color: color,
+            tooltip: t('again'),
+            onPressed: widget.onAgain,
+          ),
+      ]),
     );
   }
 }
@@ -398,20 +811,23 @@ class _SystemLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Center(
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        constraints: const BoxConstraints(maxWidth: 480),
-        decoration: BoxDecoration(
-          border: Border.all(color: theme.colorScheme.outlineVariant),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-        ),
+    final line = Expanded(child: Divider(color: theme.colorScheme.outlineVariant));
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: LayoutBuilder(
+        builder: (context, box) => Row(children: [
+          line,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            constraints: BoxConstraints(maxWidth: box.maxWidth * 0.8),
+            child: Text(
+              text,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14, color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          line,
+        ]),
       ),
     );
   }

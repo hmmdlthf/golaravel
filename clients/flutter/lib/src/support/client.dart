@@ -2,6 +2,7 @@
 // in with bearer tokens. UI-free; SupportChat is built on it.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -13,6 +14,7 @@ import '../features.dart' show HeadersBuilder;
 import '../http_json.dart';
 import 'events.dart';
 import 'models.dart';
+import 'turn.dart';
 
 /// Talks to the support chat routes mounted at [baseUrl].
 ///
@@ -89,31 +91,62 @@ class SupportClient {
 
   /// Starts a conversation with [message]; [language] (e.g. `ar`) is the
   /// ticket's language. The result carries the whole new ticket.
-  Future<SendResult> createTicket(String message, {String? language}) async => _sent(
-      await _json('POST', '/tickets', {'message': message, if (language != null) 'language': language}));
+  ///
+  /// With [onProgress] the server also reports what the assistant does and
+  /// the answer as it is written; a server that cannot answers as usual, and
+  /// nothing is reported. The answer may then take as long as it needs:
+  /// [timeout] is for each silence, not for the whole. Completing [abort]
+  /// drops the connection; the server finishes the answer all the same.
+  Future<SendResult> createTicket(
+    String message, {
+    String? language,
+    void Function(SupportProgress)? onProgress,
+    Future<void>? abort,
+  }) =>
+      _turn('/tickets', {'message': message, if (language != null) 'language': language}, onProgress, abort);
 
-  /// Sends [message] to the ticket.
-  Future<SendResult> sendMessage(String ticketId, String message) async =>
-      _sent(await _json('POST', '/tickets/${pathSegment(ticketId)}/messages', {'message': message}));
+  /// Sends [message] to the ticket. [onProgress] and [abort] are as for
+  /// [createTicket].
+  Future<SendResult> sendMessage(
+    String ticketId,
+    String message, {
+    void Function(SupportProgress)? onProgress,
+    Future<void>? abort,
+  }) =>
+      _turn('/tickets/${pathSegment(ticketId)}/messages', {'message': message}, onProgress, abort);
 
   /// Sends a voice note. The server transcribes it; a 503 `voice_unavailable`
   /// error carries the server's notice as its message. An [audio] whose
-  /// `mimeType` is not a media type throws [ArgumentError].
-  Future<SendResult> sendVoice(String ticketId, RecordedAudio audio, {String? language}) async {
+  /// `mimeType` is not a media type throws [ArgumentError]. [onProgress] and
+  /// [abort] are as for [createTicket].
+  Future<SendResult> sendVoice(
+    String ticketId,
+    RecordedAudio audio, {
+    String? language,
+    void Function(SupportProgress)? onProgress,
+    Future<void>? abort,
+  }) async {
     final MediaType type;
     try {
       type = MediaType.parse(audio.mimeType);
     } on FormatException {
       throw ArgumentError.value(audio.mimeType, 'audio.mimeType', 'not a media type');
     }
-    final req = http.MultipartRequest('POST', _url('/tickets/${pathSegment(ticketId)}/voice'))
+    final req = http.AbortableMultipartRequest('POST', _url('/tickets/${pathSegment(ticketId)}/voice'),
+        abortTrigger: abort)
       ..headers.addAll(await _requestHeaders())
       ..fields['duration'] = (audio.duration.inMicroseconds / Duration.microsecondsPerSecond).toString()
       ..files.add(http.MultipartFile.fromBytes('audio', audio.bytes,
           filename: 'voice.${type.subtype}', contentType: type));
     if (language != null) req.fields['language'] = language;
-    return _sent(decodeJson(await _send(req)));
+    return _follow(req, onProgress);
   }
+
+  /// Stops the answer being written on the ticket; what is written of it
+  /// stays. False when there was none to stop: it is finished, or another of
+  /// the server's processes writes it.
+  Future<bool> stopReply(String ticketId) async =>
+      (await _json('POST', '/tickets/${pathSegment(ticketId)}/stop'))['stopped'] == true;
 
   /// Hands the ticket to a person.
   Future<SupportTicket> requestHuman(String ticketId) async =>
@@ -198,6 +231,82 @@ class SupportClient {
     return resp.stream;
   }
 
+  Future<SendResult> _turn(String path, Map<String, Object?> body, void Function(SupportProgress)? onProgress,
+      Future<void>? abort) async {
+    final json = await jsonRequest(_headers, 'POST', _url(path), body);
+    return _follow(
+        http.AbortableRequest('POST', json.url, abortTrigger: abort)
+          ..headers.addAll(json.headers)
+          ..bodyBytes = json.bodyBytes,
+        onProgress);
+  }
+
+  /// Sends [req], which starts a turn, and reports to [onProgress] until the
+  /// server says how it ended.
+  Future<SendResult> _follow(http.BaseRequest req, void Function(SupportProgress)? onProgress) async {
+    if (onProgress == null) return _sent(decodeJson(await _send(req)));
+    req.headers['Accept'] = 'text/event-stream';
+    final http.StreamedResponse resp;
+    try {
+      resp = await _client.send(req).timeout(timeout);
+    } catch (err) {
+      throw GoLaravelNetworkError(err);
+    }
+    if (!(resp.headers['content-type'] ?? '').startsWith('text/event-stream')) {
+      final http.Response whole;
+      try {
+        whole = await http.Response.fromStream(resp).timeout(timeout);
+      } catch (err) {
+        throw GoLaravelNetworkError(err);
+      }
+      return _sent(decodeJson(whole));
+    }
+    final events = StreamIterator(parseSse(resp.stream.timeout(timeout)));
+    try {
+      while (true) {
+        final bool more;
+        try {
+          more = await events.moveNext();
+        } catch (err) {
+          throw GoLaravelNetworkError(err);
+        }
+        if (!more) throw GoLaravelNetworkError('the answer ended early');
+        final e = events.current;
+        final json = parseJson(() => (jsonDecode(e.data) as Map).cast<String, dynamic>());
+        if (e.event == 'done') return _sent(json);
+        if (e.event == 'error') {
+          throw GoLaravelHttpError(500, json['error'] as String? ?? 'http_error', json['notice'] as String? ?? '');
+        }
+        final p = parseJson(() => _progress(e.event, json));
+        if (p != null) onProgress(p);
+      }
+    } finally {
+      unawaited(events.cancel());
+    }
+  }
+
+  /// The progress event [event] carries; null for one this version does not
+  /// know.
+  static SupportProgress? _progress(String event, Map<String, dynamic> json) {
+    switch (event) {
+      case 'message':
+        final t = json['ticket'] as Map;
+        return SupportStored(
+          message: SupportMessage.fromJson((json['message'] as Map).cast<String, dynamic>()),
+          ticketId: t['id'] as String,
+          mode: t['mode'] as String? ?? '',
+          status: t['status'] as String? ?? '',
+        );
+      case 'step':
+        return SupportStep(json['kind'] as String? ?? '', json['label'] as String? ?? '');
+      case 'text':
+        return SupportText(json['text'] as String? ?? '');
+      case 'clear':
+        return const SupportTextCleared();
+    }
+    return null;
+  }
+
   Future<http.Response> _send(http.BaseRequest req) => sendRequest(_client, req, timeout);
 
   static SupportTicket _ticket(Map<String, dynamic> json) {
@@ -207,5 +316,4 @@ class SupportClient {
   }
 
   static SendResult _sent(Map<String, dynamic> json) => parseJson(() => SendResult.fromJson(json));
-
 }

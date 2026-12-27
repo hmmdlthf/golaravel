@@ -31,11 +31,6 @@ Future<void> pumpVoice(
   await tester.pumpAndSettle();
 }
 
-Future<void> openT1(WidgetTester tester) async {
-  await tester.tap(find.text('Printer jams'));
-  await tester.pumpAndSettle();
-}
-
 SupportConfig voiceConfig({bool voice = true, double maxSeconds = 60}) =>
     SupportConfig(maxMessageLen: 4000, maxRecordingBytes: 1000, maxRecordingSeconds: maxSeconds, voice: voice);
 
@@ -87,8 +82,6 @@ void main() {
     final srv = FakeSupportClient();
     final rec = FakeVoiceRecorder();
     await pumpVoice(tester, srv, rec);
-    await tester.tap(find.text('New conversation'));
-    await tester.pumpAndSettle();
     expect(find.byTooltip(record), findsNothing);
 
     srv.answers.add(SendResult(
@@ -98,7 +91,7 @@ void main() {
     ));
     await tester.enterText(find.byType(TextField), 'My printer jams');
     await tester.pump(); // Send turns on once the text is in
-    await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+    await tester.tap(sendButton);
     await tester.pumpAndSettle();
     expect(find.byTooltip(record), findsOneWidget); // the conversation exists now
   });
@@ -132,7 +125,7 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    await openT1(tester);
+    await openT1(tester, lang: 'de');
 
     await tester.tap(find.byTooltip('Sprachnachricht aufnehmen'));
     await tester.pump();
@@ -218,8 +211,6 @@ void main() {
     expect(find.byTooltip(record), findsNothing);
 
     // For the rest of the widget's life, in every thread.
-    await tester.tap(find.byTooltip('Back'));
-    await tester.pumpAndSettle();
     await openT1(tester);
     expect(find.byTooltip(record), findsNothing);
   });
@@ -241,7 +232,7 @@ void main() {
     await openT1(tester);
     await tester.tap(find.byTooltip(record));
     await tester.pump();
-    await tester.tap(find.byTooltip('Back'));
+    await tester.tap(find.byTooltip('Earlier chats'));
     await tester.pumpAndSettle();
     expect(rec.calls, contains('cancel'));
     expect(rec.calls, isNot(contains('stop')));
@@ -278,8 +269,6 @@ void main() {
     );
     expect(find.byTooltip(record), findsNothing);
 
-    await tester.tap(find.byTooltip('Back'));
-    await tester.pumpAndSettle();
     await openT1(tester);
     expect(find.byTooltip(record), findsNothing);
     expect(rec.calls.where((s) => s == 'permission'), hasLength(1));
@@ -297,7 +286,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip(stopRecording));
     await tester.pump(); // stop is pending
-    final mic = find.widgetWithIcon(IconButton, Icons.mic);
+    final mic = find.widgetWithIcon(IconButton, Icons.mic_none);
     expect(tester.widget<IconButton>(mic).onPressed, isNull);
     await tester.tap(mic, warnIfMissed: false);
     await tester.pump();
@@ -322,13 +311,11 @@ void main() {
     await tester.tap(find.byTooltip(stopRecording));
     await tester.pump(); // stop is pending
 
-    await tester.tap(find.byTooltip('Back'));
-    await tester.pumpAndSettle();
     await openT1(tester);
     gate.complete();
     await tester.pumpAndSettle();
     expect(find.text('Something went wrong. Please try again.'), findsNothing);
-    final mic = find.widgetWithIcon(IconButton, Icons.mic);
+    final mic = find.widgetWithIcon(IconButton, Icons.mic_none);
     expect(tester.widget<IconButton>(mic).onPressed, isNotNull);
   });
 
@@ -356,7 +343,7 @@ void main() {
     expect(player.played, hasLength(1));
     expect(player.stops, 0);
 
-    await tester.tap(find.byTooltip('Back'));
+    await tester.tap(find.byTooltip('Earlier chats'));
     await tester.pumpAndSettle();
     expect(player.stops, 1);
   });

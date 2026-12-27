@@ -26,27 +26,20 @@ Future<FakeSupportClient> pumpChat(WidgetTester tester, FakeSupportClient srv, {
   return srv;
 }
 
-/// Opens ticket T1 from the list.
-Future<void> openT1(WidgetTester tester) async {
-  await tester.tap(find.text('Printer jams'));
-  await tester.pumpAndSettle();
-}
-
 Future<void> type(WidgetTester tester, String text) async {
   await tester.enterText(find.byType(TextField), text);
   await tester.pump();
 }
 
 Future<void> tapSend(WidgetTester tester) async {
-  await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+  await tester.tap(sendButton);
   await tester.pumpAndSettle();
 }
 
-VoidCallback? sendButton(WidgetTester tester) =>
-    tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Send')).onPressed;
+VoidCallback? sends(WidgetTester tester) => tester.widget<IconButton>(sendButton).onPressed;
 
 void main() {
-  testWidgets('shows list then opens thread', (tester) async {
+  testWidgets('opens on a new chat; an earlier one opens from the list', (tester) async {
     final srv = FakeSupportClient()
       ..list = [aTicket()]
       ..stored = aTicket(messages: [
@@ -55,29 +48,28 @@ void main() {
       ]);
     await pumpChat(tester, srv);
     expect(srv.calls, ['config', 'tickets']);
-    expect(find.text('Conversations'), findsOneWidget);
-    expect(find.text('New conversation'), findsOneWidget);
-    expect(find.text('Printer jams'), findsOneWidget);
-    expect(find.text('Open'), findsOneWidget); // the status, localized
+    expect(find.text('What are you looking for?'), findsOneWidget); // T1 is weeks old: a new chat
 
-    await openT1(tester);
+    await tester.tap(find.byTooltip('Earlier chats'));
+    await tester.pumpAndSettle();
+    expect(find.text('Earlier chats'), findsOneWidget);
+    expect(find.textContaining('Open'), findsOneWidget); // the status, localized
+    await tester.tap(find.text('Printer jams'));
+    await tester.pumpAndSettle();
     expect(srv.calls, contains('ticket T1'));
     expect(find.text('It jams'), findsOneWidget);
     expect(find.text('Try this'), findsOneWidget);
-    expect(find.text('You'), findsOneWidget);
-    expect(find.text('Assistant'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^You')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Assistant')), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Back'));
+    await tester.tap(find.byTooltip('New chat'));
     await tester.pumpAndSettle();
-    expect(find.text('Conversations'), findsOneWidget);
+    expect(find.text('What are you looking for?'), findsOneWidget);
     expect(find.text('It jams'), findsNothing);
   });
 
   testWidgets('sends text and shows reply', (tester) async {
     final srv = await pumpChat(tester, FakeSupportClient());
-    expect(find.text('No conversations yet.'), findsOneWidget);
-    await tester.tap(find.text('New conversation'));
-    await tester.pumpAndSettle();
 
     srv.answers.add(SendResult(
       mode: 'ai',
@@ -101,15 +93,15 @@ void main() {
     await tapSend(tester);
     expect(find.text('hello'), findsOneWidget);
     expect(find.text('Not sent'), findsOneWidget);
-    expect(find.text('No connection. Tap Retry when you are back online.'), findsOneWidget);
+    expect(find.text('No connection. Tap Try again when you are back online.'), findsOneWidget);
 
     srv.answers.add(sent(msg('m1', 'user', content: 'hello')));
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(srv.calls.where((s) => s == 'send T1 hello'), hasLength(2));
     expect(find.text('hello'), findsOneWidget);
     expect(find.text('Not sent'), findsNothing);
-    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Try again'), findsNothing);
   });
 
   testWidgets('rate limited send shows the seconds', (tester) async {
@@ -120,31 +112,29 @@ void main() {
     await tapSend(tester);
     expect(find.text('Not sent'), findsOneWidget);
     expect(find.text('Too many messages. Try again in 30 seconds.'), findsOneWidget);
-    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
   });
 
   testWidgets('blocks over-long text', (tester) async {
     final srv = FakeSupportClient()
       ..cfg = const SupportConfig(maxMessageLen: 10, maxRecordingBytes: 1000, maxRecordingSeconds: 60, voice: false);
     await pumpChat(tester, srv);
-    await tester.tap(find.text('New conversation'));
-    await tester.pumpAndSettle();
-    expect(sendButton(tester), isNull); // empty
+    expect(sends(tester), isNull); // empty
 
     await type(tester, 'abcdefgh'); // 8 of 10: no counter yet
-    expect(sendButton(tester), isNotNull);
+    expect(sends(tester), isNotNull);
     expect(find.text('8/10'), findsNothing);
 
     await type(tester, '👍👍👍👍👍👍👍👍👍👍'); // 10 code points, 20 UTF-16 units
-    expect(sendButton(tester), isNotNull);
+    expect(sends(tester), isNotNull);
     expect(find.text('10/10'), findsOneWidget);
     expect(find.textContaining('too long'), findsNothing);
 
     await type(tester, 'abcdefghijk');
-    expect(sendButton(tester), isNull);
+    expect(sends(tester), isNull);
     expect(find.text('11/10'), findsOneWidget);
     expect(find.text('This message is too long. The limit is 10 characters.'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+    await tester.tap(sendButton);
     await tester.pumpAndSettle();
     expect(srv.calls.where((s) => s.startsWith('create')), isEmpty);
   });
@@ -156,8 +146,6 @@ void main() {
       home: Scaffold(body: SupportChat(client: srv, recorder: FakeVoiceRecorder(), player: FakeVoicePlayer())),
     ));
     await tester.pump();
-    await tester.tap(find.text('New conversation'));
-    await tester.pump();
     expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
     gate.complete();
     await tester.pumpAndSettle();
@@ -166,11 +154,9 @@ void main() {
 
   testWidgets('arabic is rtl', (tester) async {
     await pumpChat(tester, FakeSupportClient(), language: 'ar');
-    expect(find.text('المحادثات'), findsOneWidget);
-    await tester.tap(find.text('محادثة جديدة'));
-    await tester.pumpAndSettle();
-    expect(find.text('إرسال'), findsOneWidget);
-    expect(Directionality.of(tester.element(find.text('إرسال'))), TextDirection.rtl);
+    expect(find.byTooltip('محادثة جديدة'), findsOneWidget);
+    expect(find.byTooltip('إرسال'), findsOneWidget);
+    expect(Directionality.of(tester.element(find.byTooltip('إرسال'))), TextDirection.rtl);
   });
 
   testWidgets('walk shows web line without path', (tester) async {
@@ -295,18 +281,16 @@ void main() {
     final srv = FakeSupportClient()..configErrors.add(GoLaravelNetworkError('down'));
     await pumpChat(tester, srv);
     expect(find.text('Something went wrong. Please try again.'), findsOneWidget);
-    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
 
-    await tester.tap(find.text('New conversation'));
-    await tester.pumpAndSettle();
     expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
     expect(find.text('Something went wrong. Please try again.'), findsOneWidget); // not cleared
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(srv.calls, ['config', 'config', 'tickets']);
     expect(tester.widget<TextField>(find.byType(TextField)).enabled, isTrue);
     expect(find.text('Something went wrong. Please try again.'), findsNothing);
-    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Try again'), findsNothing);
   });
 
   testWidgets('thread opens at the newest message', (tester) async {
@@ -365,7 +349,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(srv.calls, ['config', 'tickets']); // started for us
-    expect(find.text('Unterhaltungen'), findsOneWidget);
+    expect(find.byTooltip('Frühere Unterhaltungen'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     c.addListener(() {}); // throws if disposed
     c.dispose();
@@ -374,7 +358,7 @@ void main() {
   test('every language has every key', () {
     expect(supportLanguages, ['en', 'si', 'ta', 'ar', 'es', 'de']);
     final keys = supportTexts['en']!.keys.toSet();
-    expect(keys, containsAll(['title', 'send', 'human', 'too_long', 'walk_web', 'voice_unavailable']));
+    expect(keys, containsAll(['title', 'send', 'human', 'thinking', 'worked', 'too_long', 'walk_web', 'voice_unavailable']));
     for (final lang in supportLanguages) {
       final texts = supportTexts[lang]!;
       expect(texts.keys.toSet(), keys, reason: lang);
@@ -383,6 +367,7 @@ void main() {
       }
       expect(texts['too_long'], contains('{max}'), reason: lang);
       expect(texts['rate_limited'], contains('{seconds}'), reason: lang);
+      expect(texts['worked'], allOf(contains('{time}'), contains('{steps}')), reason: lang);
       expect(texts['offline'], contains(texts['retry']!), reason: lang); // names the button
     }
     expect(supportTexts.keys.toSet(), supportLanguages.toSet());

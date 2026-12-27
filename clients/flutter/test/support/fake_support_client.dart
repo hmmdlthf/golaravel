@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show Key;
+import 'package:flutter_test/flutter_test.dart';
 import 'package:golaravel/golaravel.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -79,7 +81,19 @@ class FakeSupportClient extends SupportClient {
   final streams = <StreamController<TicketEvent>>[];
   int cancels = 0;
 
-  Future<SendResult> _next() async {
+  /// What the last send reports to: a test calls it as the server would.
+  void Function(SupportProgress)? progress;
+
+  /// Whether stopReply finds an answer to stop.
+  bool stops = true;
+
+  /// The last send's connection was dropped by the caller.
+  bool aborted = false;
+
+  Future<SendResult> _next([void Function(SupportProgress)? onProgress, Future<void>? abort]) async {
+    progress = onProgress;
+    aborted = false;
+    unawaited(abort?.then((_) => aborted = true));
     final a = answers.removeAt(0);
     if (a is SendResult) return a;
     if (a is Future<SendResult>) return a;
@@ -116,21 +130,30 @@ class FakeSupportClient extends SupportClient {
   }
 
   @override
-  Future<SendResult> createTicket(String message, {String? language}) {
+  Future<SendResult> createTicket(String message,
+      {String? language, void Function(SupportProgress)? onProgress, Future<void>? abort}) {
     calls.add('create $message $language');
-    return _next();
+    return _next(onProgress, abort);
   }
 
   @override
-  Future<SendResult> sendMessage(String ticketId, String message) {
+  Future<SendResult> sendMessage(String ticketId, String message,
+      {void Function(SupportProgress)? onProgress, Future<void>? abort}) {
     calls.add('send $ticketId $message');
-    return _next();
+    return _next(onProgress, abort);
   }
 
   @override
-  Future<SendResult> sendVoice(String ticketId, RecordedAudio audio, {String? language}) {
+  Future<SendResult> sendVoice(String ticketId, RecordedAudio audio,
+      {String? language, void Function(SupportProgress)? onProgress, Future<void>? abort}) {
     calls.add('voice $ticketId ${audio.bytes.length}');
-    return _overHttp ? super.sendVoice(ticketId, audio, language: language) : _next();
+    return _overHttp ? super.sendVoice(ticketId, audio, language: language) : _next(onProgress, abort);
+  }
+
+  @override
+  Future<bool> stopReply(String ticketId) async {
+    calls.add('stop $ticketId');
+    return stops;
   }
 
   @override
@@ -171,3 +194,13 @@ Future<void> settle() => Future<void>.delayed(Duration.zero);
 SendResult sent(SupportMessage? message, {SupportMessage? reply, String mode = 'ai', SupportWalk? walk}) =>
     SendResult(message: message, reply: reply, mode: mode, status: 'open', walk: walk);
 
+/// Opens ticket T1 from the earlier chats.
+Future<void> openT1(WidgetTester tester, {String lang = 'en'}) async {
+  await tester.tap(find.byTooltip(supportText(lang, 'conversations')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Printer jams'));
+  await tester.pumpAndSettle();
+}
+
+/// The round button that sends, or stops the answer.
+final sendButton = find.byKey(const Key('support-send'));

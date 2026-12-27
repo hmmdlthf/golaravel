@@ -74,6 +74,7 @@ type Service struct {
 	guide        Guide
 
 	ticketLocks sync.Map // ticket ID -> *sync.Mutex
+	turns       sync.Map // ticket ID -> *runningTurn
 }
 
 // NewService creates a support service instance.
@@ -363,6 +364,7 @@ func (s *Service) SendUserMessage(ctx context.Context, ticketID, userKey, userNa
 	if err := s.addMessage(ctx, ticket, userMsg); err != nil {
 		return nil, nil, fmt.Errorf("failed adding user message: %w", err)
 	}
+	progressOf(ctx).started(ticket, userMsg)
 
 	reply, err := s.respond(ctx, ticket, content)
 	return userMsg, reply, err

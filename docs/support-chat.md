@@ -146,7 +146,47 @@ templ Layout() {
 }
 ```
 
-`Endpoint` is the prefix you gave `Mount`. `Guide` is the prefix you gave `guide.Mount`; set it to load the [guide overlay](./guide.md) (it is rendered as `data-guide-endpoint`), leave it empty for none. `Lang` picks the widget's texts (`en`, `si`, `ta`, `ar`, `es`, `de`; `ar` flips the widget to right-to-left) and `Title` overrides the header text. The widget loads `widget.css` and `widget.js` from the same prefix; both are embedded in the package and served by `Mount` without sign-in.
+`Endpoint` is the prefix you gave `Mount`. `Guide` is the prefix you gave `guide.Mount`; set it to load the [guide overlay](./guide.md) (it is rendered as `data-guide-endpoint`), leave it empty for none. `Lang` picks the widget's texts (`en`, `si`, `ta`, `ar`, `es`, `de`; `ar` flips the widget to right-to-left). The widget loads `widget.css` and `widget.js` from the same prefix; both are embedded in the package and served by `Mount` without sign-in.
+
+A new chat greets the user with `Hello`, the line `Intro` below it and `Suggestions`, questions to press. All of them, and the header's `Title`, have a default or may be left out; write them in the user's language:
+
+```go
+support.WidgetProps{
+	Endpoint: "/support",
+	Title:    "Help",
+	Intro:    "I can explain a figure, find a screen, or show you the way.",
+	Suggestions: []support.Suggestion{
+		{Text: "Who still owes money?", Icon: "search"},
+		{Text: "Show me how to close a month", Icon: "way"},
+		{Text: "Something looks wrong", Icon: "flag"},
+	},
+}
+```
+
+The icons are `search`, `way`, `flag`, `book` and `chat` (the default).
+
+### What the user sees
+
+While the assistant works the chat lists what it is doing ("Thinking", "Looking for the right screen", ...), then shows the answer as it is written, with bold words and lists. The send button is a stop button until the answer is complete. Afterwards the steps fold into one line ("Worked for 6 seconds, 3 steps"), and the answer can be copied or asked again. The header starts a new chat, lists the earlier ones, and makes the window bigger. The chat opens on the conversation the user is in: one with a person, or one from the last 12 hours.
+
+If the connection breaks during an answer the chat waits for the stored answer, up to two minutes, then says so and offers to try again.
+
+### Colours
+
+The widget's look is CSS variables on `#gl-support`. `widget.css` is linked inside the page's body, after your own style sheets, so override them with a more specific selector:
+
+```css
+body #gl-support {
+  --gl-support-accent: #0f766e;       /* the button, the send button */
+  --gl-support-accent-text: #ffffff;
+  --gl-support-user-bg: #ccfbf1;      /* the user's messages */
+  --gl-support-font: "Inter", sans-serif;
+  --gl-support-width: 408px;
+  --gl-support-width-big: 680px;
+}
+```
+
+The others are `-link`, `-bg`, `-fg`, `-muted`, `-border`, `-field-border`, `-wash`, `-staff-bg`, `-done`, `-error`, `-read` and `-radius`. The widget is dark inside an element with the class `dark` or `data-theme="dark"`; set your dark colours there too (`body.dark #gl-support`, or `.dark body #gl-support`).
 
 Call `support.Mount` once per service, or set `SkipBroadcast` on every further mount (see [App clients (Flutter)](#app-clients-flutter)).
 
@@ -210,7 +250,7 @@ A few questions about the widget.
 - Everyone
 ```
 
-Options marked `☐` may be combined; of those marked `-` one is chosen. In the routes such a message also carries `intro` (the text before the questions) and `questions` (`[{"text", "options", "multiple"}]`), so a client can ask them one by one; `support.ParseQuestions(content)` gives the same in Go. The answer is an ordinary user message. The Flutter `SupportChat` shows them as a card with buttons; the web widget shows the text.
+Options marked `☐` may be combined; of those marked `-` one is chosen. In the routes such a message also carries `intro` (the text before the questions) and `questions` (`[{"text", "options", "multiple"}]`), so a client can ask them one by one; `support.ParseQuestions(content)` gives the same in Go. The answer is an ordinary user message. The web widget and the Flutter `SupportChat` ask them in a card with buttons.
 
 ### The user's own requests
 
@@ -305,6 +345,27 @@ Errors:
 
 An empty or oversized message, or a recording over the limits, is refused before anything is stored and before any provider call.
 
+### Following an answer while it is made
+
+`POST /tickets`, `POST /tickets/{id}/messages` and `POST /tickets/{id}/voice` answer in one piece, unless the request says `Accept: text/event-stream`. Then they answer `200` with server-sent events:
+
+| Event | Data |
+|---|---|
+| `message` | `{"message", "ticket": {"id", "mode", "status"}}`: the user's message is stored. |
+| `step` | `{"kind", "label"}`: what the assistant does now, `label` in the ticket's language. Kinds: `thinking` (always the first), `search`, `screen`, `notes`, `walk`, `record`, `hand_off`. |
+| `text` | `{"text"}`: the next piece of the answer. |
+| `clear` | `{}`: the text so far was not the answer yet; forget it. |
+| `done` | What the route answers without streaming. The answer in it replaces the pieces. |
+| `error` | `{"error": code}`: the turn failed after the stream began. |
+
+Exactly one `done` or `error` ends the stream; a stream that ends without either broke on the way, and `GET /tickets/{id}` has what was stored. A comment every 15 seconds keeps the connection open. A request that is refused before the first event gets the status and JSON of the table above, so look at the response's content type.
+
+The turn runs to its end and is stored even when the client goes away. `POST /tickets/{id}/stop` stops it: `{"stopped": true}`, or `false` when nothing was running. What was written until then is stored as the answer. In an app of several instances the stop must reach the instance that answers.
+
+An answer lasts longer than most requests. Give the server a `WriteTimeout` of a few minutes, or extend the deadline for these routes with `http.ResponseController`, and turn off response buffering in a proxy in front (the routes send `X-Accel-Buffering: no`).
+
+In your own Go code, `support.WithProgress` on the context reports the same steps and text of a turn you run yourself.
+
 ---
 
 ## Events
@@ -319,7 +380,7 @@ An empty or oversized message, or a recording over the limits, is refused before
 | `ticket` | `{"mode", "status"}`, after a hand-off, a resolve, or a reopen (the user wrote to a resolved ticket). |
 | `receipts` | `user_delivered_at`, `user_read_at`, `staff_delivered_at`, `staff_read_at`, those that are set: a message arrived or was seen. A ticket's JSON has the same under `receipts`. |
 
-The widget subscribes with `GET /events?channel=...` and shows messages as they come. Because of that, the user sees staff replies without reloading. When the stream drops and reconnects, the widget fetches the ticket and adds any messages it missed.
+These come beside the stream of [an answer being made](#following-an-answer-while-it-is-made), and reach every client that has the conversation open. The widget subscribes with `GET /events?channel=...` and shows messages as they come. Because of that, the user sees staff replies without reloading. When the stream drops and reconnects, the widget fetches the ticket and adds any messages it missed.
 
 ### Events for your code
 
@@ -389,7 +450,7 @@ With `svc.SetGuide(g)` the assistant can walk a user through the page they are o
 | `Staff` | nil | No staff routes. |
 | `SkipBroadcast` | false | Serve the routes without sending the service's events to `Hub`. Set it on every `Mount` after the first for one service. |
 
-Other defaults: 40 messages of history and 4 provider calls per user message; 200,000 tokens per tenant per UTC day (when you set a budget with the default limit); 4096 output tokens and a 60 second timeout per Anthropic call; JSON bodies up to 1 MiB.
+Other defaults: 40 messages of history and 6 provider calls per user message; 200,000 tokens per tenant per UTC day (when you set a budget with the default limit); 4096 output tokens and a 60 second timeout per Anthropic call; JSON bodies up to 1 MiB.
 
 `Identity` holds `UserKey`, `UserName`, `UserEmail`, `TenantID` and `PanelID`. A user sees only tickets with their `UserKey` and `TenantID`. `StaffIdentity` holds `ID`, `Name`, `Role`, `Panel` and `TenantID` (empty means all tenants). `ListTickets` matches `TenantID` and `PanelID` by strict equality; an empty filter field means no filter.
 
@@ -400,10 +461,9 @@ Other defaults: 40 messages of history and 4 provider calls per user message; 20
 - Each `Mount` adds an event listener to the service, so two mounts of one service broadcast every event twice. Set `SkipBroadcast: true` on every mount after the first; then each event is broadcast once, by the first mount.
 - The default speech processor returns `ErrVoiceNotConfigured` (the service wraps it, so use `errors.Is`) until you set one with `svc.SetSpeechProcessor` (`NewHTTPSpeechProcessor` or your own). Until then a recording gets `503 voice_unavailable`.
 - SQLite with several connections needs a busy timeout, for example `?_busy_timeout=5000` in the DSN.
-- The widget was checked in headless Chrome only.
+- The widget is checked in headless Chrome only: run `go run ./pkg/support/browsertest -addr 127.0.0.1:18432` and `node pkg/support/browsertest/check.js http://127.0.0.1:18432` (needs Playwright).
 - Event listeners run while the ticket's lock is held. A listener must not call back into the service for the same ticket synchronously (that waits for itself); start a goroutine for that.
 - The ticket's lock is held for the whole AI turn, so a staff reply or "Talk to a person" pressed during a slow turn waits for the turn to finish. The lock is per process: several app instances on one database do not serialise work on a ticket.
-- The widget shows one ongoing conversation per user; nothing in this version closes a ticket. Its limits are not read from `Options`: the 120-second recording limit is fixed in the script, and the script has no message-length check. If you lower `MaxRecordingSeconds`, or a user types more than `MaxMessageLen`, the server refuses what the widget sent and the widget shows its generic error.
 
 ---
 
