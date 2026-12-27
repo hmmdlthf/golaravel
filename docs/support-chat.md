@@ -507,7 +507,8 @@ visitors are not told about credits: they are asked for their contact details.
 **What it can do.** Answer from `About` and `Tools`, ask questions with answers to press, and take a name with a phone number or
 email address. `Tools` must only read, and only what every visitor may see. The assistant has none of the tools for signed-in
 users, and is told to stay with the website, to promise no prices or delivery times that it was not given, and to ask for no
-passwords or card numbers. Voice messages are off.
+passwords or card numbers. Voice messages are off. It can link pages of the website, with addresses
+from `About` or a tool; the chat never makes a link to another website.
 
 **Limits**, all in `VisitorOptions`:
 

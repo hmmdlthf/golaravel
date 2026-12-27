@@ -282,14 +282,39 @@
     var parts = text.split(/\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*/);
     for (var i = 0; i < parts.length; i++) {
       if (!parts[i]) continue;
-      var node = document.createTextNode(parts[i]);
+      var into = el;
       if (i % 2 === 1) {
-        var strong = document.createElement("strong");
-        strong.appendChild(node);
-        node = strong;
+        into = document.createElement("strong");
+        el.appendChild(into);
       }
-      el.appendChild(node);
+      if (visitor) paintLinks(into, parts[i]);
+      else into.appendChild(document.createTextNode(parts[i]));
     }
+  }
+
+  // paintLinks makes links of [name](address) and plain addresses, for
+  // visitors. Only of pages of this website: what a visitor or a product text
+  // says can end up in an answer, and must not lead people elsewhere.
+  function paintLinks(el, text) {
+    var pattern = /\[([^\]\n]+)\]\(([^\s()]+)\)|https?:\/\/[^\s<>()]*[^\s<>().,!?:;'"]/g;
+    var at = 0;
+    var found;
+    while ((found = pattern.exec(text))) {
+      var page;
+      try {
+        page = new URL(found[2] || found[0], location.href);
+      } catch (e) {
+        continue;
+      }
+      if (page.origin !== location.origin) continue;
+      if (found.index > at) el.appendChild(document.createTextNode(text.slice(at, found.index)));
+      var link = document.createElement("a");
+      link.href = page.href;
+      link.appendChild(document.createTextNode(found[1] || found[0]));
+      el.appendChild(link);
+      at = pattern.lastIndex;
+    }
+    if (at < text.length) el.appendChild(document.createTextNode(text.slice(at)));
   }
 
   function addLine(kind, who, text) {

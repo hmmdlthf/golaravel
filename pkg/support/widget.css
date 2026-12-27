@@ -225,3 +225,4 @@
   #gl-support .gl-support-option.gl-support-chosen { outline: 2px solid Highlight; }
 }
 @media print { #gl-support { display: none; } }
+#gl-support .gl-support-text a { color: var(--gl-support-link); text-decoration: underline; }

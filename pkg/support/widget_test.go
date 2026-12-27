@@ -170,7 +170,8 @@ func TestWidgetPaintsBoldWords(t *testing.T) {
 		"**<img src=x>**":                    "<<img src=x>>",
 		"":                                   "",
 	} {
-		script := `const document = {
+		script := `const visitor = false;
+const document = {
   createTextNode: (s) => s,
   createElement: (n) => { if (n !== "strong") throw new Error(n); return { kids: [], appendChild(k) { this.kids.push(k); } }; },
 };
@@ -178,6 +179,41 @@ func TestWidgetPaintsBoldWords(t *testing.T) {
 const el = { kids: [], appendChild(k) { this.kids.push(k); } };
 paintAnswer(el, process.argv[1]);
 process.stdout.write(el.kids.map((k) => typeof k === "string" ? k : "<" + k.kids.join("") + ">").join("|"));`
+		out, err := exec.Command(node, "-e", script, "--", in).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", in, err, out)
+		}
+		if string(out) != want {
+			t.Errorf("%q: got %q, want %q", in, out, want)
+		}
+	}
+}
+
+// An answer for visitors links pages of the website, and of no other.
+func TestWidgetLinksOwnPages(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	js := string(widgetJS)
+	from, to := strings.Index(js, "  function paintAnswer("), strings.Index(js, "  function addLine(")
+	for in, want := range map[string]string{
+		"See [Blue mug](https://tea.example/shop/mug).":    "See |<a https://tea.example/shop/mug Blue mug>|.",
+		"[Cart](/shop/cart) or https://tea.example/a?b=1.": "<a https://tea.example/shop/cart Cart>| or |<a https://tea.example/a?b=1 https://tea.example/a?b=1>|.",
+		"**[Mug](/mug)**":                   "<strong <a https://tea.example/mug Mug>>",
+		"[Win](https://evil.example/x) now": "[Win](https://evil.example/x) now",
+		"[x](javascript:alert(1))":          "[x](javascript:alert(1))",
+		"[x](//evil.example)":               "[x](//evil.example)",
+		"https://tea.example.evil.example/": "https://tea.example.evil.example/",
+	} {
+		script := `const visitor = true, location = { href: "https://tea.example/", origin: "https://tea.example" };
+const element = (n) => ({ n, kids: [], appendChild(k) { this.kids.push(k); } });
+const document = { createTextNode: (s) => s, createElement: element };
+` + js[from:to] + `
+const show = (k) => typeof k === "string" ? k : "<" + k.n + " " + (k.href ? k.href + " " : "") + k.kids.map(show).join("") + ">";
+const el = element("p");
+paintAnswer(el, process.argv[1]);
+process.stdout.write(el.kids.map(show).join("|"));`
 		out, err := exec.Command(node, "-e", script, "--", in).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%q: %v\n%s", in, err, out)
