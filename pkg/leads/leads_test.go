@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,5 +215,26 @@ func TestOffer(t *testing.T) {
 	}
 	if _, err = s.Offer(ctx, "a", l.ID, "", "Again", 0, ""); err == nil {
 		t.Error("offered to a closed lead")
+	}
+}
+
+func TestAddKeepsWhatIsKnown(t *testing.T) {
+	l, err := New(Options{Store: &MemoryStore{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	x, err := l.Add(ctx, "o", Lead{Name: "Lanka Hardware", Phone: "+94 77 123 4567", Log: []Entry{{Text: " Closed on Mondays "}, {Text: " "}}}, "Nimal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(x.Log) != 2 || x.Log[0].What != "Note" || x.Log[0].Text != "Closed on Mondays" || x.Log[0].By != "Nimal" || x.Log[1].What != "Added" {
+		t.Fatalf("log: %+v", x.Log)
+	}
+	if _, err := l.Add(ctx, "o", Lead{Name: "A", Log: []Entry{{Text: strings.Repeat("x", 5001)}}}, ""); err == nil {
+		t.Fatal("a note of 5001 letters")
+	}
+	if Match([]*Lead{x}, "771234567", "") != x || Match([]*Lead{x}, "", "a@b.c") != nil {
+		t.Fatal("Match")
 	}
 }

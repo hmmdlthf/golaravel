@@ -13,6 +13,8 @@ type Rules struct {
 	Currency      string
 	Contributions []Contribution
 	Tax           *Tax
+	// Gratuity is what someone gets when they leave. nil: nothing.
+	Gratuity *Gratuity
 }
 
 // Contribution is a fund the employee, the employer or both pay into every
@@ -24,12 +26,27 @@ type Contribution struct {
 	// DueDay is the day of the next month it must be paid by; 0: its last
 	// working day.
 	DueDay int
+	// Half says the fund wants a list of everyone each half year, by the
+	// last day of the second month after it.
+	Half bool
+}
+
+// Gratuity is paid once, when someone leaves after Years full years: for each
+// year, Share hundredths of a percent of a month's salary, or Days days for
+// people paid by the day. It is due within Within days. The law asks it of
+// employers with People or more.
+type Gratuity struct {
+	Years, Days, Within, People int
+	Share                       int64
 }
 
 // Tax is an income tax the employer takes off the salary and pays on.
 type Tax struct {
 	Code, Name string
 	DueDay     int // as in Contribution
+	// YearStart is the first month of the tax year (default January). The
+	// list of a year is due by the end of the month after it.
+	YearStart time.Month
 	// Tables by the first month they count for, oldest first. Months before
 	// the first have no tax.
 	Tables []TaxTable
@@ -49,16 +66,17 @@ type TaxStep struct{ Above, Rate, Less int64 }
 // the employer), and APIT by the Inland Revenue's monthly table for people
 // with one job. A new table must be added here when the rates change. Bonuses
 // paid once a year have an APIT table of their own: type the tax of such a
-// payslip (Input.Tax).
+// payslip (Input.Tax). Gratuity
+// is the one of the Payment of Gratuity Act, on the salary alone.
 func SriLanka() Rules {
 	rs := func(n int64) int64 { return n * 100 }
 	return Rules{
 		Currency: "LKR",
 		Contributions: []Contribution{
 			{Code: "EPF", Name: "EPF", Employee: 800, Employer: 1200},
-			{Code: "ETF", Name: "ETF", Employer: 300},
+			{Code: "ETF", Name: "ETF", Employer: 300, Half: true},
 		},
-		Tax: &Tax{Code: "APIT", Name: "APIT (salary tax)", DueDay: 15, Tables: []TaxTable{
+		Tax: &Tax{Code: "APIT", Name: "APIT (salary tax)", DueDay: 15, YearStart: time.April, Tables: []TaxTable{
 			{From: "2025-04", Steps: []TaxStep{
 				{Above: rs(150_000), Rate: 600, Less: rs(9_000)},
 				{Above: rs(233_333), Rate: 1800, Less: rs(37_000)},
@@ -67,6 +85,7 @@ func SriLanka() Rules {
 				{Above: rs(358_333), Rate: 3600, Less: rs(94_000)},
 			}},
 		}},
+		Gratuity: &Gratuity{Years: 5, Share: 5000, Days: 14, Within: 30, People: 15},
 	}
 }
 

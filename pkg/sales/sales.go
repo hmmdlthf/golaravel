@@ -206,6 +206,9 @@ type Payment struct {
 	Date      string // 2006-01-02; empty: today
 	Money     string // the books' account it went to
 	Reference string
+	// Held is the part of Amount the customer kept back as tax and pays to the
+	// tax office for the owner (taxes.HeldAccount). The rest went to Money.
+	Held int64
 }
 
 // Options configure Sales. Store, Invoices, Business and Currency are

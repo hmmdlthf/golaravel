@@ -300,12 +300,18 @@ func (l *Lead) add(e Entry) {
 	}
 }
 
-// Add writes down a new lead. by is the name of who does it.
+// Add writes down a new lead. by is the name of who does it. What is known
+// about them already goes in Log: its What ("" is "Note") and Text are kept.
 func (s *Leads) Add(ctx context.Context, owner string, l Lead, by string) (*Lead, error) {
 	if owner == "" {
 		return nil, ErrNotFound
 	}
 	l.From, l.FromID, l.PassedTo, l.PassedID = "", "", "", ""
+	for _, e := range l.Log {
+		if len([]rune(e.Text)) > 5000 || len([]rune(e.What)) > 60 {
+			return nil, invalid("note", "that is too long")
+		}
+	}
 	return s.add(ctx, owner, l, strings.ToLower(rand.Text()), by)
 }
 
@@ -327,7 +333,7 @@ func (s *Leads) Arrive(ctx context.Context, owner string, l Lead, text string) (
 		l.add(Entry{At: s.o.Now(), What: "Got in touch", Text: text})
 		return nil
 	}
-	known := same(slices.DeleteFunc(list, func(x *Lead) bool { return x.Kind != l.Kind }), l.Phone, l.Email)
+	known := Match(slices.DeleteFunc(list, func(x *Lead) bool { return x.Kind != l.Kind }), l.Phone, l.Email)
 	if known != nil {
 		lead, err = s.Update(ctx, owner, known.ID, "", func(x *Lead) error {
 			if x.Stage == StageLost {
@@ -353,6 +359,7 @@ func (s *Leads) Arrive(ctx context.Context, owner string, l Lead, text string) (
 }
 
 func (s *Leads) add(ctx context.Context, owner string, l Lead, id, by string) (*Lead, error) {
+	known := l.Log
 	l.ID, l.version, l.Log = id, 0, nil
 	l.Stage = cmp.Or(l.Stage, StageNew)
 	if err := s.check(&l); err != nil {
@@ -361,6 +368,11 @@ func (s *Leads) add(ctx context.Context, owner string, l Lead, id, by string) (*
 	l.CreatedAt = s.o.Now()
 	l.ChangedAt = l.CreatedAt
 	l.add(Entry{At: l.CreatedAt, By: by, What: "Added"})
+	for _, e := range slices.Backward(known) {
+		if text := strings.TrimSpace(e.Text); text != "" {
+			l.add(Entry{At: l.CreatedAt, By: by, What: cmp.Or(strings.TrimSpace(e.What), "Note"), Text: text})
+		}
+	}
 	s.moved(&l, StageNew, by)
 	return &l, s.put(ctx, owner, &l)
 }
@@ -472,10 +484,12 @@ func (s *Leads) Same(ctx context.Context, owner, phone, email string) (*Lead, er
 	if err != nil {
 		return nil, err
 	}
-	return same(list, phone, email), nil
+	return Match(list, phone, email), nil
 }
 
-func same(list []*Lead, phone, email string) *Lead {
+// Match is the lead of a list with the same phone number or email address, or
+// nil. Numbers match however they are written.
+func Match(list []*Lead, phone, email string) *Lead {
 	p, email := tail(phone), strings.TrimSpace(email)
 	for _, l := range list {
 		if p != "" && tail(l.Phone) == p || email != "" && strings.EqualFold(l.Email, email) {
@@ -561,7 +575,7 @@ func (s *Leads) Won(ctx context.Context, owner, customerID, phone, email string)
 	if err != nil {
 		return nil, err
 	}
-	l := same(slices.DeleteFunc(list, func(l *Lead) bool { return !l.Open() }), phone, email)
+	l := Match(slices.DeleteFunc(list, func(l *Lead) bool { return !l.Open() }), phone, email)
 	if l == nil {
 		return nil, nil
 	}

@@ -40,6 +40,8 @@ type Line struct {
 	Item
 	// AdvanceID is the advance a line pays back.
 	AdvanceID string `json:"advance_id,omitempty"`
+	// Earned are the earnings a line pays, by Earning.Key.
+	Earned map[string]int64 `json:"earned,omitempty"`
 }
 
 // Share is what a contribution takes on one payslip.
@@ -54,6 +56,8 @@ type Share struct {
 
 // Sheet is a payslip worked out.
 type Sheet struct {
+	// Days are the days it pays for, also of people paid by the month.
+	Days float64 `json:"days,omitempty"`
 	// Lines are the salary and what was added, then what was taken off.
 	// Contributions and tax are not among them.
 	Lines []Line `json:"lines"`
@@ -90,6 +94,9 @@ type Input struct {
 	// KeepAdvances takes nothing back of advances this month.
 	KeepAdvances bool   `json:"keep_advances,omitempty"`
 	Note         string `json:"note,omitempty"`
+
+	earned []Line  // see Options.Earned
+	away   float64 // see Options.Unpaid
 }
 
 func quantity(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
@@ -114,14 +121,17 @@ func Calculate(p Person, month string, in Input, r Rules, advances []Advance) (S
 	worked := p.daysIn(first)
 	switch p.Per {
 	case PerDay:
+		s.Days = in.Days
 		if in.Days > inMonth {
 			return s, invalid("days", "this month has "+quantity(inMonth)+" days")
 		}
 		add(kindPay, "Pay, "+quantity(in.Days)+" days", times(p.Pay, in.Days))
 	default:
+		unpaid := in.UnpaidDays + min(in.away, max(worked-in.UnpaidDays, 0))
 		if in.UnpaidDays > worked {
 			return s, invalid("unpaid_days", "they worked "+quantity(worked)+" days this month")
 		}
+		s.Days = max(worked-unpaid, 0)
 		name := "Salary"
 		if worked < inMonth {
 			name = "Salary, " + quantity(worked) + " of " + quantity(inMonth) + " days"
@@ -130,7 +140,7 @@ func Calculate(p Person, month string, in Input, r Rules, advances []Advance) (S
 		add(kindPay, name, full)
 		// off what is left of the salary, so that a month without a day
 		// worked comes to nothing
-		add(kindPay, "Unpaid leave, "+quantity(in.UnpaidDays)+" days", -min(times(p.Pay, in.UnpaidDays/inMonth), full))
+		add(kindPay, "Unpaid leave, "+quantity(unpaid)+" days", -min(times(p.Pay, unpaid/inMonth), full))
 	}
 	if in.Hours > 0 && p.HourRate == 0 {
 		return s, invalid("hours", "first say what "+p.Name+" gets for an hour of overtime")
@@ -142,6 +152,7 @@ func Calculate(p Person, month string, in Input, r Rules, advances []Advance) (S
 			add(it.Kind, it.Name, it.Amount)
 		}
 	}
+	s.Lines = append(s.Lines, in.earned...)
 	for _, l := range s.Lines {
 		s.Gross += l.Amount
 		if l.Kind != Refund {

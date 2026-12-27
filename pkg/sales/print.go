@@ -10,6 +10,7 @@ import (
 	"github.com/hmmdlthf/golaravel/pkg/brandkit"
 	"github.com/hmmdlthf/golaravel/pkg/invoice"
 	"github.com/hmmdlthf/golaravel/pkg/payment"
+	"github.com/hmmdlthf/golaravel/pkg/taxes"
 )
 
 // document is a quote, invoice or credit note as it is printed.
@@ -71,7 +72,11 @@ func (s *Sales) InvoicePages(inv *invoice.Invoice, b brandkit.Business) []*artwo
 	d.facts = [][2]string{{"Date", dayName(s.Day(inv.IssuedAt))}, {"Pay by", dayName(s.Day(inv.DueAt))}, {"Quotation", QuoteNumber(inv)}}
 	cur := inv.Currency
 	for _, p := range inv.Payments {
-		d.after = append(d.after, [2]string{"Paid on " + dayName(s.Day(p.At)), amount(-p.Amount, cur)})
+		what := "Paid on "
+		if p.Method == taxes.HeldAccount {
+			what = "Tax you kept back on "
+		}
+		d.after = append(d.after, [2]string{what + dayName(s.Day(p.At)), amount(-p.Amount, cur)})
 	}
 	if inv.AmountCredited > 0 {
 		d.after = append(d.after, [2]string{"Taken off", amount(-inv.AmountCredited, cur)})

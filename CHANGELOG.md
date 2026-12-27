@@ -11,6 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Devices a small business sells or lends: `pkg/devices`.** Printers, scanners and tills with their serial numbers: in
+  stock, at which customer, in repair or gone, until when the supplier's and the customer's warranty run, and what happened
+  to each. See [docs/devices.md](docs/devices.md).
+- **Leads from a list: `leads.Match`** finds the same phone number or email address in a list of leads, and `Leads.Add`
+  keeps what is known already as a note (`Lead.Log`).
+- **Taxes of a small business: `pkg/taxes`.** VAT for each month or quarter, tax kept back from people it paid and tax its
+  customers kept back, worked out from `pkg/books`, with the lists behind them and one file for the accountant.
+  `costs.Payment.Held` and `sales.Payment.Held` say how much of a payment was kept back. See [docs/taxes.md](docs/taxes.md).
+- **Lists for the EPF, ETF and tax office, and gratuity: `payroll.DueSheet`, `Returns`, `ReturnSheets` and `Leavings`.** See
+  [docs/payroll.md](docs/payroll.md).
+- **The day plan and leave of a small team: `pkg/planner`.** Tasks, visits and calls with a day, a time and who does them,
+  that can come back every day, week or month, in one list with what other parts of the app know (`LeadFollowUps`). People
+  ask for leave, days are counted by kind and year, and `payroll.Options.Unpaid` takes unpaid leave off the payslip. See
+  [docs/planner.md](docs/planner.md).
+- **Goals and commission for people who sell: `pkg/goals`.** A goal for each month, a commission per sale (an amount, a part
+  of what it is worth, or both) and a bonus when the goal is reached. `WonLeads` takes the sales from `pkg/leads`, and
+  `payroll.Options.Earned` puts what somebody earned on their payslip, each sale once. See [docs/goals.md](docs/goals.md).
+- **Costs and suppliers of a small business: `pkg/costs`.** Costs paid at once, suppliers' bills with a due date and part
+  payments, costs that come back every month, and employees' claims for what they paid themselves, all recorded in
+  `pkg/books`. See [docs/costs.md](docs/costs.md).
 - **Translate an app by its English text: `translation.Phrases`.** A dictionary per language with placeholders
   (`"Only {n} left"`). It translates one text (`Lookup`), JSON under the keys you name (`TranslateJSON`), a finished HTML page
   with its links and bold words (`TranslateHTML`) and a plain text email (`TranslateText`). `{num}` takes only digits, `{raw_…}` is
