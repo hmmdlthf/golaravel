@@ -121,20 +121,31 @@ class _HelpScreenState extends State<HelpScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Help')),
-        // language: 'ar' to choose; by default the app's locale.
-        body: SupportChat(client: support),
+        body: SafeArea(
+          child: SupportChat(
+            client: support, // language: 'ar' to choose; by default the app's locale
+            title: 'Help',
+            suggestions: const [
+              SupportSuggestion('Who still owes money?', icon: Icons.search),
+              SupportSuggestion('Something looks wrong', icon: Icons.flag_outlined),
+            ],
+            onClose: () => Navigator.of(context).pop(),
+          ),
+        ),
       );
 }
 ```
 
 - **Headers are built per request.** `headers` is called afresh for every request, so a refreshed token is used at once. The package never stores the token and never puts it in a URL; voice notes are fetched as bytes with the same headers.
+- **Its own header.** The chat draws the title, "New chat", the earlier chats and the user's requests itself, so it needs no app bar. `onClose` adds a close button; `onResize` with `big` adds one that makes the window you show it in bigger or smaller. It opens on the conversation the user is in (one with a person, or one from the last 12 hours), else on a new one with `hello`, `intro` and `suggestions`.
+- **Colours** are your theme's: `primary`, `surface`, `onSurface`, `onSurfaceVariant`, `outlineVariant` and `error`.
+- **The answer while it is made.** The chat lists the assistant's steps and shows the answer as it is written, with a stop button; see [the stream](./support-chat.md#following-an-answer-while-it-is-made). A server that does not stream still works: the answer then comes in one piece.
 - **Live updates.** On Android, iOS and desktop the chat streams the ticket's events (`GET {prefix}/events`) and re-reads the ticket each time it connects (the first time too) and every 60 s while connected, so no reply is lost, even on a connection that died without closing. It reconnects when the stream drops. With no answer within 10 s it polls instead. On the web it always polls (`pollInterval`, default 5 s). A 401, 403 or 404 ends the updates; nothing is retried with a token that no longer works. A server error (500, 503) is retried, so a passing database outage does not stop them.
 - **Ticks.** In a conversation with a person, the user's messages show one tick (sent), two (delivered) or two blue ones (seen), and the support team sees the same for its replies: see [Sent, delivered and seen](./support-chat.md#sent-delivered-and-seen). A reply counts as seen only while its thread is on screen and the app is in front. `SupportTickMark(tick, label: ...)` draws the same ticks on a screen of your own.
 - **Questions.** When the assistant asks [questions with suggested answers](./support-chat.md#questions-with-answers-to-choose), the chat asks them one at a time in a card: tap an answer, choose several where that is allowed, type your own, skip, or go back. All answers go out as one message.
-- **Requests.** When `GET {prefix}/config` answers `"requests": true`, a "Requests" tab lists what the user asked for, with its steps from sent to done and a link to the conversation.
+- **Requests.** When `GET {prefix}/config` answers `"requests": true`, "Requests" in the header lists what the user asked for, with its steps from sent to done and a link to the conversation.
 - **Enter sends, Shift+Enter starts a new line** on a hardware keyboard. On a phone the keyboard's own key sends.
-- **Without the widget.** `SupportClient` has `config()`, `requests()`, `tickets()`, `ticket(id)`, `createTicket`, `sendMessage`, `sendVoice`, `requestHuman`, `recording(id)` and `events(id)`; `SupportChatController` holds all the chat's state for your own UI. Errors are `GoLaravelHttpError` (with the server's `error` code) or `GoLaravelNetworkError`.
+- **Without the widget.** `SupportClient` has `config()`, `requests()`, `tickets()`, `ticket(id)`, `createTicket`, `sendMessage`, `sendVoice`, `stopReply`, `requestHuman`, `recording(id)` and `events(id)`; `createTicket`, `sendMessage` and `sendVoice` report the steps and the text to `onProgress` when you give one. `SupportChatController` holds all the chat's state for your own UI. Errors are `GoLaravelHttpError` (with the server's `error` code) or `GoLaravelNetworkError`.
 - **Walkthroughs.** When the assistant starts a [guide](./guide.md) walk, `SupportGuide` runs it over the app: see [Walkthroughs](#6-walkthroughs). In an app without a `SupportGuide`, the chat shows one line saying the walkthrough works in the web app.
 
 ### Voice notes and the microphone
@@ -209,8 +220,14 @@ void main() {
       '/invoices': (_) => const InvoicesScreen(),
       '/invoices/new': (_) => const NewInvoiceScreen(), // below
       '/help': (_) => Scaffold(
-            appBar: AppBar(title: const Text('Help')),
-            body: SupportChat(client: support, controller: chat),
+            body: SafeArea(
+              child: SupportChat(
+                client: support,
+                controller: chat,
+                title: 'Help',
+                onClose: () => navigatorKey.currentState?.pop(),
+              ),
+            ),
           ),
     },
     builder: (context, child) => SupportGuide(
