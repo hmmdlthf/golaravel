@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Looks, languages and pages of one's own for `pkg/landing`.** `Page.Theme` picks one of six looks (`landing.Themes`),
+  `Page.Parts` which parts are on the page and in which order, and `Page.Lang` its own words in English, Sinhala, Tamil or
+  Arabic. `Page.About` and `Page.Photos` are new parts.
+- **Landing pages made with any AI: `landing.Prompts` and `landing.Check`.** The prompts tell an AI what is true and which
+  marks to write; `Check` reads the HTML it answers with, says in plain words what has to change, and gives a page without
+  programs, forms or files from elsewhere, where `pkg/landing` puts the form, prices and phone number. See
+  [docs/landing-pages.md](docs/landing-pages.md).
+- **`pkg/campaigns` keeps an owner's own pages**: `AddOwn`, `Publish`, back to the ready-made page, `AllOwns` for staff,
+  and `TakeDown` with a reason. A `Store` of your own needs `All` (`records.Lister`) for `AllOwns`.
 - **Access that is given account by account: `pkg/access`.** An account asks for a feature, such as one that costs money, and
   the people who run the app allow it, refuse it or take it back. See [docs/access.md](docs/access.md).
 - **`credits.Meter.BoughtBudget`** charges costly AI work, such as pictures, to bought credits only, never to the month's

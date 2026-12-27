@@ -1,0 +1,16 @@
+.theme-letter{font-family:Georgia,"Times New Roman","Noto Serif","Noto Serif Sinhala","Noto Serif Tamil","Noto Naskh Arabic",serif;font-size:18px}
+.theme-letter header{border:0}
+.theme-letter .bar{justify-content:center;flex-wrap:wrap;gap:4px 24px;max-width:760px;border-bottom:3px double var(--accent);padding-top:18px;padding-bottom:14px;color:var(--accent)}
+.theme-letter .hero{background:none;text-align:center}
+.theme-letter .hero .two{grid-template-columns:1fr;max-width:760px}
+.theme-letter h1{font-size:clamp(32px,5.4vw,50px);font-weight:700;letter-spacing:-.005em}
+.theme-letter .lead{font-size:21px}
+.theme-letter .buttons{justify-content:center}
+.theme-letter .button,.theme-letter label,.theme-letter input,.theme-letter select,.theme-letter textarea,.theme-letter .small{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Sinhala","Noto Sans Tamil",sans-serif}
+.theme-letter .button{border-radius:3px;font-size:16px}
+.theme-letter .photo,.theme-letter .gallery img{border-radius:3px;box-shadow:none}
+.theme-letter section{padding:32px 0}
+.theme-letter .grid:not(.plans){max-width:760px}
+.theme-letter .form{background:color-mix(in srgb,var(--accent) 6%,#fff)}
+.theme-letter .plan{border-radius:3px}
+@media(min-width:760px){.theme-letter .points{grid-template-columns:1fr}.theme-letter .points .point{display:grid;grid-template-columns:240px 1fr;gap:24px;border-top:1px solid #ddd6d2;padding-top:20px}.theme-letter .point p{margin:0}}

@@ -1,0 +1,17 @@
+.theme-prices{background:#f6f3ec;color:#2b2620}
+.theme-prices header{border:0}
+.theme-prices .hero{background:none;padding:28px 0 8px}
+.theme-prices h1{font-size:clamp(30px,5vw,44px)}
+.theme-prices .hero .two>div{max-width:44em}
+.theme-prices .hero .photo{display:none}
+.theme-prices .hero+section{padding-top:24px}
+.theme-prices .hero+section h2.center{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.theme-prices .lead,.theme-prices .point p,.theme-prices .plan p,.theme-prices .plan li,.theme-prices details p,.theme-prices .about p,.theme-prices .form h2+p{color:#5a5347}
+.theme-prices .plan{background:#fff;border-color:transparent}
+.theme-prices .plan.featured{background:#2b2620;color:#fff;border-color:#2b2620}
+.theme-prices .plan.featured p,.theme-prices .plan.featured li{color:#e6dfd1}
+.theme-prices .plan.featured .amount strong{color:#fff}
+.theme-prices .form{background:#fff}
+.theme-prices .quiet{background:transparent}
+.theme-prices details,.theme-prices footer{border-color:#ddd5c5}
+@media(min-width:760px){.theme-prices .hero .two{grid-template-columns:1fr}}

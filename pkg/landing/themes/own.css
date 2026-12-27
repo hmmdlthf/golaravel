@@ -1,0 +1,25 @@
+.lp-form,.lp-form *{box-sizing:border-box}
+.lp-form{display:block!important;text-align:start;max-width:600px;margin:0 auto;color:var(--form-text,inherit)}
+.lp-form form{display:grid;gap:16px;margin:20px 0 0}
+.lp-form h2{margin:0;font-size:26px;line-height:1.25}
+.lp-form h2+p{margin:6px 0 0}
+.lp-form .field{display:grid!important;gap:6px;margin:0;padding:0}
+.lp-form label{display:block;font-weight:600;margin:0}
+.lp-form .optional{font-weight:400;opacity:.8}
+.lp-form input,.lp-form select,.lp-form textarea{width:100%;font:inherit;font-size:max(16px,1em);color:#1b1f27;background:#fff;border:1px solid #8d94a3;border-radius:var(--form-radius,9px);padding:11px 12px;margin:0}
+.lp-form [aria-invalid]{border:2px solid #b3261e}
+.lp-form .error{margin:0;padding:6px 10px;color:#8c1d18;background:#fff;border-radius:6px}
+.lp-form .button{font:inherit;font-weight:600;border:0;border-radius:var(--form-radius,9px);background:var(--form-button,var(--accent));color:var(--form-button-text,#fff);padding:14px 22px;cursor:pointer;margin:0}
+.lp-form .button:disabled{opacity:.6;cursor:default}
+.lp-form .small{display:block!important;visibility:visible!important;opacity:1!important;font-size:14px!important;margin:0;color:inherit!important}
+.lp-form .small a{color:inherit}
+.lp-form .trap{position:absolute!important;inset-inline-start:-9999px!important}
+.lp-form :focus-visible,.lp-form input:focus{outline:3px solid color-mix(in srgb,var(--accent) 45%,#fff);outline-offset:1px}
+.lp-prices .plans{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));text-align:start}
+.lp-prices .plan{border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:var(--form-radius,12px);padding:22px;margin:0}
+.lp-prices .plan.featured{border:2px solid var(--form-button,var(--accent))}
+.lp-prices h3{margin:0;font-size:19px}
+.lp-prices p{margin:6px 0 0}
+.lp-prices .amount strong{font-size:26px}
+.lp-prices ul{margin:12px 0 0;padding-inline-start:20px;list-style:disc}
+.lp-prices .small{font-size:14px;margin-top:14px;text-align:center}

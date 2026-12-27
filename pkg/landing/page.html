@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{or .Lang "en"}}">
+<html lang="{{or .Lang "en"}}" dir="{{.Dir}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,7 +18,7 @@
 <style>:root{--accent:{{.Accent}}}</style>
 <style>{{.CSS}}</style>
 </head>
-<body>
+<body class="theme-{{.ThemeID}}">
 <header>
   <div class="wrap bar">
     {{if .Logo}}<img class="logo" src="{{.Logo}}" alt="{{.Name}}">{{else}}<strong class="name">{{.Name}}</strong>{{end}}
@@ -37,54 +37,7 @@
       {{if .Photo}}<img class="photo" src="{{.Photo}}" alt="{{.PhotoAlt}}">{{end}}
     </div>
   </section>
-  {{if .Points}}<section>
-    <div class="wrap grid">{{range .Points}}
-      <div class="point"><h2>{{.Title}}</h2><p>{{.Text}}</p></div>{{end}}
-    </div>
-  </section>{{end}}
-  {{with .Form}}<section class="form" id="form">
-    <div class="wrap narrow">
-      {{if $.Sent}}<div class="thanks" role="status"><h2>Thank you!</h2><p>{{or .Thanks "We got your message and will get back to you soon."}}</p></div>
-      {{else}}<h2>{{.Title}}</h2>
-      {{with .Text}}<p>{{.}}</p>{{end}}
-      {{with index $.Errors ""}}<p class="error" role="alert">{{.}}</p>{{end}}
-      <form method="post" action="#form">
-        <input type="hidden" name="form_token" value="{{$.Token}}">
-        <div class="trap" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
-        {{range .Fields}}{{$error := index $.Errors .Name}}{{$value := index $.Values .Name}}<div class="field">
-          <label for="f-{{.Name}}">{{.Label}}{{if not .Required}} <span class="optional">(optional)</span>{{end}}</label>
-          {{if .Options}}<select id="f-{{.Name}}" name="{{.Name}}"{{if .Required}} required{{end}}{{if $error}} aria-invalid="true" aria-describedby="e-{{.Name}}"{{end}}>
-            <option value="">Choose…</option>{{range .Options}}
-            <option{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}
-          </select>
-          {{else if eq .Type "textarea"}}<textarea id="f-{{.Name}}" name="{{.Name}}" rows="3"{{if .Required}} required{{end}}{{if $error}} aria-invalid="true" aria-describedby="e-{{.Name}}"{{end}}>{{$value}}</textarea>
-          {{else}}<input id="f-{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{$value}}"{{with .Autocomplete}} autocomplete="{{.}}"{{end}}{{if .Required}} required{{end}}{{if $error}} aria-invalid="true" aria-describedby="e-{{.Name}}"{{end}}>{{end}}
-          {{if $error}}<p class="error" id="e-{{.Name}}">{{$error}}</p>{{end}}
-        </div>
-        {{end}}<button class="button" type="submit">{{or .Button "Send"}}</button>
-        <p class="small">{{.Privacy}}{{with .PrivacyURL}} <a href="{{.}}">Privacy policy</a>{{end}}</p>
-      </form>{{end}}
-    </div>
-  </section>{{end}}
-  {{if .Plans}}<section>
-    <div class="wrap">
-      <h2 class="center">What it costs</h2>
-      <div class="grid plans">{{range .Plans}}
-        <div class="plan{{if .Featured}} featured{{end}}"><h3>{{.Name}}</h3>
-          <p class="amount"><strong>{{.Price}}</strong> {{.Period}}</p>
-          {{with .Text}}<p>{{.}}</p>{{end}}
-          {{if .Features}}<ul>{{range .Features}}<li>{{.}}</li>{{end}}</ul>{{end}}
-        </div>{{end}}
-      </div>
-      {{with .Terms}}<p class="small center">{{.}}</p>{{end}}
-    </div>
-  </section>{{end}}
-  {{if .Questions}}<section>
-    <div class="wrap narrow">
-      <h2>Questions and answers</h2>{{range .Questions}}
-      <details><summary>{{.Title}}</summary><p>{{.Text}}</p></details>{{end}}
-    </div>
-  </section>{{end}}
+  {{range .Order}}{{if eq . "points"}}{{template "points" $}}{{else if eq . "about"}}{{template "about" $}}{{else if eq . "photos"}}{{template "photos" $}}{{else if eq . "form"}}{{template "form" $}}{{else if eq . "prices"}}{{template "prices" $}}{{else if eq . "questions"}}{{template "questions" $}}{{end}}{{end}}
 </main>
 <footer>
   <div class="wrap">
@@ -94,3 +47,57 @@
 </footer>
 </body>
 </html>
+{{define "points"}}  {{if .Points}}<section>
+    <div class="wrap grid points">{{range .Points}}
+      <div class="point"><h2>{{.Title}}</h2><p>{{.Text}}</p></div>{{end}}
+    </div>
+  </section>{{end}}{{end}}
+{{define "about"}}  {{if .About.Text}}<section class="about">
+    <div class="wrap narrow"><h2>{{or .About.Title .Name}}</h2><p>{{.About.Text}}</p></div>
+  </section>{{end}}{{end}}
+{{define "photos"}}  {{if .Photos}}<section class="gallery">
+    <div class="wrap grid">{{range .Photos}}<img src="{{.URL}}" alt="{{.Alt}}" loading="lazy">{{end}}</div>
+  </section>{{end}}{{end}}
+{{define "form"}}  {{if .Form}}<section class="form" id="form">
+    <div class="wrap narrow">{{template "ask" .}}</div>
+  </section>{{end}}{{end}}
+{{define "ask"}}{{with .Form}}{{if $.Sent}}<div class="thanks" role="status"><h2>{{$.Say "Thank you!"}}</h2><p>{{or .Thanks ($.Say "We got your message and will get back to you soon.")}}</p></div>
+      {{else}}<h2>{{.Title}}</h2>
+      {{with .Text}}<p>{{.}}</p>{{end}}
+      {{with index $.Errors ""}}<p class="error" role="alert">{{.}}</p>{{end}}
+      <form method="post" action="#form">
+        <input type="hidden" name="form_token" value="{{$.Token}}">
+        <div class="trap" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+        {{range .Fields}}{{$error := index $.Errors .Name}}{{$value := index $.Values .Name}}<div class="field">
+          <label for="f-{{.Name}}">{{.Label}}{{if not .Required}} <span class="optional">({{$.Say "optional"}})</span>{{end}}</label>
+          {{if .Options}}<select id="f-{{.Name}}" name="{{.Name}}"{{if .Required}} required{{end}}{{if $error}} aria-invalid="true" aria-describedby="e-{{.Name}}"{{end}}>
+            <option value="">{{$.Say "Choose…"}}</option>{{range .Options}}
+            <option{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}
+          </select>
+          {{else if eq .Type "textarea"}}<textarea id="f-{{.Name}}" name="{{.Name}}" rows="3"{{if .Required}} required{{end}}{{if $error}} aria-invalid="true" aria-describedby="e-{{.Name}}"{{end}}>{{$value}}</textarea>
+          {{else}}<input id="f-{{.Name}}" name="{{.Name}}" type="{{or .Type "text"}}" value="{{$value}}"{{with .Autocomplete}} autocomplete="{{.}}"{{end}}{{if .Required}} required{{end}}{{if $error}} aria-invalid="true" aria-describedby="e-{{.Name}}"{{end}}>{{end}}
+          {{if $error}}<p class="error" id="e-{{.Name}}">{{$error}}</p>{{end}}
+        </div>
+        {{end}}<button class="button" type="submit"{{if $.Look}} disabled{{end}}>{{or .Button ($.Say "Send")}}</button>
+        <p class="small privacy">{{.Privacy}}{{with .PrivacyURL}} <a href="{{.}}">{{$.Say "Privacy policy"}}</a>{{end}}</p>
+      </form>{{end}}{{end}}{{end}}
+{{define "prices"}}  {{if .Plans}}<section>
+    <div class="wrap">
+      <h2 class="center">{{.Say "What it costs"}}</h2>
+      {{template "plans" .}}
+    </div>
+  </section>{{end}}{{end}}
+{{define "plans"}}<div class="grid plans">{{range .Plans}}
+        <div class="plan{{if .Featured}} featured{{end}}"><h3>{{.Name}}</h3>
+          <p class="amount"><strong>{{.Price}}</strong> {{.Period}}</p>
+          {{with .Text}}<p>{{.}}</p>{{end}}
+          {{if .Features}}<ul>{{range .Features}}<li>{{.}}</li>{{end}}</ul>{{end}}
+        </div>{{end}}
+      </div>
+      {{with .Terms}}<p class="small center">{{.}}</p>{{end}}{{end}}
+{{define "questions"}}  {{if .Questions}}<section>
+    <div class="wrap narrow">
+      <h2>{{.Say "Questions and answers"}}</h2>{{range .Questions}}
+      <details><summary>{{.Title}}</summary><p>{{.Text}}</p></details>{{end}}
+    </div>
+  </section>{{end}}{{end}}
