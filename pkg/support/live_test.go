@@ -95,11 +95,8 @@ text me
 text look.
 step search: Looking for the right screen
 clear
-step thinking: Thinking
 step screen: Reading the Students screen
-step thinking: Thinking
 step screen: Reading a screen
-step thinking: Thinking
 text Open 
 text Students.
 done`

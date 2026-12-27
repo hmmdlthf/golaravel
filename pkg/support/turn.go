@@ -110,13 +110,13 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 	defer stop(nil)
 	run := &toolRun{s: s, ticketID: t.ID, userText: userText, lang: lang, recordingID: turnRecording(fresh.Messages), canRefuse: rules != "", guide: guide}
 
+	progress.step(Step{Kind: StepThinking}, lang)
 	for range maxTurnRounds {
 		if said.Len() > 0 {
 			// Said on the way to a tool; the reply is what follows it.
 			said.Reset()
 			progress.clear()
 		}
-		progress.step(Step{Kind: StepThinking}, lang)
 		res, err := ai.Stream(turnCtx, p, req, onText)
 		if budget != nil && res != nil && (err == nil || res.Usage.Total() > 0) {
 			if err := budget.Spend(ctx, key, res.Usage); err != nil {

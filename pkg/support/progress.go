@@ -10,7 +10,7 @@ import (
 
 // The kinds of Step.
 const (
-	StepThinking = "thinking" // the model is reading or writing
+	StepThinking = "thinking" // reading the message; always the first step
 	StepSearch   = "search"   // looking for a screen that fits
 	StepScreen   = "screen"   // reading what is on a screen
 	StepNotes    = "notes"    // looking in the knowledge base
@@ -20,7 +20,8 @@ const (
 )
 
 // Step is one thing the assistant does before it answers. Label says it in
-// the user's language. A step lasts until the next one, or the reply's text.
+// the user's language. A step lasts until the next one, or the reply's text:
+// after a tool the model still works with what it found.
 type Step struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label"`
