@@ -74,6 +74,15 @@ own account, takes no credits, and holds each customer to the `Unpaid` limit apa
 writeUps, err := m.PaidBy("platform", "requests", model) // an ai.Budget, whose key is the customer
 ```
 
+### Work that nobody gets for free
+
+A picture costs as much as a hundred chat answers. `BoughtBudget` takes only credits an account bought or was given, never
+the month's free ones, and asks for enough for one typical call beforehand:
+
+```go
+pictures, err := m.BoughtBudget("pictures", model, gemini.Typical(model, 2048, 2048)) // ai.ErrOverBudget without enough
+```
+
 ## What a credit is worth
 
 A credit buys a fixed amount of AI at the *selling* price: a tenth of a US cent by default, so 1,000 credits are one
