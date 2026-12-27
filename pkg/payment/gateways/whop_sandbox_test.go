@@ -209,6 +209,7 @@ func TestWhopSandboxPayment(t *testing.T) {
 		return func() bool { got, err := m.Payment(ctx, p.ID); return err == nil && got.Status == want }
 	}
 	w.notify("payment.succeeded", status(paid, payment.StatusPaid))
+	w.charged(paid.ID, "10.00")
 	w.notify("payment.failed", status(declined, payment.StatusFailed))
 	if got, _ := m.Payment(ctx, declined.ID); got.FailureReason == "" {
 		t.Error("the declined payment has no reason")
@@ -559,12 +560,27 @@ func isStatus(err error, status int) bool {
 // TestWhopSandboxInvoices sends an invoice and voids it. Whop only sends
 // invoices of accounts with a verified identity; for others the test checks
 // that the draft is voided, because Whop would send it on its due date.
+// charged checks that Whop took what the app asked for, without tax on top.
+func (w *whopRun) charged(id, want string) {
+	w.t.Helper()
+	p, err := w.m.Payment(w.ctx, id)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	var at struct{ Total struct{ Amount string } }
+	if err := w.call(w.ctx, http.MethodGet, "/payments/"+p.Data["whop_payment"], nil, &at); err != nil || at.Total.Amount != want {
+		w.t.Errorf("Whop charged %s, not %s (%v)", at.Total.Amount, want, err)
+	}
+}
+
 func TestWhopSandboxInvoices(t *testing.T) {
 	w := startWhop(t, "payment.succeeded")
 	send := func(kind string) (*payment.Payment, error) {
+		customer := w.buyer(kind)
+		customer.Address = &payment.Address{Line1: "500 W 2nd St", City: "Austin", Region: "TX", PostalCode: "78701", Country: "US"}
 		return w.m.SendInvoice(w.ctx, "whop", payment.InvoiceRequest{DueAt: time.Now().AddDate(0, 0, 14), Memo: "golaravel invoice check",
 			CheckoutRequest: payment.CheckoutRequest{Reference: "SANDBOX-" + kind, Amount: 2500, Currency: "USD", ShippingAmount: 500,
-				Items: []payment.Item{{Name: "Mug", Quantity: 2, UnitAmount: 1000}}, Customer: w.buyer(kind)}})
+				Items: []payment.Item{{Name: "Mug", Quantity: 2, UnitAmount: 1000}}, Customer: customer}})
 	}
 	p, err := send("invoice")
 	var e *payment.APIError
@@ -577,11 +593,15 @@ func TestWhopSandboxInvoices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("send an invoice: %v", err)
 	}
-	w.visit(p.Action, "4242424242424242")
+	_, err = w.browse(p.Action, "4242424242424242") // an invoice has no page to come back to
+	if err != nil {
+		t.Fatal(whopPage, err)
+	}
 	w.notify("payment.succeeded", func() bool {
 		q, err := w.m.Payment(w.ctx, p.ID)
 		return err == nil && q.Status == payment.StatusPaid
 	})
+	w.charged(p.ID, "25.00")
 	if p, err = w.m.Refund(w.ctx, p.ID, 0, "test"); err != nil || p.Status != payment.StatusRefunded {
 		t.Errorf("refund: %+v %v", p, err)
 	}
@@ -737,5 +757,135 @@ func TestWhopSandboxRulesApply(t *testing.T) {
 	}
 	if p, err = m.Capture(ctx, p.ID, 0); err != nil || p.Status != payment.StatusPaid {
 		t.Errorf("take the held money: %+v %v", p, err)
+	}
+}
+
+// whopSeller is the external id of the one seller in the sandbox. It stays,
+// because an account with a balance can't be deleted.
+const whopSeller = "golaravel-ci-seller"
+
+// A payment for a seller, a refund of it, and a payout to the seller. Nobody
+// can prove the seller's identity here, so the test says that it is active.
+func TestWhopSandboxMarketplace(t *testing.T) {
+	w := startWhop(t, "transfer.completed")
+	ctx, m := w.ctx, w.m
+	var hook struct {
+		ID     string `json:"id"`
+		Secret string `json:"webhook_secret"`
+	}
+	if err := w.call(ctx, http.MethodPost, "/webhooks", map[string]any{"url": whopBack + "/golaravel-ci-sellers", "child_resource_events": true,
+		"api_version_date": "2026-11-23-1", "events": []string{"payment.succeeded", "refund.created", "account.updated"}}, &hook); err != nil {
+		t.Fatalf("create the sellers' webhook: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := w.call(context.Background(), http.MethodDelete, "/webhooks/"+hook.ID, nil, nil); err != nil {
+			t.Errorf("delete the sellers' webhook: %v", err)
+		}
+	})
+	settings := map[string]string{"api_key": w.key, "webhook_secret": w.secret, "connect_webhook_secret": hook.Secret}
+	if err := m.SaveGateway(ctx, &payment.GatewayConfig{ID: "whop", Driver: "whop", Enabled: true, Settings: settings}); err != nil {
+		t.Fatal(err)
+	}
+
+	gw, err := whop.Driver().New(payment.Config{Mode: payment.ModeTest, Settings: settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seller := &payment.PayoutAccount{ID: whopSeller, GatewayID: "whop", Driver: "whop", Mode: payment.ModeTest,
+		Recipient: payment.Recipient{Name: "golaravel CI seller", Email: "golaravel-seller@example.com", Country: "US"}}
+	opened, err := gw.(payment.Payouter).CreatePayoutAccount(ctx, seller)
+	if err != nil {
+		t.Fatalf("open the seller's account: %v", err)
+	}
+	if opened.Status != payment.AccountOnboarding || opened.GatewayRef == "" {
+		t.Fatalf("a new seller is %s", opened.Status)
+	}
+	seller.GatewayRef, seller.Status = opened.GatewayRef, opened.Status
+	if err := m.PayoutStore().CreatePayoutAccount(ctx, seller); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := m.SyncPayoutAccount(ctx, whopSeller); err != nil || a.Status != payment.AccountOnboarding || len(a.RequirementsDue) == 0 {
+		t.Fatalf("a seller who has to prove their identity: %+v %v", a, err)
+	}
+	link, err := m.PayoutOnboardingLink(ctx, whopSeller, whopBack+"/seller")
+	if err != nil || !strings.HasPrefix(link, "https://") {
+		t.Fatalf("no page for the identity check: %v", err)
+	}
+	activate := func() {
+		a, err := m.PayoutStore().PayoutAccount(ctx, whopSeller)
+		if err == nil {
+			a.Status = payment.AccountActive
+			err = m.PayoutStore().UpdatePayoutAccount(ctx, a)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	activate()
+
+	p, err := m.Checkout(ctx, "whop", payment.CheckoutRequest{Reference: "SANDBOX-SPLIT", Amount: 2000, Currency: "USD",
+		Description: "golaravel sandbox check", Customer: w.buyer("split"), SuccessURL: whopBack + "/done", CancelURL: whopBack + "/cart",
+		Split: &payment.Split{AccountID: whopSeller, Fee: 300}})
+	if err != nil {
+		t.Fatalf("checkout: %v", err)
+	}
+	if v, err := w.browse(p.Action, "4242424242424242"); err != nil || v.Returned == "" {
+		t.Fatal(whopPage, err, v.Page)
+	}
+	platform, platformSecret := w.hook, w.secret
+	w.hook, w.secret = hook.ID, hook.Secret
+	status := func(want payment.Status) func() bool {
+		return func() bool { got, err := m.Payment(ctx, p.ID); return err == nil && got.Status == want }
+	}
+	w.notify("payment.succeeded", status(payment.StatusPaid))
+	if p, err = m.Sync(ctx, p.ID); err != nil || p.Status != payment.StatusPaid {
+		t.Fatalf("sync: %+v %v", p, err)
+	}
+	var fees json.RawMessage
+	if err := w.call(ctx, http.MethodGet, "/payments/"+p.Data["whop_payment"]+"/fees", nil, &fees); err != nil {
+		t.Fatal(err)
+	}
+	if s := string(fees); !strings.Contains(s, "Application fee") || !strings.Contains(s, `"3.00"`) {
+		t.Error("Whop doesn't list the platform's fee")
+	}
+	if got, err := m.Refund(ctx, p.ID, 500, "sandbox check"); err != nil || got.Refunded != 500 {
+		t.Logf("refund: %v; reading it back", err) // Whop has answered 502 to refunds that it made
+	}
+	w.notify("refund.created", func() bool { got, err := m.Payment(ctx, p.ID); return err == nil && got.Refunded == 500 })
+
+	// a change of the seller's account
+	if err := w.call(ctx, http.MethodPatch, "/accounts/"+seller.GatewayRef, map[string]any{"metadata": map[string]any{"checked": time.Now().Format(time.RFC3339)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	w.notify("account.updated", func() bool {
+		a, err := m.PayoutAccount(ctx, whopSeller)
+		return err == nil && a.Status == payment.AccountOnboarding
+	})
+	activate()
+
+	w.hook, w.secret = platform, platformSecret
+	po, err := m.SendPayout(ctx, payment.PayoutRequest{AccountID: whopSeller, Amount: 150, Currency: "USD", Description: "golaravel sandbox check"})
+	var e *payment.APIError
+	if errors.As(err, &e) && strings.Contains(e.Message+e.Body, "pending balance") {
+		t.Log("payout not checked: the sandbox account has no settled money yet")
+		return
+	}
+	if err != nil {
+		t.Fatalf("payout: %v", err)
+	}
+	w.notify("transfer.completed", func() bool {
+		got, err := m.Payout(ctx, po.ID)
+		if err == nil && got.Status == payment.PayoutFailed {
+			t.Fatalf("the payout failed: %s %s", got.FailureCode, got.FailureReason)
+		}
+		return err == nil && got.Status == payment.PayoutPaid
+	})
+	u, err := gw.(payment.PayoutStatusFetcher).PayoutStatus(ctx, &payment.Payout{GatewayRef: po.GatewayRef})
+	if err != nil || u.Status != payment.PayoutPaid || u.PayoutID != po.ID {
+		t.Fatalf("read the payout: %+v %v", u, err)
+	}
+	again, err := gw.(payment.Payouter).SendPayout(ctx, po, seller)
+	if err != nil || again.GatewayRef != po.GatewayRef {
+		t.Fatalf("the same payout again made another transfer: %v", err)
 	}
 }

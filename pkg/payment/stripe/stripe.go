@@ -56,7 +56,7 @@ func Driver() *payment.Driver {
 			`.then(function(c){c.mount(el)})}`},
 		Features: payment.Features{Refunds: true, PartialRefunds: true, Capture: true, Cancel: true,
 			StatusLookup: true, Preapproval: true, Charging: true, HoldCharges: true, Subscriptions: true, Discounts: true, Disputes: true, Invoices: true, OnPage: true,
-			Payouts: true, PayoutOnboarding: true},
+			Payouts: true, Splits: true, PayoutOnboarding: true},
 		Fields: []payment.Field{
 			{Name: "secret_key", Label: "Secret key", Type: payment.FieldSecret, Required: true,
 				Placeholder: "sk_test_…", Help: "Developers → API keys. Use a restricted key with Checkout, Payment Intents and Refunds write access, Coupons for promo codes on subscriptions, Disputes and Files to answer disputes, and Customers and Invoices to send invoices."},
@@ -217,6 +217,12 @@ func (g *Gateway) Checkout(ctx context.Context, req *payment.GatewayCheckout) (*
 	}
 	for k, v := range req.Metadata {
 		f.Set("metadata["+k+"]", v)
+	}
+	if req.Seller != nil { // the money goes on to the seller, less the fee
+		f.Set("payment_intent_data[transfer_data][destination]", req.Seller.GatewayRef)
+		if req.Split.Fee > 0 {
+			f.Set("payment_intent_data[application_fee_amount]", strconv.FormatInt(req.Split.Fee, 10))
+		}
 	}
 	s, act, err := g.checkoutSession(ctx, f, req.OnPage)
 	if err != nil {
@@ -403,6 +409,9 @@ func (g *Gateway) Refund(ctx context.Context, p *payment.Payment, amount int64, 
 	}
 	f := url.Values{"payment_intent": {pi}, "amount": {strconv.FormatInt(amount, 10)},
 		"metadata[payment_id]": {p.ID}}
+	if p.PayoutAccountID != "" {
+		f.Set("reverse_transfer", "true") // the seller pays it back, not the platform
+	}
 	if reason != "" {
 		f.Set("metadata[reason]", reason)
 	}

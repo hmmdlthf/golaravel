@@ -35,7 +35,7 @@ func TestDriver() *Driver {
 		}},
 		Features: Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
 			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Invoices: true, OnPage: true, Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
-			Payouts: true, PayoutOnboarding: true},
+			Payouts: true, PayoutOnboarding: true, Splits: true},
 		Fields: []Field{
 			{Name: "signing_secret", Label: "Signing secret", Type: FieldSecret, Required: true,
 				Help: "Any random string; it signs the pretend checkout result."},

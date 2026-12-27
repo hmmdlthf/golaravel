@@ -25,9 +25,9 @@ Built-in drivers:
 
 > **OnePay:** OnePay doesn't publish its API reference. The driver follows the v3 integration that OnePay gives merchants, and both endpoint paths are settings. Check them against a sandbox account before going live. Callbacks are never trusted on their own: the driver reads the transaction back from OnePay's status endpoint and refuses the callback if it can't.
 
-> **Whop:** The API key and the webhook secret come from Dashboard → Developer. Add a webhook for the gateway's URL with the `payment.*`, `refund.*`, `setup_intent.*`, `membership.*`, `dispute.*`, `dispute_alert.created` and `resolution_center_case.*` events. The sandbox is a separate account at [sandbox.whop.com](https://sandbox.whop.com/dashboard/developer), and test mode uses it. Whop only sends customers back to `https://` addresses, so `BaseURL` must be one, also while you develop. Whop has no cancel link: a customer who leaves the page keeps a pending payment. Each checkout can be paid once. Whop refuses the checkout for a currency it can't process, such as KWD.
+> **Whop:** The API key and the webhook secret come from Dashboard → Developer. Add a webhook for the gateway's URL with the `payment.*`, `refund.*`, `setup_intent.*`, `membership.*`, `dispute.*`, `dispute_alert.created` and `resolution_center_case.*` events. The sandbox is a separate account at [sandbox.whop.com](https://sandbox.whop.com/dashboard/developer), and test mode uses it. Whop only sends customers back to `https://` addresses, so `BaseURL` must be one, also while you develop. Whop has no cancel link: a customer who leaves the page keeps a pending payment. Each checkout can be paid once. The customer pays the amount you ask for: golaravel has Whop count any tax as part of it. Only where Whop itself is the seller towards the customer do the account's tax settings decide. Whop refuses the checkout for a currency it can't process, such as KWD.
 
-> Paying money **out** (sellers, partners, agents) uses the same gateways: see [Payouts](./payouts.md).
+> Paying money **out** (sellers, partners, agents) uses the same gateways: see [Payouts](./payouts.md). For a payment that goes to a seller while you keep a fee, see [Marketplaces](./payouts.md#5-marketplaces-a-payment-for-a-seller).
 
 ---
 
@@ -200,7 +200,7 @@ The gateway emails the invoice, and the customer pays on its page, which `p.Acti
 - A declined card or a closed page leaves it `pending`, because the customer can try again.
 - When the lines, shipping and tax don't add up to `Amount`, or there is a discount, the invoice has one line with the total.
 - **Stripe**: the key needs access to customers and invoices, and the webhook needs `invoice.paid`, `invoice.payment_failed` and `invoice.voided`. Stripe doesn't send emails in test mode.
-- **Whop**: only accounts with a verified identity can send invoices, in the sandbox too.
+- **Whop**: only accounts with a verified identity can send invoices, in the sandbox too. Whop works out the tax from the customer's address, so fill in `Customer.Address`; without one it can refuse the invoice.
 - For invoices with your own numbers, tax and design, use `pkg/invoice`.
 
 ## Promo codes
@@ -437,7 +437,7 @@ Drivers that post a form (PayHere) are also submitted to the provider the way a 
 
 PayHere can't deliver `notify_url` to localhost, so this check doesn't cover a completed payment. The fake-provider tests cover the notification.
 
-Whop's checks go further. The `TestWhopSandbox…` tests open Whop's pages in Chrome with test cards: they pay, get declined and refund; save cards, charge, hold, capture and remove them; and subscribe, start a trial, use a promo code, pause, resume, change the price and cancel. Whop's sandbox can't make a dispute, so for those only the list and the file upload are checked. They read back the notifications Whop sent. Whop renews a day later at the earliest, so each run leaves a trial that ends the next day, and a later run checks its renewal. They need one repository secret, `WHOP_API_KEY`, a key from sandbox.whop.com with all permissions. To run them yourself, install `playwright-core` and set `PAYMENT_SANDBOX_WHOP_API_KEY` and `PAYMENT_SANDBOX_BROWSER=1`.
+Whop's checks go further. The `TestWhopSandbox…` tests open Whop's pages in Chrome with test cards: they pay, get declined and refund; save cards, charge, hold, capture and remove them; and subscribe, start a trial, use a promo code, pause, resume, change the price and cancel; send, pay, refund and void invoices; and take a payment for a seller, refund it and pay the seller out. The payout is left out while the sandbox account has no settled money. Whop's sandbox can't make a dispute, so for those only the list and the file upload are checked. They read back the notifications Whop sent. Whop renews a day later at the earliest, so each run leaves a trial that ends the next day, and a later run checks its renewal. They need one repository secret, `WHOP_API_KEY`, a key from sandbox.whop.com with all permissions, of an account that has verified its identity there. To run them yourself, install `playwright-core` and set `PAYMENT_SANDBOX_WHOP_API_KEY` and `PAYMENT_SANDBOX_BROWSER=1`.
 
 ### Test data
 

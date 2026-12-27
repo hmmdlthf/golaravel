@@ -661,6 +661,10 @@ func (m *Manager) checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	if inv != nil && !ok {
 		return nil, fmt.Errorf("%w: %s doesn't send invoices", ErrNotSupported, d.Label)
 	}
+	seller, err := m.splitSeller(ctx, cfg, d, &req, inv != nil)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	p := &Payment{
 		ID: NewID("pay"), TenantID: cfg.TenantID, Reference: req.Reference, GatewayID: cfg.ID, Driver: d.Name,
@@ -679,6 +683,10 @@ func (m *Manager) checkout(ctx context.Context, gatewayID string, req CheckoutRe
 		}
 		p.DueAt, msg = &due, "Invoice for %s via "+cfg.Name
 	}
+	if seller != nil {
+		p.PayoutAccountID, p.PlatformFee = seller.ID, req.Split.Fee
+		msg += ", for " + Pick(seller.Recipient.Name, seller.ID)
+	}
 	if req.PromoCode != "" {
 		q, err := m.takePromo(ctx, cfg, PromoCheck{Code: req.PromoCode, Reference: req.Reference, Amount: req.Amount,
 			Currency: req.Currency, Email: req.Customer.Email}, p.ID)
@@ -688,6 +696,10 @@ func (m *Manager) checkout(ctx context.Context, gatewayID string, req CheckoutRe
 		req.Amount, req.DiscountAmount = q.Total, req.DiscountAmount+q.Discount
 		p.Amount, p.Discount, p.PromoCodeID = q.Total, q.Discount, q.Code.ID
 		msg += ", with " + q.Code.Label() + " (" + q.Code.Code + ")"
+		if seller != nil && req.Split.Fee >= p.Amount {
+			m.settlePromo(ctx, p.ID, PromoReleased)
+			return nil, errSplitFee(req.Split.Fee, p)
+		}
 	}
 	if err := m.store.CreatePayment(ctx, p); err != nil {
 		if p.PromoCodeID != "" {
@@ -704,7 +716,7 @@ func (m *Manager) checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	gc := &GatewayCheckout{
 		CheckoutRequest: req, PaymentID: p.ID,
 		ReturnURL: ret("success"), CancelReturnURL: ret("cancel"), FailureReturnURL: ret("failure"),
-		NotifyURL: m.URLFor(ctx, cfg.TenantID, "webhooks/"+cfg.ID),
+		NotifyURL: m.URLFor(ctx, cfg.TenantID, "webhooks/"+cfg.ID), Seller: seller,
 	}
 	var sess *Session
 	if inv != nil {
@@ -766,6 +778,11 @@ func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.R
 	}
 	if len(upd.Payouts) > 0 || upd.PayoutAccount != nil {
 		return nil, m.applyPayoutWebhook(ctx, cfg, upd)
+	}
+	if upd.SellerRef != "" {
+		if upd, err = m.sellerUpdate(ctx, gw, cfg, upd); err != nil || upd == nil || upd.Ignore {
+			return nil, err
+		}
 	}
 	if upd.Dispute != nil {
 		d, err := m.applyDispute(ctx, cfg, upd.Dispute, "webhook", nil)

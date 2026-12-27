@@ -126,12 +126,16 @@ type Payment struct {
 	PromoCodeID string `json:"promo_code_id,omitempty"`
 	Discount    int64  `json:"discount,omitempty"`
 	// DueAt is when an invoice (Manager.SendInvoice) is due; nil for others.
-	DueAt         *time.Time        `json:"due_at,omitempty"`
-	SuccessURL    string            `json:"success_url,omitempty"`
-	CancelURL     string            `json:"cancel_url,omitempty"`
-	Action        *Action           `json:"action,omitempty"`
-	FailureReason string            `json:"failure_reason,omitempty"`
-	Metadata      map[string]string `json:"metadata,omitempty"`
+	DueAt *time.Time `json:"due_at,omitempty"`
+	// PayoutAccountID is the seller the payment was taken for
+	// (CheckoutRequest.Split), and PlatformFee what you kept of it.
+	PayoutAccountID string            `json:"payout_account_id,omitempty"`
+	PlatformFee     int64             `json:"platform_fee,omitempty"`
+	SuccessURL      string            `json:"success_url,omitempty"`
+	CancelURL       string            `json:"cancel_url,omitempty"`
+	Action          *Action           `json:"action,omitempty"`
+	FailureReason   string            `json:"failure_reason,omitempty"`
+	Metadata        map[string]string `json:"metadata,omitempty"`
 	// Data is driver-owned state (for example a capture id) kept between calls.
 	Data      map[string]string `json:"data,omitempty"`
 	Mode      Mode              `json:"mode"`
@@ -209,6 +213,18 @@ type CheckoutRequest struct {
 	// Manager.OnPageHTML, instead of sending the customer to the gateway.
 	// The driver needs Features.OnPage.
 	OnPage bool
+	// Split takes the payment for a seller, less your fee. The driver needs
+	// Features.Splits.
+	Split *Split
+}
+
+// Split shares a payment between a marketplace and one of its sellers.
+type Split struct {
+	// AccountID is the seller's PayoutAccount. It has to be active, and at
+	// the gateway that takes the payment.
+	AccountID string
+	// Fee is what you keep, in minor units; the seller gets the rest.
+	Fee int64
 }
 
 func (r *CheckoutRequest) validate() error {
@@ -238,6 +254,8 @@ type GatewayCheckout struct {
 	FailureReturnURL string
 	// NotifyURL receives the gateway's server-to-server notifications.
 	NotifyURL string
+	// Seller is the account in Split.
+	Seller *PayoutAccount
 }
 
 // ActionType says how the customer is handed to the gateway.
@@ -309,6 +327,11 @@ type Update struct {
 	Dispute *DisputeUpdate
 	// DisputeAlert is an early warning that a payment may be disputed.
 	DisputeAlert *DisputeAlertUpdate
+	// SellerRef is the seller's account at the gateway, for a notification
+	// about a payment, dispute or alert in that account. Sellers can write
+	// what they like there, so the manager takes it only for payments it
+	// split with that seller, and reads a payment's status from the gateway.
+	SellerRef string
 }
 
 func (u *Update) hasPayment() bool {

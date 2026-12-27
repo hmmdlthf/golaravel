@@ -33,11 +33,14 @@ func (g *Gateway) checkoutConfiguration(ctx context.Context, returnURL, email st
 	if !strings.HasPrefix(returnURL, "https://") {
 		return nil, errors.New("whop: customers can only be sent back to an https:// address; set BaseURL to one (a tunnel while you develop)")
 	}
-	account, err := g.accountID(ctx)
-	if err != nil {
-		return nil, err
+	in["redirect_url"] = returnURL
+	if in["account_id"] == nil { // a seller's otherwise
+		account, err := g.accountID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		in["account_id"] = account
 	}
-	in["account_id"], in["redirect_url"] = account, returnURL
 	var out struct {
 		ID          string `json:"id"`
 		PurchaseURL string `json:"purchase_url"`
@@ -172,7 +175,7 @@ func (g *Gateway) Charge(ctx context.Context, m *payment.PaymentMethod, p *payme
 	}
 	meta["payment_id"], meta["reference"] = p.ID, p.Reference
 	in := map[string]any{"account_id": account, "member_id": member, "payment_method_id": m.Token, "metadata": meta,
-		"variant": map[string]any{"billing_type": "one_time", "initial_price": json.Number(payment.Decimal(p.Amount, p.Currency)),
+		"variant": map[string]any{"billing_type": "one_time", "override_tax_type": taxIncluded, "initial_price": json.Number(payment.Decimal(p.Amount, p.Currency)),
 			"currency": strings.ToLower(p.Currency), "title": cut(payment.Pick(p.Description, "Order "+p.Reference), 80)}}
 	if p.CaptureLater() {
 		in["capture"] = false
@@ -366,7 +369,7 @@ func (g *Gateway) Subscribe(ctx context.Context, req *payment.GatewaySubscriptio
 		return nil, err
 	}
 	variant := map[string]any{
-		"billing_type": "renewal", "product_id": product, "billing_period": days, "currency": strings.ToLower(req.Currency),
+		"billing_type": "renewal", "product_id": product, "billing_period": days, "currency": strings.ToLower(req.Currency), "override_tax_type": taxIncluded,
 		"renewal_price": json.Number(payment.Decimal(req.Amount, req.Currency)),
 		"initial_price": 0, // Whop adds this to the first period
 		"title":         cut(payment.Pick(req.Description, "Subscription "+req.Reference), 80),
@@ -687,7 +690,7 @@ func (g *Gateway) ChangeSubscription(ctx context.Context, s *payment.Subscriptio
 	if err := g.call(ctx, http.MethodPost, "/variants", map[string]any{
 		"account_id": account, "product_id": m.ProductID, "billing_type": "renewal", "billing_period": was,
 		"currency": strings.ToLower(s.Currency), "renewal_price": json.Number(payment.Decimal(c.Amount, s.Currency)), "initial_price": 0,
-		"title": cut(payment.Pick(c.Description, "Subscription "+c.Reference), 80), "visibility": "hidden", "force_create_new_plan": true,
+		"title": cut(payment.Pick(c.Description, "Subscription "+c.Reference), 80), "visibility": "hidden", "force_create_new_plan": true, "override_tax_type": taxIncluded,
 	}, &v); err != nil {
 		return nil, err
 	}

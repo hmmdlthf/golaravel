@@ -1,5 +1,5 @@
 // Package whop is the Whop driver: Whop's hosted checkout, signed webhooks,
-// status lookup, refunds, saved cards and subscriptions.
+// status lookup, refunds, saved cards, subscriptions and marketplaces.
 package whop
 
 import (
@@ -27,9 +27,14 @@ const (
 	// apiVersion pins the shape of Whop's answers.
 	apiVersion = "2026-11-23-1"
 
+	// taxIncluded has the customer pay the amount the app asked for; Whop would
+	// otherwise add tax to it, depending on the account's settings.
+	taxIncluded = "inclusive"
+
 	// what the driver keeps in Payment.Data
 	dataPayment = "whop_payment" // Whop's payment id, once the customer has tried to pay
 	dataVariant = "whop_variant" // the price made for this checkout, and for nothing else
+	dataSeller  = "whop_seller"  // the account it was taken in, when that is a seller's
 )
 
 // Tolerance is how old a webhook signature may be.
@@ -60,12 +65,15 @@ func Driver() *payment.Driver {
 		},
 		Features: payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
 			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Invoices: true, OnPage: true, Rules: true,
-			Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true},
+			Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
+			Payouts: true, PayoutOnboarding: true, Splits: true},
 		Fields: []payment.Field{
 			{Name: "api_key", Label: "API key", Type: payment.FieldSecret, Required: true,
-				Help: "Dashboard → Developer → API keys. It must be allowed to create checkouts and plans, and to read and manage payments; for saved cards and subscriptions also payment methods, members, memberships and products, for promo codes on subscriptions also promo codes, for disputes also disputes, the Resolution Center and files, for payment rules also those, and for invoices also invoices."},
+				Help: "Dashboard → Developer → API keys. It must be allowed to create checkouts and plans, and to read and manage payments; for saved cards and subscriptions also payment methods, members, memberships and products, for promo codes on subscriptions also promo codes, for disputes also disputes, the Resolution Center and files, for payment rules also those, for invoices also invoices, and for marketplaces also accounts and transfers."},
 			{Name: "webhook_secret", Label: "Webhook secret", Type: payment.FieldSecret, Required: true, Placeholder: "ws_…",
-				Help: "Dashboard → Developer → Webhooks: add the endpoint shown on this gateway with the payment.*, refund.*, setup_intent.*, membership.*, dispute.*, dispute_alert.* and resolution_center_case.* events. Whop shows the secret once."},
+				Help: "Dashboard → Developer → Webhooks: add the endpoint shown on this gateway with the payment.*, refund.*, setup_intent.*, membership.*, dispute.*, dispute_alert.* and resolution_center_case.* events (and transfer.* for payouts). Whop shows the secret once."},
+			{Name: "connect_webhook_secret", Label: "Sellers' webhook secret", Type: payment.FieldSecret, Placeholder: "ws_…",
+				Help: "Only for marketplaces: the secret of a second webhook with the same URL and child_resource_events on, which reports on your sellers' accounts."},
 			{Name: "account_id", Label: "Account ID", Type: payment.FieldText, Placeholder: "biz_…",
 				Help: "Leave blank to use the account the key belongs to."},
 			{Name: "product_id", Label: "Subscription product", Type: payment.FieldText, Placeholder: "prod_…",
@@ -80,7 +88,7 @@ func Driver() *payment.Driver {
 			if cfg.Test() {
 				base = sandboxAPI
 			}
-			return &Gateway{cfg: cfg, key: cfg.Get("api_key"), secret: cfg.Get("webhook_secret"), account: cfg.Get("account_id"), productID: cfg.Get("product_id"),
+			return &Gateway{cfg: cfg, key: cfg.Get("api_key"), secret: cfg.Get("webhook_secret"), sellers: cfg.Get("connect_webhook_secret"), account: cfg.Get("account_id"), productID: cfg.Get("product_id"),
 				api: strings.TrimRight(payment.Pick(cfg.Get("api_base"), base), "/")}, nil
 		},
 	}
@@ -88,10 +96,11 @@ func Driver() *payment.Driver {
 
 // Gateway is a configured Whop account.
 type Gateway struct {
-	cfg    payment.Config
-	key    string
-	secret string
-	api    string
+	cfg     payment.Config
+	key     string
+	secret  string
+	sellers string // the secret of the webhook for sellers' accounts
+	api     string
 
 	mu        sync.Mutex
 	account   string
@@ -110,8 +119,8 @@ func (g *Gateway) callWith(ctx context.Context, method, path string, h http.Head
 	return payment.Call{Gateway: "whop", Client: g.cfg.Client(), Method: method, URL: g.api + path, Header: h, JSON: in}.Do(ctx, out)
 }
 
-// accountID is the account that takes the payments: the one in the settings,
-// or the only one the key can see.
+// accountID is the platform's account: the one in the settings, or the one
+// the key belongs to.
 func (g *Gateway) accountID(ctx context.Context) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -119,17 +128,15 @@ func (g *Gateway) accountID(ctx context.Context) (string, error) {
 		return g.account, nil
 	}
 	var out struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
+		ID string `json:"id"`
 	}
-	if err := g.call(ctx, http.MethodGet, "/accounts?first=2", nil, &out); err != nil {
+	if err := g.call(ctx, http.MethodGet, "/accounts/me", nil, &out); err != nil {
 		return "", err
 	}
-	if len(out.Data) != 1 || out.Data[0].ID == "" {
+	if out.ID == "" {
 		return "", errors.New("whop: can't tell which account the key is for; fill in the account ID")
 	}
-	g.account = out.Data[0].ID
+	g.account = out.ID
 	return g.account, nil
 }
 
@@ -225,6 +232,7 @@ func (g *Gateway) Checkout(ctx context.Context, req *payment.GatewayCheckout) (*
 		"force_create_new_plan": true,
 		// Whop's page can be opened again after paying: sell it once
 		"stock": 1, "unlimited_stock": false,
+		"override_tax_type": taxIncluded,
 	}
 	var lines []string
 	for _, it := range req.Items {
@@ -233,7 +241,17 @@ func (g *Gateway) Checkout(ctx context.Context, req *payment.GatewayCheckout) (*
 	if len(lines) > 0 {
 		variant["description"] = cut(strings.Join(lines, "\n"), 1000)
 	}
-	s, err := g.checkoutConfiguration(ctx, req.ReturnURL, req.Customer.Email, map[string]any{"metadata": meta, "variant": variant})
+	in := map[string]any{"metadata": meta, "variant": variant}
+	if req.Seller != nil {
+		in["account_id"] = req.Seller.GatewayRef
+		if req.Split.Fee > 0 {
+			variant["application_fee_amount"] = json.Number(payment.Decimal(req.Split.Fee, req.Currency))
+		}
+	}
+	s, err := g.checkoutConfiguration(ctx, req.ReturnURL, req.Customer.Email, in)
+	if err == nil && req.Seller != nil {
+		s.Data[dataSeller] = req.Seller.GatewayRef
+	}
 	if err == nil && req.OnPage {
 		g.onPage(s, s.GatewayRef)
 	}
@@ -261,9 +279,13 @@ func (g *Gateway) find(ctx context.Context, p *payment.Payment) (*whopPayment, e
 		}
 		return nil, nil
 	}
-	account, err := g.accountID(ctx)
-	if err != nil {
-		return nil, err
+	seller := p.Data[dataSeller]
+	account := seller
+	if seller == "" {
+		var err error
+		if account, err = g.accountID(ctx); err != nil {
+			return nil, err
+		}
 	}
 	var out struct {
 		Data []*whopPayment `json:"data"` // newest first
@@ -275,6 +297,9 @@ func (g *Gateway) find(ctx context.Context, p *payment.Payment) (*whopPayment, e
 	rank := map[string]int{"paid": 2, "authorized": 1}
 	var best *whopPayment
 	for _, w := range out.Data {
+		if seller != "" && w.Total != nil && w.Total.minor() < p.Amount {
+			continue // the seller can change the price in their dashboard
+		}
 		if paymentID(w.Metadata) == p.ID && (best == nil || rank[w.Status] > rank[best.Status]) {
 			best = w
 		}
@@ -297,18 +322,36 @@ func (g *Gateway) FetchStatus(ctx context.Context, p *payment.Payment) (*payment
 }
 
 // ParseWebhook verifies the signature and reads payment.*, refund.*,
-// setup_intent.*, membership.*, dispute.*, dispute_alert.* and
-// resolution_center_case.* events.
+// setup_intent.*, membership.*, dispute.*, dispute_alert.*,
+// resolution_center_case.* and transfer.* events, and those about sellers'
+// accounts.
 func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte) (*payment.Update, error) {
+	fromSeller := false
 	if err := VerifySignature(r.Header, body, g.secret, time.Now()); err != nil {
-		return nil, err
+		if VerifySignature(r.Header, body, g.sellers, time.Now()) != nil {
+			return nil, err
+		}
+		fromSeller = true
 	}
 	var ev struct {
-		Type string          `json:"type"`
-		Data json.RawMessage `json:"data"`
+		Type    string          `json:"type"`
+		Account string          `json:"account_id"`
+		Data    json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(body, &ev); err != nil {
 		return nil, fmt.Errorf("whop: unreadable webhook: %w", err)
+	}
+	if u, err := g.payoutEvent(ctx, ev.Type, ev.Account, ev.Data, fromSeller); u != nil || err != nil {
+		if u != nil {
+			u.EventID, u.Event = r.Header.Get("webhook-id"), ev.Type
+		}
+		return u, err
+	}
+	seller := ""
+	if fromSeller {
+		if seller = ev.Account; seller == "" || strings.HasPrefix(ev.Type, "setup_intent.") || strings.HasPrefix(ev.Type, "membership.") {
+			return &payment.Update{Ignore: true}, nil
+		}
 	}
 	var w *whopPayment
 	switch {
@@ -317,7 +360,7 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 		if err != nil {
 			return nil, err
 		}
-		u.EventID, u.Event = r.Header.Get("webhook-id"), ev.Type
+		u.EventID, u.Event, u.SellerRef = r.Header.Get("webhook-id"), ev.Type, seller
 		return u, nil
 	case strings.HasPrefix(ev.Type, "payment."):
 		if err := json.Unmarshal(ev.Data, &w); err != nil {
@@ -371,7 +414,7 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 	switch {
 	case paymentID(w.Metadata) != "":
 		u = w.update()
-	case metaString(w.Metadata, metaSub) == "":
+	case metaString(w.Metadata, metaSub) == "" || seller != "":
 		return &payment.Update{Ignore: true}, nil // not a payment made by this app
 	case strings.HasPrefix(ev.Type, "refund."):
 		u = w.update()
@@ -382,7 +425,7 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 			return nil, err
 		}
 	}
-	u.EventID, u.Event = r.Header.Get("webhook-id"), ev.Type
+	u.EventID, u.Event, u.SellerRef = r.Header.Get("webhook-id"), ev.Type, seller
 	return u, nil
 }
 

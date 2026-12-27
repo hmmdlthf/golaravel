@@ -6,6 +6,7 @@ Payouts move money **out**: to marketplace sellers, drivers, resellers or referr
 |---|---|---|
 | `stripe` | **Stripe Connect.** Each recipient gets an Express connected account and finishes Stripe's hosted onboarding. A payout is a **transfer** from the platform's balance to that account, and Stripe pays the account out to its bank on its schedule. | Connect enabled (Dashboard → Connect). A second webhook endpoint for *events on connected accounts* at the same URL, with its secret in **Connect webhook signing secret**. |
 | `paypal` | **PayPal Payouts**, to a PayPal email, PayPal ID or phone. A payout batch goes in one call. | Payouts enabled on the app. For live, PayPal must approve the account for Payouts. Subscribe the webhook to *Payouts item* events. |
+| `whop` | **Whop subaccounts.** Each recipient gets an account under yours and proves their identity on Whop's page. A payout is a **transfer** from your balance to that account, and the recipient withdraws it on Whop's page. | Your own account's identity verified, a key that can manage accounts and transfers, and `transfer.*` on the webhook. For news about the accounts, [a second webhook](#whops-second-webhook). |
 | `manual_payout` | No API: staff transfer the money (bank, cash, cheque) and mark each payout paid with its reference. Bank details are encrypted. | Nothing. It takes no payments and never shows at checkout. |
 | `test` | Pretend payouts for development and CI. | Nothing. |
 
@@ -45,7 +46,8 @@ link, err := m.PayoutOnboardingLink(ctx, acct.ID, "https://app.example.com/partn
 | `restricted` | the gateway needs more (`RequirementsDue`) |
 | `disabled` | switched off, by the gateway or with `DisablePayoutAccount` |
 
-- **Account changes:** they arrive by webhook (Stripe's `account.updated`), or on `SyncPayoutAccount`.
+- **Account changes:** they arrive by webhook (Stripe's and Whop's `account.updated`), or on `SyncPayoutAccount`.
+- **Whop** needs the recipient's email. For an active account, `PayoutOnboardingLink` opens the page where the recipient withdraws their money.
 - **Mode:** an account belongs to the gateway's mode when it was opened. A test-mode account can't receive live payouts (`ErrModeMismatch`).
 - **Account details:** manual accounts take bank details (`Details`, from the driver's `PayoutFields`). Secret ones, the account number and IBAN, are encrypted at rest and shown masked (`••••••••7890`).
 
@@ -71,7 +73,7 @@ p, err := m.SendPayout(ctx, payment.PayoutRequest{
 
 - **Idempotent:** the same `Key` returns the first payout and pays nothing more, even when requests arrive at once. The same key with a different amount or account is refused with `ErrPayoutKeyConflict`. Use what the payout is *for* as the key.
 - **Checks before sending:** the account must be `active`. The amount must be at least the driver's minimum. The daily limit, if set, must not be exceeded.
-- **Network failures:** when the gateway can't be reached, the payout stays `pending` with `LastError`. `RetryPayout` or `SyncPayouts` sends it again with the **same** gateway idempotency key (Stripe's `Idempotency-Key`, PayPal's `sender_batch_id`), so it is never paid twice.
+- **Network failures:** when the gateway can't be reached, the payout stays `pending` with `LastError`. `RetryPayout` or `SyncPayouts` sends it again with the **same** gateway idempotency key (Stripe's `Idempotency-Key`, PayPal's `sender_batch_id`, Whop's `idempotence_key`), so it is never paid twice.
 - **Audit:** every payout records who approved it, and its history (`PayoutEvents`) records each change and who made it.
 
 ### Status
@@ -85,7 +87,7 @@ pending ──▶ processing ──▶ paid ──▶ returned
 
 | Status | Meaning |
 |---|---|
-| `processing` | the gateway accepted it (PayPal), or staff are to make the transfer (manual) |
+| `processing` | the gateway accepted it (PayPal, Whop), or staff are to make the transfer (manual) |
 | `paid` | the money left the platform. A Stripe transfer is paid at once. |
 | `returned` | the payout came back after being paid: a bounced transfer, an unclaimed PayPal payout after 30 days, or a reversed Stripe transfer |
 
@@ -122,7 +124,45 @@ b, _ = m.SendPayoutBatch(ctx, b.ID, "cfo@example.com")  // approve and send
 - **Draft batches:** nothing is sent until `SendPayoutBatch`, which records the approver on every payout. `CancelPayoutBatch` drops a draft.
 - **Sending:** PayPal sends the whole batch in one call. Other drivers send payout by payout.
 
-## 5. Events
+## 5. Marketplaces: a payment for a seller
+
+A payment can go to a seller's payout account straight away, while you keep a fee (`Features.Splits`: Stripe, Whop, the test gateway):
+
+```go
+p, err := m.Checkout(ctx, "stripe", payment.CheckoutRequest{
+	Reference: "ORD-1042", Amount: 10000, Currency: "USD",
+	Split:     &payment.Split{AccountID: acct.ID, Fee: 1200}, // you keep 12.00
+	SuccessURL: "https://app.example.com/orders/1042",
+})
+p.PayoutAccountID, p.PlatformFee // kept on the payment
+```
+
+- The account has to be `active`, and at the gateway that takes the payment. The fee is less than the amount, after any promo code.
+- The payment works like any other: the same events, `Sync`, and refunds with `m.Refund`.
+- **Refunds** are the seller's: the money comes back out of their account, and you keep your fee. To give the fee back too, send it with `SendPayout`.
+- One-off payments only. Subscriptions, saved-card charges and invoices can't be split; take those yourself and pay the seller with `SendPayout`.
+
+| | Stripe | Whop |
+|---|---|---|
+| How | a destination charge with an application fee | a payment in the seller's own account with an application fee |
+| The gateway's fees | paid by you | paid by the seller |
+| Disputes | against you | against the seller; you see them with the second webhook |
+
+### Whop's second webhook
+
+Whop reports on your sellers' accounts to a webhook of its own. Make it once with the API, with the same URL as the first one:
+
+```bash
+curl https://api.whop.com/api/v1/webhooks -H "Authorization: Bearer $WHOP_API_KEY" -H "Content-Type: application/json" -d '{
+  "url": "https://app.example.com/payments/webhooks/whop", "child_resource_events": true, "api_version_date": "2026-11-23-1",
+  "events": ["payment.succeeded", "payment.failed", "refund.created", "dispute.created", "dispute.updated", "account.updated", "verification.succeeded", "payout_account.status_updated"]}'
+```
+
+Put its `webhook_secret` in the gateway's **Sellers' webhook secret**. Whop shows it once. In the sandbox, use `sandbox-api.whop.com`.
+
+Sellers can change what is in their own accounts. So a notification from one only counts for payments that you split with that seller, and golaravel then reads the payment from Whop instead of believing the notification. It also ignores a payment of less than the price you asked for.
+
+## 6. Events
 
 | Event | Payload |
 |---|---|
@@ -131,7 +171,7 @@ b, _ = m.SendPayoutBatch(ctx, b.ID, "cfo@example.com")  // approve and send
 
 Listeners keep the books. With [`pkg/ledger`](./ledger.md), post the payout from the partner's balance on `payout.paid`, and reverse it on `payout.returned` so the money is owed again.
 
-## 6. Testing and going live
+## 7. Testing and going live
 
 Payouts follow the [sandbox-first rules](./payment-gateways.md):
 
@@ -143,6 +183,7 @@ Payouts follow the [sandbox-first rules](./payment-gateways.md):
 - **Stripe test mode:**
   - onboard with the test data Stripe's form offers;
   - add available balance by paying with `4000 0000 0000 0077`.
+- **Whop's sandbox:** verify your own identity in the sandbox dashboard first. Money from test payments settles after a few days, and only settled money can be paid out.
 - **PayPal sandbox:** pay out to a sandbox personal account's email.
 - **Go-live checklist:**
   - it gains **A sandbox payout was paid**, which is optional for gateways that also take payments and required for payout-only ones;
@@ -157,6 +198,6 @@ Payouts follow the [sandbox-first rules](./payment-gateways.md):
 - a returned payout is handled;
 - one tenant's notifications can't move another tenant's payouts.
 
-## 7. Tenants
+## 8. Tenants
 
 With `Options{Tenancy: true}`, payout accounts, payouts and batches belong to the gateway's tenant, as payments do. A reseller can then pay its own agents through its own Stripe or PayPal account. Another tenant's records answer `ErrNotFound`, and webhooks only move payouts of the gateway they arrive on.
