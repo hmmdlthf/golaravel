@@ -121,12 +121,17 @@ type Payment struct {
 	// SubscriptionID links a renewal to its subscription.
 	SubscriptionID string `json:"subscription_id,omitempty"`
 	// PaymentMethodID is the saved method a merchant-initiated charge used.
-	PaymentMethodID string            `json:"payment_method_id,omitempty"`
-	SuccessURL      string            `json:"success_url,omitempty"`
-	CancelURL       string            `json:"cancel_url,omitempty"`
-	Action          *Action           `json:"action,omitempty"`
-	FailureReason   string            `json:"failure_reason,omitempty"`
-	Metadata        map[string]string `json:"metadata,omitempty"`
+	PaymentMethodID string `json:"payment_method_id,omitempty"`
+	// Discount is what the promo code took off; Amount is what's left.
+	PromoCodeID string `json:"promo_code_id,omitempty"`
+	Discount    int64  `json:"discount,omitempty"`
+	// DueAt is when an invoice (Manager.SendInvoice) is due; nil for others.
+	DueAt         *time.Time        `json:"due_at,omitempty"`
+	SuccessURL    string            `json:"success_url,omitempty"`
+	CancelURL     string            `json:"cancel_url,omitempty"`
+	Action        *Action           `json:"action,omitempty"`
+	FailureReason string            `json:"failure_reason,omitempty"`
+	Metadata      map[string]string `json:"metadata,omitempty"`
 	// Data is driver-owned state (for example a capture id) kept between calls.
 	Data      map[string]string `json:"data,omitempty"`
 	Mode      Mode              `json:"mode"`
@@ -191,12 +196,19 @@ type CheckoutRequest struct {
 	ShippingAmount int64
 	TaxAmount      int64
 	DiscountAmount int64
-	Locale         string // "en", "ar", ...
+	// PromoCode is what the customer typed. The manager takes its discount
+	// off Amount and adds it to DiscountAmount.
+	PromoCode string
+	Locale    string // "en", "ar", ...
 	// SuccessURL and CancelURL are where the customer lands in the
 	// application after the gateway. The manager adds ?payment=<id>.
 	SuccessURL string
 	CancelURL  string
 	Metadata   map[string]string
+	// OnPage shows the gateway's form on a page of your own, with
+	// Manager.OnPageHTML, instead of sending the customer to the gateway.
+	// The driver needs Features.OnPage.
+	OnPage bool
 }
 
 func (r *CheckoutRequest) validate() error {
@@ -239,6 +251,10 @@ const (
 	ActionPostForm ActionType = "post_form"
 	// ActionClientSecret: hand ClientSecret to the gateway's on-page SDK.
 	ActionClientSecret ActionType = "client_secret"
+	// ActionOnPage: show the gateway's form with Manager.OnPageHTML, or
+	// send the browser to PayURL for a plain page with it. Fields are what
+	// the gateway's own JavaScript needs.
+	ActionOnPage ActionType = "on_page"
 	// ActionNone: nothing to do (already paid, or rejected up front).
 	ActionNone ActionType = "none"
 )
@@ -289,6 +305,10 @@ type Update struct {
 	Payouts []*PayoutUpdate
 	// PayoutAccount reports a payout account change.
 	PayoutAccount *PayoutAccountUpdate
+	// Dispute reports a dispute or a change of one.
+	Dispute *DisputeUpdate
+	// DisputeAlert is an early warning that a payment may be disputed.
+	DisputeAlert *DisputeAlertUpdate
 }
 
 func (u *Update) hasPayment() bool {

@@ -64,12 +64,12 @@ func (g *Gateway) Preapprove(ctx context.Context, req *payment.GatewayPreapprova
 	} else {
 		f.Set("payment_method_types[0]", "card")
 	}
-	var s session
-	if err := g.call(ctx, http.MethodPost, "/v1/checkout/sessions", f, &s); err != nil {
+	s, act, err := g.checkoutSession(ctx, f, req.OnPage)
+	if err != nil {
 		return nil, err
 	}
 	return &payment.Session{GatewayRef: "", Data: map[string]string{"customer": cus, "checkout_session": s.ID},
-		Action: payment.Action{Type: payment.ActionRedirect, URL: s.URL}}, nil
+		Action: act}, nil
 }
 
 // methodFromSetupIntent reads the saved card behind a setup intent.
@@ -182,12 +182,57 @@ func (g *Gateway) Subscribe(ctx context.Context, req *payment.GatewaySubscriptio
 	if req.Customer.Email != "" {
 		f.Set("customer_email", req.Customer.Email)
 	}
-	var s session
-	if err := g.call(ctx, http.MethodPost, "/v1/checkout/sessions", f, &s); err != nil {
+	if req.Discount != nil {
+		coupon, err := g.coupon(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		f.Set("discounts[0][coupon]", coupon)
+	}
+	s, act, err := g.checkoutSession(ctx, f, req.OnPage)
+	if err != nil {
 		return nil, err
 	}
 	return &payment.Session{Data: map[string]string{"checkout_session": s.ID},
-		Action: payment.Action{Type: payment.ActionRedirect, URL: s.URL}}, nil
+		Action: act}, nil
+}
+
+// months is n intervals in months, or 0 for days and weeks.
+func months(i payment.Interval, n int) int {
+	switch i {
+	case payment.Month:
+		return n
+	case payment.Year:
+		return 12 * n
+	}
+	return 0
+}
+
+// coupon makes the discount of one subscription.
+func (g *Gateway) coupon(ctx context.Context, req *payment.GatewaySubscription) (string, error) {
+	d := req.Discount
+	f := url.Values{"name": {payment.Pick(d.Code, "Discount")}, "max_redemptions": {"1"}, "duration": {"forever"}, "metadata[subscription_id]": {req.SubscriptionID}}
+	switch n := months(req.Interval, req.IntervalCount*d.Periods); {
+	case d.Periods == 0:
+	case d.Periods == 1:
+		f.Set("duration", "once")
+	case n > 0:
+		f.Set("duration", "repeating")
+		f.Set("duration_in_months", strconv.Itoa(n))
+	default:
+		return "", fmt.Errorf("stripe: a discount for some periods needs a monthly or yearly subscription: %w", payment.ErrNotSupported)
+	}
+	if d.Percent > 0 {
+		f.Set("percent_off", strconv.Itoa(d.Percent))
+	} else {
+		f.Set("amount_off", strconv.FormatInt(d.AmountOff, 10))
+		f.Set("currency", strings.ToLower(req.Currency))
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	err := g.call(ctx, http.MethodPost, "/v1/coupons", f, &out)
+	return out.ID, err
 }
 
 type subscription struct {
@@ -241,7 +286,10 @@ type invoice struct {
 	SubscriptionDetails struct {
 		Metadata map[string]string `json:"metadata"`
 	} `json:"subscription_details"`
-	Status string `json:"status"`
+	Status        string            `json:"status"`
+	Metadata      map[string]string `json:"metadata"`
+	HostedURL     string            `json:"hosted_invoice_url"`
+	PaymentIntent any               `json:"payment_intent"` // older API versions
 }
 
 func (in *invoice) subscriptionRefs() (ours, theirs string) {
@@ -297,9 +345,19 @@ func (g *Gateway) recurringEvent(ctx context.Context, typ string, obj json.RawMe
 			su.Status = "" // activation comes with the first paid invoice
 		}
 		return &payment.Update{Subscription: su}, true, nil
-	case typ == "invoice.paid" || typ == "invoice.payment_failed":
+	case typ == "invoice.paid" || typ == "invoice.payment_failed" || typ == "invoice.voided":
 		var in invoice
 		_ = json.Unmarshal(obj, &in)
+		if in.Metadata["payment_id"] != "" { // sent with SendInvoice
+			u := in.update()
+			if typ == "invoice.payment_failed" && u.Ignore {
+				u.Status, u.Ignore, u.FailureReason = payment.StatusFailed, false, "The payment was declined"
+			}
+			return u, true, nil
+		}
+		if typ == "invoice.voided" {
+			return &payment.Update{Ignore: true}, true, nil
+		}
 		ours, theirs := in.subscriptionRefs()
 		if ours == "" && theirs == "" {
 			return &payment.Update{Ignore: true}, true, nil

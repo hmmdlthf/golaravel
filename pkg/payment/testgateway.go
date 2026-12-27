@@ -34,7 +34,7 @@ func TestDriver() *Driver {
 			"Payouts of an amount ending in .13 fail; a sync reports the rest paid, or returned for amounts ending in .66.",
 		}},
 		Features: Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
-			Preapproval: true, Charging: true, HoldCharges: true, Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
+			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Invoices: true, OnPage: true, Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
 			Payouts: true, PayoutOnboarding: true},
 		Fields: []Field{
 			{Name: "signing_secret", Label: "Signing secret", Type: FieldSecret, Required: true,
@@ -43,6 +43,7 @@ func TestDriver() *Driver {
 				Options: map[string]string{"capture": "Charge straight away", "authorize": "Authorize, capture later"},
 				Help:    "\"Authorize\" behaves like buy-now-pay-later gateways."},
 		},
+		OnPage: &OnPage{Mount: `function(el,f){var a=document.createElement("a");a.href=f.url;a.textContent="Pay (test gateway)";el.append(a)}`},
 		New: func(cfg Config) (Gateway, error) {
 			if !cfg.Test() {
 				return nil, fmt.Errorf("payment: the test gateway cannot run in live mode")
@@ -91,22 +92,37 @@ func (g *testGateway) page(notifyURL, ref, ret, cancel, fail string) string {
 		urlq(ret), urlq(cancel), urlq(fail), g.sign(ref, ret))
 }
 
+func testAction(onPage bool, page string) Action {
+	if onPage {
+		return Action{Type: ActionOnPage, URL: page, Fields: map[string]string{"url": page}}
+	}
+	return Action{Type: ActionRedirect, URL: page}
+}
+
 func (g *testGateway) Checkout(_ context.Context, req *GatewayCheckout) (*Session, error) {
 	ref := testRef(req.PaymentID)
-	return &Session{GatewayRef: ref, Action: Action{Type: ActionRedirect,
-		URL: g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL)}}, nil
+	return &Session{GatewayRef: ref, Action: testAction(req.OnPage,
+		g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL))}, nil
+}
+
+func (g *testGateway) SendInvoice(ctx context.Context, req *GatewayInvoice) (*Session, error) {
+	return g.Checkout(ctx, &req.GatewayCheckout)
+}
+
+func (g *testGateway) VoidInvoice(context.Context, *Payment) (*Update, error) {
+	return &Update{Status: StatusCanceled, Event: "test.void"}, nil
 }
 
 func (g *testGateway) Preapprove(_ context.Context, req *GatewayPreapproval) (*Session, error) {
 	ref := testRef(req.MethodID)
-	return &Session{GatewayRef: ref, Action: Action{Type: ActionRedirect,
-		URL: g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL)}}, nil
+	return &Session{GatewayRef: ref, Action: testAction(req.OnPage,
+		g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL))}, nil
 }
 
 func (g *testGateway) Subscribe(_ context.Context, req *GatewaySubscription) (*Session, error) {
 	ref := testRef(req.SubscriptionID)
-	return &Session{GatewayRef: ref, Action: Action{Type: ActionRedirect,
-		URL: g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL)}}, nil
+	return &Session{GatewayRef: ref, Action: testAction(req.OnPage,
+		g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL))}, nil
 }
 
 // ParseReturn trusts the result only with a valid signature from the page.
@@ -220,10 +236,56 @@ func (g *testGateway) update(ref, outcome string) *Update {
 		case "cancel":
 			u.Status = StatusCanceled
 		default:
-			u.Ignore = true
+			if st, ok := testDisputes[outcome]; ok {
+				u.GatewayRef = ""
+				u.Dispute = &DisputeUpdate{GatewayRef: "test_dp_" + id, PaymentRef: ref, Status: st, Reason: "fraudulent",
+					Inquiry: outcome == "inquiry"}
+				if st == DisputeNeedsResponse {
+					due := time.Now().Add(7 * 24 * time.Hour)
+					u.Dispute.DueAt = &due
+				}
+			} else if outcome == "fraud_warning" {
+				u.GatewayRef = ""
+				u.DisputeAlert = &DisputeAlertUpdate{PaymentRef: ref, Kind: DisputeAlertFraud}
+			} else {
+				u.Ignore = true
+			}
 		}
 	}
 	return u
+}
+
+// testDisputes are the webhook outcomes that open or move a payment's
+// pretend dispute.
+var testDisputes = map[string]DisputeStatus{"dispute": DisputeNeedsResponse, "inquiry": DisputeNeedsResponse,
+	"dispute_won": DisputeWon, "dispute_lost": DisputeLost}
+
+// RespondDispute wins or loses at once when the evidence's Notes say
+// winning_evidence or losing_evidence, like Stripe's test mode; anything
+// else stays under review until a webhook settles it.
+func (g *testGateway) RespondDispute(_ context.Context, _ *Dispute, e *DisputeEvidence) (*DisputeUpdate, error) {
+	u := &DisputeUpdate{Status: DisputeUnderReview}
+	switch e.Notes {
+	case "winning_evidence":
+		u.Status = DisputeWon
+	case "losing_evidence":
+		u.Status = DisputeLost
+	}
+	return u, nil
+}
+
+func (g *testGateway) AcceptDispute(context.Context, *Dispute) (*DisputeUpdate, error) {
+	return &DisputeUpdate{Status: DisputeLost}, nil
+}
+
+// FetchDispute and Disputes have nothing to add: the test gateway keeps no
+// records.
+func (g *testGateway) FetchDispute(context.Context, string) (*DisputeUpdate, error) {
+	return &DisputeUpdate{}, nil
+}
+
+func (g *testGateway) Disputes(context.Context, string) ([]*DisputeUpdate, string, error) {
+	return nil, "", nil
 }
 
 // ParseWebhook accepts {"ref":..,"outcome":..,"sig":..} signed with the
@@ -371,8 +433,9 @@ func (g *testGateway) CancelPayout(_ context.Context, p *Payout) (*PayoutUpdate,
 
 // TestWebhookBody builds a signed notification body for the test gateway.
 // ref is the record's GatewayRef ("test_" + its id). Outcomes: pay,
-// decline, insufficient, cancel; for subscriptions also trial, renew and
-// renew_fail. Every body is a new event.
+// decline, insufficient, cancel; for a paid payment also dispute, inquiry,
+// dispute_won, dispute_lost and fraud_warning; for subscriptions also trial,
+// renew and renew_fail. Every body is a new event.
 func TestWebhookBody(secret, ref, outcome string) []byte {
 	g := &testGateway{secret: secret}
 	b, _ := json.Marshal(map[string]string{"ref": ref, "outcome": outcome, "sig": g.sign(ref, outcome, "")})

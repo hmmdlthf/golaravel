@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -44,19 +45,25 @@ func Driver() *payment.Driver {
 				{Number: "4000 0025 0000 3155", Brand: "Visa", Result: "Asks for 3-D Secure authentication"},
 				{Number: "4000 0000 0000 9995", Brand: "Visa", Result: "Declined: insufficient funds"},
 				{Number: "4000 0000 0000 0002", Brand: "Visa", Result: "Declined"},
+				{Number: "4000 0000 0000 0259", Brand: "Visa", Result: "Succeeds, then is disputed as fraud. Notes of winning_evidence or losing_evidence settle it"},
 			},
 			Webhooks: "Run `stripe listen --forward-to localhost:<port>/payments/webhooks/<gateway id>` and use the whsec_ secret it prints as the webhook signing secret.",
 		},
-		CheckKeys: payment.PrefixKeys([]string{"secret_key"},
-			[]string{"sk_test_", "rk_test_"}, []string{"sk_live_", "rk_live_"}),
+		CheckKeys: payment.PrefixKeys([]string{"secret_key", "publishable_key"},
+			[]string{"sk_test_", "rk_test_", "pk_test_"}, []string{"sk_live_", "rk_live_", "pk_live_"}),
+		OnPage: &payment.OnPage{Script: "https://js.stripe.com/" + onPageRelease + "/stripe.js", Mount: `function(el,f){` +
+			`Stripe(f.publishable_key).createEmbeddedCheckoutPage({fetchClientSecret:function(){return Promise.resolve(f.client_secret)}})` +
+			`.then(function(c){c.mount(el)})}`},
 		Features: payment.Features{Refunds: true, PartialRefunds: true, Capture: true, Cancel: true,
-			StatusLookup: true, Preapproval: true, Charging: true, HoldCharges: true, Subscriptions: true,
+			StatusLookup: true, Preapproval: true, Charging: true, HoldCharges: true, Subscriptions: true, Discounts: true, Disputes: true, Invoices: true, OnPage: true,
 			Payouts: true, PayoutOnboarding: true},
 		Fields: []payment.Field{
 			{Name: "secret_key", Label: "Secret key", Type: payment.FieldSecret, Required: true,
-				Placeholder: "sk_test_…", Help: "Developers → API keys. Use a restricted key with Checkout, Payment Intents and Refunds write access."},
+				Placeholder: "sk_test_…", Help: "Developers → API keys. Use a restricted key with Checkout, Payment Intents and Refunds write access, Coupons for promo codes on subscriptions, Disputes and Files to answer disputes, and Customers and Invoices to send invoices."},
 			{Name: "webhook_secret", Label: "Webhook signing secret", Type: payment.FieldSecret, Required: true,
-				Placeholder: "whsec_…", Help: "Developers → Webhooks → add the endpoint shown on this gateway; send checkout.session.*, payment_intent.*, charge.refunded, invoice.paid, invoice.payment_failed and customer.subscription.* (and transfer.* for payouts)."},
+				Placeholder: "whsec_…", Help: "Developers → Webhooks → add the endpoint shown on this gateway; send checkout.session.*, payment_intent.*, charge.refunded, invoice.paid, invoice.payment_failed, invoice.voided, customer.subscription.*, charge.dispute.* and radar.early_fraud_warning.created (and transfer.* for payouts)."},
+			{Name: "publishable_key", Label: "Publishable key", Type: payment.FieldText, Placeholder: "pk_test_…",
+				Help: "Only to show Stripe's form on your own page (OnPage)."},
 			{Name: "connect_webhook_secret", Label: "Connect webhook signing secret", Type: payment.FieldSecret,
 				Placeholder: "whsec_…", Help: "Only for payouts through Stripe Connect: add a second endpoint with the same URL for events on connected accounts (account.updated) and paste its secret. transfer.* events go to the first endpoint."},
 			{Name: "capture", Label: "Capture", Type: payment.FieldSelect, Default: "automatic",
@@ -103,6 +110,43 @@ type session struct {
 	SetupIntent   any    `json:"setup_intent"`
 	Subscription  any    `json:"subscription"`
 	Customer      any    `json:"customer"`
+	ClientSecret  string `json:"client_secret"`
+}
+
+// The form for the app's own page needs a script and an API version that
+// belong together. Everything else uses the account's API version.
+const (
+	onPageRelease = "endive"
+	onPageVersion = "2026-12-16." + onPageRelease
+)
+
+// checkoutSession creates a Checkout Session on Stripe's page, or for a form
+// on the app's own page.
+func (g *Gateway) checkoutSession(ctx context.Context, f url.Values, onPage bool) (*session, payment.Action, error) {
+	var s session
+	if !onPage {
+		err := g.call(ctx, http.MethodPost, "/v1/checkout/sessions", f, &s)
+		return &s, payment.Action{Type: payment.ActionRedirect, URL: s.URL}, err
+	}
+	key := g.cfg.Get("publishable_key")
+	if key == "" {
+		return nil, payment.Action{}, errors.New("stripe: a form on your own page needs the publishable key in the gateway's settings")
+	}
+	f.Set("ui_mode", "embedded_page")
+	f.Set("return_url", f.Get("success_url"))
+	f.Del("success_url")
+	f.Del("cancel_url")
+	for k, v := range f {
+		if i, ok := strings.CutPrefix(k, "payment_method_types"); ok { // its name in this version
+			f["allowed_payment_method_types"+i] = v
+			delete(f, k)
+		}
+	}
+	h := payment.Bearer(g.key)
+	h.Set("Stripe-Version", onPageVersion)
+	err := payment.Call{Gateway: "stripe", Client: g.cfg.Client(), Method: http.MethodPost, URL: g.api + "/v1/checkout/sessions",
+		Header: h, Form: f}.Do(ctx, &s)
+	return &s, payment.Action{Type: payment.ActionOnPage, Fields: map[string]string{"client_secret": s.ClientSecret, "publishable_key": key}}, err
 }
 
 func (s *session) intentID() string {
@@ -154,7 +198,7 @@ func (g *Gateway) Checkout(ctx context.Context, req *payment.GatewayCheckout) (*
 		}
 	}
 	cur := strings.ToLower(req.Currency)
-	if lines := lineItems(req); lines != nil {
+	if lines := req.Lines(); lines != nil {
 		for i, it := range lines {
 			p := fmt.Sprintf("line_items[%d]", i)
 			f.Set(p+"[quantity]", strconv.Itoa(it.Quantity))
@@ -174,39 +218,11 @@ func (g *Gateway) Checkout(ctx context.Context, req *payment.GatewayCheckout) (*
 	for k, v := range req.Metadata {
 		f.Set("metadata["+k+"]", v)
 	}
-	var s session
-	if err := g.call(ctx, http.MethodPost, "/v1/checkout/sessions", f, &s); err != nil {
+	s, act, err := g.checkoutSession(ctx, f, req.OnPage)
+	if err != nil {
 		return nil, err
 	}
-	return &payment.Session{GatewayRef: s.ID, Action: payment.Action{Type: payment.ActionRedirect, URL: s.URL}}, nil
-}
-
-// lineItems returns the order lines when they add up to the amount;
-// otherwise nil, and the checkout shows one line for the total.
-func lineItems(req *payment.GatewayCheckout) []payment.Item {
-	if len(req.Items) == 0 || req.DiscountAmount != 0 {
-		return nil
-	}
-	var sum int64
-	for _, it := range req.Items {
-		if it.Quantity <= 0 || it.UnitAmount < 0 {
-			return nil
-		}
-		sum += it.UnitAmount * int64(it.Quantity)
-	}
-	items := append([]payment.Item{}, req.Items...)
-	if req.ShippingAmount > 0 {
-		items = append(items, payment.Item{Name: "Shipping", Quantity: 1, UnitAmount: req.ShippingAmount})
-		sum += req.ShippingAmount
-	}
-	if req.TaxAmount > 0 {
-		items = append(items, payment.Item{Name: "Tax", Quantity: 1, UnitAmount: req.TaxAmount})
-		sum += req.TaxAmount
-	}
-	if sum != req.Amount {
-		return nil
-	}
-	return items
+	return &payment.Session{GatewayRef: s.ID, Action: act}, nil
 }
 
 func (g *Gateway) fromSession(s *session) *payment.Update {
@@ -237,6 +253,15 @@ func (g *Gateway) fromSession(s *session) *payment.Update {
 func (g *Gateway) FetchStatus(ctx context.Context, p *payment.Payment) (*payment.Update, error) {
 	if p.GatewayRef == "" {
 		return &payment.Update{Ignore: true}, nil
+	}
+	if isInvoice(p.GatewayRef) {
+		in, err := g.invoice(ctx, p.GatewayRef)
+		if err != nil {
+			return nil, err
+		}
+		u := in.update()
+		u.PaymentID = p.ID
+		return u, nil
 	}
 	var s session
 	if err := g.call(ctx, http.MethodGet, "/v1/checkout/sessions/"+url.PathEscape(p.GatewayRef)+"?expand[]=payment_intent", nil, &s); err != nil {
@@ -276,6 +301,13 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 		return u, nil
 	}
 	if u, handled, err := g.recurringEvent(ctx, ev.Type, ev.Data.Object); handled {
+		if err != nil {
+			return nil, err
+		}
+		u.EventID, u.Event = ev.ID, ev.Type
+		return u, nil
+	}
+	if u, handled, err := g.disputeEvent(ctx, ev.Type, ev.Data.Object); handled {
 		if err != nil {
 			return nil, err
 		}
@@ -323,6 +355,19 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 		if ch.AmountRefunded >= ch.Amount {
 			u.Status = payment.StatusRefunded
 		}
+		if u.PaymentID == "" { // an invoice's charge doesn't carry its metadata
+			_, ref, err := g.locate(ctx, ch.PaymentIntent)
+			if err != nil {
+				return nil, err
+			}
+			if ref != "" {
+				in, err := g.invoice(ctx, ref)
+				if err != nil {
+					return nil, err
+				}
+				u.PaymentID = in.Metadata["payment_id"]
+			}
+		}
 	default:
 		return &payment.Update{Ignore: true}, nil
 	}
@@ -336,6 +381,9 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 func (g *Gateway) intentID(ctx context.Context, p *payment.Payment) (string, error) {
 	if id := p.Data["payment_intent"]; id != "" {
 		return id, nil
+	}
+	if isInvoice(p.GatewayRef) {
+		return g.invoiceIntent(ctx, p.GatewayRef)
 	}
 	var s session
 	if err := g.call(ctx, http.MethodGet, "/v1/checkout/sessions/"+url.PathEscape(p.GatewayRef), nil, &s); err != nil {

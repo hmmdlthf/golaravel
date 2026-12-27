@@ -85,6 +85,12 @@ type Options struct {
 	// PayoutStore keeps payouts. Defaults to Store when it implements
 	// PayoutStore (MemoryStore and SQLStore do).
 	PayoutStore PayoutStore
+	// DisputeStore keeps disputes. Defaults to Store when it implements
+	// DisputeStore (MemoryStore and SQLStore do).
+	DisputeStore DisputeStore
+	// PromoStore keeps promo codes. Defaults to Store when it implements
+	// PromoStore (MemoryStore and SQLStore do).
+	PromoStore PromoStore
 	// PayoutDailyLimit, when set, caps what one payout account may receive
 	// per day in a currency (minor units; 0 means no cap), to limit the
 	// damage of a bug or a compromised admin account.
@@ -108,6 +114,8 @@ type Manager struct {
 	events    *events.Dispatcher
 	log       *slog.Logger
 	payouts   PayoutStore
+	disputes  DisputeStore
+	promos    PromoStore
 	dailyCap  func(ctx context.Context, a *PayoutAccount, currency string) int64
 
 	mu    sync.Mutex
@@ -149,6 +157,20 @@ func NewManager(opts Options) *Manager {
 			m.payouts = ps
 		} else {
 			m.payouts = NewMemoryStore()
+		}
+	}
+	if m.disputes = opts.DisputeStore; m.disputes == nil {
+		if ds, ok := m.raw.(DisputeStore); ok {
+			m.disputes = ds
+		} else {
+			m.disputes = NewMemoryStore()
+		}
+	}
+	if m.promos = opts.PromoStore; m.promos == nil {
+		if ps, ok := m.raw.(PromoStore); ok {
+			m.promos = ps
+		} else {
+			m.promos = NewMemoryStore()
 		}
 	}
 	m.store = &scopedStore{m: m, raw: m.raw}
@@ -615,6 +637,10 @@ func (m *Manager) PayURL(p *Payment) string {
 // Checkout creates a payment and starts it at the gateway. Send the
 // customer to PayURL(payment) (or use payment.Action directly).
 func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRequest) (*Payment, error) {
+	return m.checkout(ctx, gatewayID, req, nil)
+}
+
+func (m *Manager) checkout(ctx context.Context, gatewayID string, req CheckoutRequest, inv *InvoiceRequest) (*Payment, error) {
 	if err := req.validate(); err != nil {
 		return nil, err
 	}
@@ -628,6 +654,13 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	if !d.SupportsCurrency(req.Currency) {
 		return nil, fmt.Errorf("payment: %s does not accept %s", d.Label, req.Currency)
 	}
+	if req.OnPage && !d.Features.OnPage {
+		return nil, onPageNotSupported(d)
+	}
+	invoicer, ok := gw.(Invoicer)
+	if inv != nil && !ok {
+		return nil, fmt.Errorf("%w: %s doesn't send invoices", ErrNotSupported, d.Label)
+	}
 	now := time.Now()
 	p := &Payment{
 		ID: NewID("pay"), TenantID: cfg.TenantID, Reference: req.Reference, GatewayID: cfg.ID, Driver: d.Name,
@@ -638,26 +671,54 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 		Metadata: cloneMap(req.Metadata), Data: map[string]string{}, Mode: cfg.Mode,
 		CreatedAt: now, UpdatedAt: now,
 	}
+	msg := "Checkout for %s via " + cfg.Name
+	if inv != nil {
+		due := inv.DueAt
+		if due.IsZero() {
+			due = now
+		}
+		p.DueAt, msg = &due, "Invoice for %s via "+cfg.Name
+	}
+	if req.PromoCode != "" {
+		q, err := m.takePromo(ctx, cfg, PromoCheck{Code: req.PromoCode, Reference: req.Reference, Amount: req.Amount,
+			Currency: req.Currency, Email: req.Customer.Email}, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		req.Amount, req.DiscountAmount = q.Total, req.DiscountAmount+q.Discount
+		p.Amount, p.Discount, p.PromoCodeID = q.Total, q.Discount, q.Code.ID
+		msg += ", with " + q.Code.Label() + " (" + q.Code.Code + ")"
+	}
 	if err := m.store.CreatePayment(ctx, p); err != nil {
+		if p.PromoCodeID != "" {
+			m.settlePromo(ctx, p.ID, PromoReleased)
+		}
 		return nil, err
 	}
 	_ = m.store.AddLog(ctx, &Log{ID: logID(), PaymentID: p.ID, Event: "created", To: StatusPending,
-		Message: fmt.Sprintf("Checkout for %s via %s", p.Money(), cfg.Name), CreatedAt: now})
+		Message: strings.Replace(msg, "%s", p.Money(), 1), CreatedAt: now})
 
 	ret := func(result string) string {
 		return m.URLFor(ctx, cfg.TenantID, p.ID+"/return", url.Values{"result": {result}})
 	}
-	sess, err := gw.Checkout(ctx, &GatewayCheckout{
+	gc := &GatewayCheckout{
 		CheckoutRequest: req, PaymentID: p.ID,
 		ReturnURL: ret("success"), CancelReturnURL: ret("cancel"), FailureReturnURL: ret("failure"),
 		NotifyURL: m.URLFor(ctx, cfg.TenantID, "webhooks/"+cfg.ID),
-	})
+	}
+	var sess *Session
+	if inv != nil {
+		sess, err = invoicer.SendInvoice(ctx, &GatewayInvoice{GatewayCheckout: *gc, DueAt: inv.DueAt, Memo: inv.Memo})
+	} else {
+		sess, err = gw.Checkout(ctx, gc)
+	}
 	if err != nil {
 		p.Status, p.FailureReason = StatusFailed, err.Error()
 		p.UpdatedAt = time.Now()
 		_ = m.store.UpdatePayment(ctx, p)
 		_ = m.store.AddLog(ctx, &Log{ID: logID(), PaymentID: p.ID, Event: "checkout", From: StatusPending,
 			To: StatusFailed, Message: err.Error(), CreatedAt: time.Now()})
+		m.paymentPromo(ctx, p)
 		m.fire(ctx, StatusEvent{Payment: p, From: StatusPending, Source: "checkout"})
 		return p, err
 	}
@@ -678,6 +739,7 @@ func (m *Manager) Checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	if p.Status != StatusPending {
 		_ = m.store.AddLog(ctx, &Log{ID: logID(), PaymentID: p.ID, Event: "checkout", From: StatusPending,
 			To: p.Status, Message: p.FailureReason, CreatedAt: time.Now()})
+		m.paymentPromo(ctx, p)
 		m.fire(ctx, StatusEvent{Payment: p, From: StatusPending, Source: "checkout"})
 	}
 	return p, nil
@@ -704,6 +766,16 @@ func (m *Manager) HandleWebhook(ctx context.Context, gatewayID string, r *http.R
 	}
 	if len(upd.Payouts) > 0 || upd.PayoutAccount != nil {
 		return nil, m.applyPayoutWebhook(ctx, cfg, upd)
+	}
+	if upd.Dispute != nil {
+		d, err := m.applyDispute(ctx, cfg, upd.Dispute, "webhook", nil)
+		if err != nil || d == nil {
+			return nil, err
+		}
+		return m.store.Payment(ctx, d.PaymentID)
+	}
+	if upd.DisputeAlert != nil {
+		return m.applyDisputeAlert(ctx, cfg, upd)
 	}
 	if upd.Method == nil && upd.Subscription == nil {
 		p, err := m.find(ctx, gatewayID, upd)
@@ -826,6 +898,9 @@ func (m *Manager) Refund(ctx context.Context, paymentID string, amount int64, re
 	if amount < left && !d.Features.PartialRefunds {
 		return nil, fmt.Errorf("payment: %s only refunds in full", d.Label)
 	}
+	if err := m.checkDisputes(ctx, p, amount); err != nil {
+		return nil, err
+	}
 	res, err := rf.Refund(ctx, p, amount, reason)
 	if err != nil {
 		_ = m.store.AddLog(ctx, &Log{ID: logID(), PaymentID: p.ID, Event: "refund",
@@ -884,7 +959,8 @@ func (m *Manager) Capture(ctx context.Context, paymentID string, amount int64) (
 	return m.applyLocked(ctx, p.ID, upd, "capture", "Captured "+FormatMoney(amount, p.Currency))
 }
 
-// Cancel voids an authorized payment, or abandons a pending one locally.
+// Cancel voids an authorized payment or an unpaid invoice, or abandons a
+// pending checkout locally.
 func (m *Manager) Cancel(ctx context.Context, paymentID string) (*Payment, error) {
 	unlock := m.lock(paymentID)
 	defer unlock()
@@ -894,6 +970,9 @@ func (m *Manager) Cancel(ctx context.Context, paymentID string) (*Payment, error
 	}
 	switch p.Status {
 	case StatusPending:
+		if p.IsInvoice() {
+			return m.voidInvoice(ctx, p)
+		}
 		return m.applyLocked(ctx, p.ID, &Update{Status: StatusCanceled}, "cancel", "Canceled")
 	case StatusAuthorized:
 	default:
@@ -964,7 +1043,7 @@ func (m *Manager) applyLocked(ctx context.Context, id string, upd *Update, sourc
 		}
 		from := p.Status
 		changed := upd.Status != "" && CanTransition(from, upd.Status)
-		if upd.Status == from && from != StatusPartiallyRefunded {
+		if upd.Status == from && from != StatusPartiallyRefunded || staysOpen(p, upd, source) {
 			changed = false
 		}
 		if upd.GatewayRef != "" && p.GatewayRef == "" {
@@ -1011,6 +1090,7 @@ func (m *Manager) applyLocked(ctx context.Context, id string, upd *Update, sourc
 		}
 		_ = m.store.AddLog(ctx, entry)
 		if changed {
+			m.paymentPromo(ctx, p)
 			m.fire(ctx, StatusEvent{Payment: p, From: from, Source: source})
 			if p.Status == StatusAuthorized {
 				m.autoCapture(ctx, p)

@@ -65,6 +65,23 @@ func (g *Gateway) checkoutConfiguration(ctx context.Context, returnURL, email st
 	return s, nil
 }
 
+// onPage has the checkout shown on the app's own page. Whop's page keeps
+// working too.
+func (g *Gateway) onPage(s *payment.Session, configuration string) {
+	f := map[string]string{"checkout_configuration": configuration, "environment": "production"}
+	if g.cfg.Test() {
+		f["environment"] = "sandbox"
+	}
+	if u, err := url.Parse(s.Action.URL); err == nil {
+		for field, param := range map[string]string{"email": "email", "promo_code": "promoCode"} {
+			if v := u.Query().Get(param); v != "" {
+				f[field] = v
+			}
+		}
+	}
+	s.Action.Type, s.Action.Fields = payment.ActionOnPage, f
+}
+
 // ---- saved cards ------------------------------------------------------------
 
 // Preapprove saves a card on Whop's page, without charging it.
@@ -75,6 +92,9 @@ func (g *Gateway) Preapprove(ctx context.Context, req *payment.GatewayPreapprova
 	})
 	if err != nil {
 		return nil, err
+	}
+	if req.OnPage {
+		g.onPage(s, s.GatewayRef)
 	}
 	s.GatewayRef = "" // the saved card's id comes later
 	return s, nil
@@ -366,8 +386,50 @@ func (g *Gateway) Subscribe(ctx context.Context, req *payment.GatewaySubscriptio
 	if err != nil {
 		return nil, err
 	}
+	configuration := s.GatewayRef
 	s.GatewayRef = "" // the membership's id comes with the sign-up
+	if req.Discount != nil {
+		if err := g.applyDiscount(ctx, req, s); err != nil {
+			return nil, err
+		}
+	}
+	if req.OnPage {
+		g.onPage(s, configuration)
+	}
 	return s, nil
+}
+
+// applyDiscount makes a promo code for this one sign-up, and has Whop's page
+// fill it in.
+func (g *Gateway) applyDiscount(ctx context.Context, req *payment.GatewaySubscription, s *payment.Session) error {
+	account, err := g.accountID(ctx)
+	if err != nil {
+		return err
+	}
+	d := req.Discount
+	id := req.SubscriptionID
+	code := strings.ToLower(d.Code + "-" + id[max(0, len(id)-8):]) // Whop's codes are unique in the account
+	in := map[string]any{"account_id": account, "code": code, "base_currency": strings.ToLower(req.Currency),
+		"variant_ids": []string{s.Data[dataVariant]}, "stock": 1, "unlimited_stock": false,
+		"new_users_only": false, "one_per_customer": false,
+		"promo_duration_months": d.Periods} // despite its name it counts periods; 0 is all of them
+	if d.Percent > 0 {
+		in["promo_type"], in["amount_off"] = "percentage", d.Percent
+	} else {
+		in["promo_type"], in["amount_off"] = "flat_amount", json.Number(payment.Decimal(d.AmountOff, req.Currency))
+	}
+	if err := g.call(ctx, http.MethodPost, "/promo_codes", in, nil); err != nil {
+		return err
+	}
+	page, err := url.Parse(s.Action.URL)
+	if err != nil {
+		return err
+	}
+	q := page.Query()
+	q.Set("promoCode", code)
+	page.RawQuery = q.Encode()
+	s.Action.URL = page.String()
+	return nil
 }
 
 type membership struct {

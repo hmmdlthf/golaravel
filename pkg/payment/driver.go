@@ -100,6 +100,17 @@ type Features struct {
 	// ChangeSubscriptions: changes the price or period of gateway-run
 	// subscriptions (SubscriptionChanger).
 	ChangeSubscriptions bool `json:"change_subscriptions,omitempty"`
+	// Discounts: gateway-run subscriptions can start with a promo code
+	// (GatewaySubscription.Discount).
+	Discounts bool `json:"discounts,omitempty"`
+	// Disputes: reports disputes and takes the answers (Disputer).
+	Disputes bool `json:"disputes,omitempty"`
+	// Invoices: emails invoices with a payment page (Invoicer).
+	Invoices bool `json:"invoices,omitempty"`
+	// OnPage: shows its form on your own page (CheckoutRequest.OnPage).
+	OnPage bool `json:"on_page,omitempty"`
+	// Rules: takes payment rules (Ruler).
+	Rules bool `json:"rules,omitempty"`
 	// Payouts: pays money out (Payouter).
 	Payouts bool `json:"payouts,omitempty"`
 	// PayoutOnboarding: recipients finish a hosted onboarding before they
@@ -157,6 +168,8 @@ type Driver struct {
 	// New builds a gateway from saved settings. It should check required
 	// settings and fail early with a clear message.
 	New func(cfg Config) (Gateway, error)
+	// OnPage is the gateway's form for a page of the application.
+	OnPage *OnPage
 	// Sandbox tells developers how to test the driver before going live.
 	Sandbox *Sandbox
 	// PayoutFields are what a payout account at this driver needs (bank
