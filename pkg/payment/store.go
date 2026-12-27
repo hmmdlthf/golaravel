@@ -151,6 +151,9 @@ type MemoryStore struct {
 
 	poOnce sync.Once
 	poMem  *payoutMem
+
+	disputes disputeMem
+	promos   promoMem
 }
 
 // NewMemoryStore creates an empty store.

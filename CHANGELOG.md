@@ -27,6 +27,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Subscriptions: free trials, pausing and plan changes.** `SubscriptionRequest.TrialDays`, `Manager.PauseSubscription`,
   `ResumeSubscription` and `ChangeSubscription` work on every subscription the app bills itself, and on gateway-run ones
   where the driver supports them.
+- **Promo codes: `Manager.SavePromoCode`.** A percentage or an amount off, with limits on uses, customers, plans and dates.
+  `CheckoutRequest.PromoCode` works with every gateway, and `SubscriptionRequest.PromoCode` on subscriptions billed to a
+  saved card, and on those that Stripe and Whop run, for some periods or all. Run `SQLStore.Migrate` for the new tables. See
+  [docs/payment-gateways.md](docs/payment-gateways.md#promo-codes).
+- **Invoices by email: `Manager.SendInvoice`.** Stripe and Whop email the customer an invoice with a due date and a payment
+  page, and it becomes an ordinary payment: paid by webhook, refundable, and voided with `Cancel`. Stripe's webhook needs
+  the `invoice.voided` event too. See [docs/payment-gateways.md](docs/payment-gateways.md#invoices-by-email).
+- **Disputes.** Chargebacks on Stripe and Whop are recorded with their deadline, and `Manager.RespondDispute` hands in the
+  evidence and files, or `AcceptDispute` gives in. Early fraud warnings fire `dispute.alert`. Refunding money that a
+  dispute holds or took is refused with `payment.ErrDisputed`. Run `SQLStore.Migrate` for the new `payment_disputes`
+  table, and add the dispute events to the webhook. See [docs/payment-gateways.md](docs/payment-gateways.md#disputes).
 - **Campaigns: `pkg/campaigns`.** A link for each post, ad or leaflet, and what it brought: only numbers, nothing about
   who opened it. See [docs/campaigns.md](docs/campaigns.md).
 - **Landing pages: `pkg/landing`.** One page with a form, prices and answers, without JavaScript or cookies. See
@@ -167,6 +178,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Stripe: refunding a period of a subscription that Stripe runs** failed, because the driver looked for a checkout
+  instead of the period's invoice. Syncing one failed too.
+- **Payments: searching payments, saved cards, subscriptions and payouts failed on MySQL** with a syntax error. It works now.
 - **Subscriptions billed by the app no longer charge a period twice** when the gateway takes more than an hour to say how
   a charge went, and count a charge that is confirmed later.
 - **`appupdate`**: a web app that already runs the newest build is no longer told `force_update`; the rule for a

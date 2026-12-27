@@ -25,7 +25,7 @@ Built-in drivers:
 
 > **OnePay:** OnePay doesn't publish its API reference. The driver follows the v3 integration that OnePay gives merchants, and both endpoint paths are settings. Check them against a sandbox account before going live. Callbacks are never trusted on their own: the driver reads the transaction back from OnePay's status endpoint and refuses the callback if it can't.
 
-> **Whop:** The API key and the webhook secret come from Dashboard → Developer. Add a webhook for the gateway's URL with the `payment.*`, `refund.*`, `setup_intent.*` and `membership.*` events. The sandbox is a separate account at [sandbox.whop.com](https://sandbox.whop.com/dashboard/developer), and test mode uses it. Whop only sends customers back to `https://` addresses, so `BaseURL` must be one, also while you develop. Whop has no cancel link: a customer who leaves the page keeps a pending payment. Each checkout can be paid once. Whop refuses the checkout for a currency it can't process, such as KWD.
+> **Whop:** The API key and the webhook secret come from Dashboard → Developer. Add a webhook for the gateway's URL with the `payment.*`, `refund.*`, `setup_intent.*`, `membership.*`, `dispute.*` and `dispute_alert.created` events. The sandbox is a separate account at [sandbox.whop.com](https://sandbox.whop.com/dashboard/developer), and test mode uses it. Whop only sends customers back to `https://` addresses, so `BaseURL` must be one, also while you develop. Whop has no cancel link: a customer who leaves the page keeps a pending payment. Each checkout can be paid once. Whop refuses the checkout for a currency it can't process, such as KWD.
 
 > Paying money **out** (sellers, partners, agents) uses the same gateways: see [Payouts](./payouts.md).
 
@@ -163,6 +163,82 @@ mgr.Cancel(ctx, paymentID)                       // void an authorization, or ab
 mgr.Sync(ctx, paymentID)                         // ask the gateway for the current status
 ```
 
+## Invoices by email
+
+```go
+p, err := mgr.SendInvoice(ctx, "stripe", payment.InvoiceRequest{
+    CheckoutRequest: payment.CheckoutRequest{Reference: "INV-1042", Amount: 250000, Currency: "USD",
+        Customer: payment.Customer{FirstName: "Sam", Email: "sam@example.com"},
+        Items:    []payment.Item{{Name: "Website", Quantity: 1, UnitAmount: 250000}}},
+    DueAt: time.Now().AddDate(0, 0, 14),
+    Memo:  "Thank you for your business",
+})
+mgr.Cancel(ctx, p.ID) // void it, so it can't be paid anymore
+```
+
+The gateway emails the invoice, and the customer pays on its page, which `p.Action.URL` opens too. It needs `Features.Invoices` (Stripe, Whop, the test gateway).
+
+- An invoice is an ordinary payment: `payment.paid` fires when it's paid, and refunds work as usual. `p.IsInvoice()` and `p.Overdue(time.Now())` tell invoices and late ones apart.
+- A declined card or a closed page leaves it `pending`, because the customer can try again.
+- When the lines, shipping and tax don't add up to `Amount`, or there is a discount, the invoice has one line with the total.
+- **Stripe**: the key needs access to customers and invoices, and the webhook needs `invoice.paid`, `invoice.payment_failed` and `invoice.voided`. Stripe doesn't send emails in test mode.
+- **Whop**: only accounts with a verified identity can send invoices, in the sandbox too.
+- For invoices with your own numbers, tax and design, use `pkg/invoice`.
+
+## Promo codes
+
+```go
+mgr.SavePromoCode(ctx, &payment.PromoCode{Code: "LAUNCH20", Percent: 20, MaxUses: 100, OncePerCustomer: true})
+mgr.SavePromoCode(ctx, &payment.PromoCode{Code: "FIVEOFF", AmountOff: 500, Currency: "USD", MinAmount: 2000})
+
+quote, err := mgr.CheckPromoCode(ctx, payment.PromoCheck{GatewayID: "stripe", Code: typed, Reference: "ORD-7", Amount: 4000, Currency: "USD", Email: email})
+if errors.Is(err, payment.ErrPromoCode) { /* show err to the customer: "promo code: this code has expired" */ }
+
+mgr.Checkout(ctx, "stripe", payment.CheckoutRequest{Reference: "ORD-7", Amount: 4000, PromoCode: typed, /* … */})
+```
+
+- Give `Checkout` the full price. The payment's `Amount` is what's left, and `Discount` and `PromoCodeID` say what was taken off. The discount counts on the whole `Amount`, shipping and tax included.
+- One-off payments and subscriptions billed to a saved card take codes with every gateway. A subscription the gateway runs needs `Features.Discounts` (Stripe, Whop, the test gateway).
+- `Periods` is how many periods of a subscription get the discount; 0 is all of them. `sub.AmountFor(period)` is the price of a period. For days off the start, use `TrialDays`.
+- Limits: `MaxUses`, `OncePerCustomer`, `NewCustomersOnly`, `References` (only these orders or plans), `MinAmount`, `StartsAt` and `ExpiresAt`. Customers are told apart by email.
+- A started checkout holds a use for an hour. A failed one gives it back, and a paid one counts, even when the customer pays later than that. `mgr.PromoUses` lists them.
+- A code can't make something free. Codes aren't deleted; set `Disabled`. Test-mode uses don't count against live ones.
+- **Stripe**: each subscription gets its own coupon, so the key needs access to coupons. A discount for more than one period needs a monthly or yearly subscription.
+- **Whop**: each subscription gets its own promo code at Whop, such as `launch20-1a2b3c4d`, which its page fills in and shows. The key needs access to promo codes.
+
+Codes and their uses are in the `payment_promo_codes` and `payment_promo_uses` tables, which `SQLStore.Migrate` adds.
+
+## Disputes
+
+A dispute (chargeback) is a customer asking their bank to take a payment back. Stripe and Whop report disputes by webhook, and you can answer them from your app (`Features.Disputes`). For the other gateways, use the provider's dashboard.
+
+```go
+mgr.Events().Listen(payment.EventDisputeCreated, func(v any) error {
+    d := v.(payment.DisputeEvent).Dispute
+    return notifyStaff(d.Reference, d.Money(), d.Reason, d.DueAt) // answer before DueAt
+})
+
+open, total, _ := mgr.Disputes(ctx, payment.DisputeQuery{Status: payment.DisputeNeedsResponse})
+
+mgr.RespondDispute(ctx, d.ID, payment.DisputeEvidence{
+    ProductDescription: "Two mugs",
+    ShippingCarrier:    "DHL",
+    TrackingNumber:     "123456",
+    Files: []payment.DisputeFile{{Kind: payment.DisputeFileShipping, Name: "delivery.pdf", ContentType: "application/pdf", Data: pdf}},
+})
+mgr.AcceptDispute(ctx, d.ID) // give in: the customer keeps the money
+```
+
+- Evidence can be handed in once, so collect everything first. Accepting can't be undone.
+- Statuses: `needs_response → under_review → won / lost`. A dispute can also be `prevented` (settled early, and the customer got the money) or `closed` (an inquiry that ended well). `Inquiry` means the bank only asks for now and hasn't taken money.
+- The payment keeps its status. `mgr.Refund` returns `payment.ErrDisputed` while a dispute holds the money or after it is lost, so a customer isn't paid twice. During an inquiry you can still refund.
+- **Events**: `dispute.created` once, `dispute.updated` and `dispute.<status>` for every change of status, and `dispute.alert` for an early warning, when a refund still avoids the dispute. Changes also show in the payment's history.
+- `mgr.SyncDisputes(ctx, gatewayID, since)` picks up disputes whose notification was missed. Run it daily.
+- **Stripe**: add `charge.dispute.*` and `radar.early_fraud_warning.created` to the webhook. Evidence takes one file of each kind, PDF, JPEG or PNG, 4.5 MB together.
+- **Whop**: add `dispute.*` and `dispute_alert.created` to the webhook, and allow the API key to manage disputes and files. Shipping details and the IP address go into the notes, because Whop has no fields for them. Whop checks the evidence after you hand it in. If it is refused, the dispute goes back to `needs_response` with a `FailureReason`, and you can answer again. Whop doesn't let you accept an inquiry.
+
+Disputes are in the `payment_disputes` table, which `SQLStore.Migrate` adds.
+
 ## Saved cards, charging and subscriptions
 
 ### Saving a card (preapproval) and charging it later
@@ -277,7 +353,7 @@ The `test` driver needs no account. Besides its Pay, Decline, Insufficient funds
 | `payment.TestScenarioRefundFails` | refunds are refused |
 | `payment.TestScenarioDeclineCharges` | (on a saved method's preapproval) every charge to the method is declined, so renewals fail |
 
-Charges to saved cards ending in `.13` are declined and ending in `.51` fail with insufficient funds. `payment.TestWebhookBody(secret, ref, outcome)` builds a signed notification, and `payment.TestWebhookEvent(…, eventID)` repeats one event id to simulate a duplicate delivery.
+Charges to saved cards ending in `.13` are declined and ending in `.51` fail with insufficient funds. `payment.TestWebhookBody(secret, ref, outcome)` builds a signed notification (the outcomes `dispute`, `inquiry`, `dispute_won`, `dispute_lost` and `fraud_warning` test disputes), and `payment.TestWebhookEvent(…, eventID)` repeats one event id to simulate a duplicate delivery.
 
 ### The driver conformance suite
 
@@ -303,11 +379,11 @@ Drivers that post a form (PayHere) are also submitted to the provider the way a 
 
 PayHere can't deliver `notify_url` to localhost, so this check doesn't cover a completed payment. The fake-provider tests cover the notification.
 
-Whop's checks go further. The `TestWhopSandbox…` tests open Whop's pages in Chrome with test cards: they pay, get declined and refund; save cards, charge, hold, capture and remove them; and subscribe, start a trial, pause, resume, change the price and cancel. They read back the notifications Whop sent. Whop renews a day later at the earliest, so each run leaves a trial that ends the next day, and a later run checks its renewal. They need one repository secret, `WHOP_API_KEY`, a key from sandbox.whop.com with all permissions. To run them yourself, install `playwright-core` and set `PAYMENT_SANDBOX_WHOP_API_KEY` and `PAYMENT_SANDBOX_BROWSER=1`.
+Whop's checks go further. The `TestWhopSandbox…` tests open Whop's pages in Chrome with test cards: they pay, get declined and refund; save cards, charge, hold, capture and remove them; and subscribe, start a trial, use a promo code, pause, resume, change the price and cancel. Whop's sandbox can't make a dispute, so for those only the list and the file upload are checked. They read back the notifications Whop sent. Whop renews a day later at the earliest, so each run leaves a trial that ends the next day, and a later run checks its renewal. They need one repository secret, `WHOP_API_KEY`, a key from sandbox.whop.com with all permissions. To run them yourself, install `playwright-core` and set `PAYMENT_SANDBOX_WHOP_API_KEY` and `PAYMENT_SANDBOX_BROWSER=1`.
 
 ### Test data
 
-Every payment, saved method and subscription records its mode, and every list can filter on `Mode`. Count real money with `Mode: payment.ModeLive`. `mgr.ClearTestData(ctx)` deletes the scope's test-mode payments (with their history), saved methods and subscriptions, and keeps live records, other tenants' records and the gateways.
+Every payment, saved method and subscription records its mode, and every list can filter on `Mode`. Count real money with `Mode: payment.ModeLive`. `mgr.ClearTestData(ctx)` deletes the scope's test-mode payments (with their history), saved methods, subscriptions and disputes, and keeps live records, other tenants' records and the gateways.
 
 ## Payments per tenant
 

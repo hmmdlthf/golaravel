@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strings"
 )
@@ -35,6 +38,41 @@ type Call struct {
 	Header  http.Header
 	JSON    any        // sent as application/json
 	Form    url.Values // sent as application/x-www-form-urlencoded
+	// Files makes it a multipart/form-data call, with Form as its fields.
+	Files []CallFile
+	// Raw is sent as it is; give its Content-Type in Header.
+	Raw []byte
+}
+
+// CallFile is a file in a multipart call.
+type CallFile struct {
+	Field, Name, ContentType string
+	Data                     []byte
+}
+
+func (c Call) multipart() (*bytes.Buffer, string, error) {
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	for k, vs := range c.Form {
+		for _, v := range vs {
+			if err := w.WriteField(k, v); err != nil {
+				return nil, "", err
+			}
+		}
+	}
+	for _, f := range c.Files {
+		h := textproto.MIMEHeader{}
+		h.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": f.Field, "filename": f.Name}))
+		h.Set("Content-Type", Pick(f.ContentType, "application/octet-stream"))
+		p, err := w.CreatePart(h)
+		if err != nil {
+			return nil, "", err
+		}
+		if _, err := p.Write(f.Data); err != nil {
+			return nil, "", err
+		}
+	}
+	return &b, w.FormDataContentType(), w.Close()
 }
 
 // Do sends the call and decodes a 2xx JSON answer into out (when not nil).
@@ -43,6 +81,14 @@ func (c Call) Do(ctx context.Context, out any) error {
 	var body io.Reader
 	ctype := ""
 	switch {
+	case len(c.Files) > 0:
+		b, t, err := c.multipart()
+		if err != nil {
+			return err
+		}
+		body, ctype = b, t
+	case c.Raw != nil:
+		body = bytes.NewReader(c.Raw)
 	case c.JSON != nil:
 		b, err := json.Marshal(c.JSON)
 		if err != nil {
