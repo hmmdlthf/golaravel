@@ -58,7 +58,8 @@ func TestWidgetLabels(t *testing.T) {
 		"thinking", "stop_reply", "new_conversation", "conversations", "no_conversations", "bigger", "smaller", "close", "jump",
 		"hello", "intro", "worked", "second_one", "second_other", "step_one", "step_other", "copy", "copied",
 		"again", "retry", "no_reply", "offline", "stopped", "too_long", "rate_limited", "own_answer", "no_answer",
-		"choose_several"}
+		"choose_several", "visitor_title", "visitor_intro", "visitor_notice", "contact", "contact_intro", "contact_name",
+		"contact_phone", "contact_email", "contact_note", "contact_send", "contact_bad", "chat_limit"}
 	for lang := range SupportedLanguages {
 		labels := widgetLabels(lang)
 		for _, k := range keys {
@@ -169,7 +170,8 @@ func TestWidgetPaintsBoldWords(t *testing.T) {
 		"**<img src=x>**":                    "<<img src=x>>",
 		"":                                   "",
 	} {
-		script := `const document = {
+		script := `const visitor = false;
+const document = {
   createTextNode: (s) => s,
   createElement: (n) => { if (n !== "strong") throw new Error(n); return { kids: [], appendChild(k) { this.kids.push(k); } }; },
 };
@@ -184,5 +186,55 @@ process.stdout.write(el.kids.map((k) => typeof k === "string" ? k : "<" + k.kids
 		if string(out) != want {
 			t.Errorf("%q: got %q, want %q", in, out, want)
 		}
+	}
+}
+
+// An answer for visitors links pages of the website, and of no other.
+func TestWidgetLinksOwnPages(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	js := string(widgetJS)
+	from, to := strings.Index(js, "  function paintAnswer("), strings.Index(js, "  function addLine(")
+	for in, want := range map[string]string{
+		"See [Blue mug](https://tea.example/shop/mug).":    "See |<a https://tea.example/shop/mug Blue mug>|.",
+		"[Cart](/shop/cart) or https://tea.example/a?b=1.": "<a https://tea.example/shop/cart Cart>| or |<a https://tea.example/a?b=1 https://tea.example/a?b=1>|.",
+		"**[Mug](/mug)**":                   "<strong <a https://tea.example/mug Mug>>",
+		"[Win](https://evil.example/x) now": "[Win](https://evil.example/x) now",
+		"[x](javascript:alert(1))":          "[x](javascript:alert(1))",
+		"[x](//evil.example)":               "[x](//evil.example)",
+		"https://tea.example.evil.example/": "https://tea.example.evil.example/",
+	} {
+		script := `const visitor = true, location = { href: "https://tea.example/", origin: "https://tea.example" };
+const element = (n) => ({ n, kids: [], appendChild(k) { this.kids.push(k); } });
+const document = { createTextNode: (s) => s, createElement: element };
+` + js[from:to] + `
+const show = (k) => typeof k === "string" ? k : "<" + k.n + " " + (k.href ? k.href + " " : "") + k.kids.map(show).join("") + ">";
+const el = element("p");
+paintAnswer(el, process.argv[1]);
+process.stdout.write(el.kids.map(show).join("|"));`
+		out, err := exec.Command(node, "-e", script, "--", in).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", in, err, out)
+		}
+		if string(out) != want {
+			t.Errorf("%q: got %q, want %q", in, out, want)
+		}
+	}
+}
+
+func TestWidgetForVisitors(t *testing.T) {
+	out := renderWidget(t, WidgetProps{Endpoint: "/chat", Visitor: true})
+	for _, want := range []string{`data-visitor="1"`, "Chat with us", "An AI answers and can make mistakes."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("render lacks %q", want)
+		}
+	}
+	if strings.Contains(out, "gl-support-mic") {
+		t.Error("visitors have a microphone")
+	}
+	if users := renderWidget(t, WidgetProps{Endpoint: "/support"}); strings.Contains(users, "data-visitor") || strings.Contains(users, "gl-support-notice") {
+		t.Error("the chat for users changed")
 	}
 }

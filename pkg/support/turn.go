@@ -68,37 +68,59 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 	budget := s.budget
 	s.mu.RUnlock()
 	key := s.budgetKey(t)
+	var site *VisitorSite // set exactly in a visitor's turn
+	if s.visitors {
+		var err error
+		if site, err = visitorSite(ctx, t); err != nil {
+			s.reportError(t.ID, "budget", err)
+			return s.systemNotice(ctx, t, noticeVisitorUnavailable(lang), lang)
+		}
+		budget, key = site.Budget, site.account()
+	}
 	if budget != nil {
 		if err := budget.Allow(ctx, key); err != nil {
 			s.reportError(t.ID, "budget", err)
-			return s.systemNotice(ctx, t, noticeUnavailable(lang), lang)
+			return s.systemNotice(ctx, t, s.unavailable(lang), lang)
 		}
 	}
 	p := s.provider()
 	if p == nil {
-		return s.systemNotice(ctx, t, noticeUnavailable(lang), lang)
+		return s.systemNotice(ctx, t, s.unavailable(lang), lang)
 	}
 
 	fresh, err := s.store.GetTicket(ctx, t.ID)
 	if err != nil {
 		return nil, err
 	}
-	rules := s.requestRules(ctx, fresh)
-	tools := turnTools
-	if rules != "" {
-		tools = append(slices.Clone(turnTools), refuseTool)
-	}
-	guide := s.guideFor(ctx, fresh)
-	if guide != nil {
-		tools = append(slices.Clone(tools), guideTools...)
-		if _, ok := guide.(GuideCatalog); ok {
-			tools = append(tools, detailsTool)
+	var req ai.Request
+	var rules string
+	var guide Guide
+	rounds := maxTurnRounds
+	if site != nil {
+		rounds = visitorRounds
+		req = ai.Request{
+			System:    visitorInstruction(site, lang),
+			Messages:  withUserText(history(fresh.Messages, visitorHistory), userText),
+			Tools:     site.tools(),
+			MaxTokens: visitorMaxTokens,
 		}
-	}
-	req := ai.Request{
-		System:   s.instruction(ctx, fresh, lang, rules, guide),
-		Messages: withUserText(history(fresh.Messages), userText),
-		Tools:    tools,
+	} else {
+		rules = s.requestRules(ctx, fresh)
+		tools := turnTools
+		if rules != "" {
+			tools = append(slices.Clone(turnTools), refuseTool)
+		}
+		if guide = s.guideFor(ctx, fresh); guide != nil {
+			tools = append(slices.Clone(tools), guideTools...)
+			if _, ok := guide.(GuideCatalog); ok {
+				tools = append(tools, detailsTool)
+			}
+		}
+		req = ai.Request{
+			System:   s.instruction(ctx, fresh, lang, rules, guide),
+			Messages: withUserText(history(fresh.Messages, maxHistory), userText),
+			Tools:    tools,
+		}
 	}
 	progress := progressOf(ctx)
 	var said strings.Builder // the text of this round, as the user sees it now
@@ -108,10 +130,10 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 	}
 	turnCtx, stop := s.stoppable(ctx, fresh)
 	defer stop(nil)
-	run := &toolRun{s: s, ticketID: t.ID, userText: userText, lang: lang, recordingID: turnRecording(fresh.Messages), canRefuse: rules != "", guide: guide}
+	run := &toolRun{s: s, ticketID: t.ID, userText: userText, lang: lang, recordingID: turnRecording(fresh.Messages), canRefuse: rules != "", guide: guide, site: site}
 
 	progress.step(Step{Kind: StepThinking}, lang)
-	for range maxTurnRounds {
+	for range rounds {
 		if said.Len() > 0 {
 			// Said on the way to a tool; the reply is what follows it.
 			said.Reset()
@@ -213,10 +235,20 @@ func (s *Service) turnFailed(ctx context.Context, t *Ticket, run *toolRun) (*Sup
 	switch {
 	case run.handedOff:
 		return s.handOffNotice(ctx, t, run.lang)
+	case run.recorded && s.visitors:
+		return s.systemNotice(ctx, t, noticeContactTaken(run.lang), run.lang)
 	case run.recorded:
 		return s.systemNotice(ctx, t, noticeRecorded(run.lang), run.lang)
 	}
-	return s.systemNotice(ctx, t, noticeUnavailable(run.lang), run.lang)
+	return s.systemNotice(ctx, t, s.unavailable(run.lang), run.lang)
+}
+
+// unavailable is the notice shown instead of an answer.
+func (s *Service) unavailable(lang string) string {
+	if s.visitors {
+		return noticeVisitorUnavailable(lang)
+	}
+	return noticeUnavailable(lang)
 }
 
 // requestRules returns the boundaries hook's rules for a ticket, trimmed.
@@ -333,12 +365,12 @@ func assistantTurn(res *ai.Response) ai.Message {
 	return m
 }
 
-// history converts the most recent stored messages into provider messages.
+// history converts the max most recent stored messages into provider messages.
 // System messages are skipped, staff messages are marked, and the result
 // starts with a user message.
-func history(stored []SupportMessage) []ai.Message {
-	if len(stored) > maxHistory {
-		stored = stored[len(stored)-maxHistory:]
+func history(stored []SupportMessage, max int) []ai.Message {
+	if len(stored) > max {
+		stored = stored[len(stored)-max:]
 	}
 	out := make([]ai.Message, 0, len(stored))
 	for _, m := range stored {
@@ -436,11 +468,13 @@ type toolRun struct {
 	lang        string
 	recordingID string     // the voice recording of this turn's user message, if any
 	handedOff   bool       // hand_to_human succeeded
-	recorded    bool       // report_bug or request_feature recorded something
+	recorded    bool       // report_bug, request_feature or take_contact recorded something
 	intro       string     // the sentence before the questions of ask_user
 	asked       []Question // the questions of ask_user; they end the turn
 	canRefuse   bool       // the turn has request rules, so refuse_request exists
 	guide       Guide      // the guide offered this turn, or nil
+
+	site *VisitorSite // the website of a visitor's turn, else nil
 }
 
 // toolStoreFailure is the tool result the model gets when storing failed.
@@ -531,7 +565,18 @@ func (r *toolRun) call(ctx context.Context, tc ai.ToolCall) ai.ToolResult {
 	a := &args{m: tc.Args}
 	var content string
 	var err error // a store failure
-	switch tc.Name {
+	name := tc.Name
+	if r.site != nil && name != askTool.Name {
+		// Visitors have tools of their own, and none of those below.
+		var known bool
+		if content, known, err = r.visitorCall(ctx, a, name); known {
+			name = ""
+		} else {
+			name = "unknown"
+		}
+	}
+	switch name {
+	case "":
 	case "search_knowledge":
 		query := a.str("query")
 		if a.err() == nil {
@@ -572,7 +617,7 @@ func (r *toolRun) call(ctx context.Context, tc ai.ToolCall) ai.ToolResult {
 			a.problems = append(a.problems, fmt.Sprintf("unknown tool %q", tc.Name))
 			break
 		}
-		content, err = r.guideCall(ctx, a, tc.Name)
+		content, err = r.guideCall(ctx, a, name)
 	case "hand_to_human":
 		reason := a.str("reason")
 		if a.err() == nil {

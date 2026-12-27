@@ -150,6 +150,7 @@ type handlers struct {
 	svc    *Service
 	opts   Options
 	prefix string
+	public bool // for visitors: a ticket's JSON has nothing internal
 }
 
 // broadcast sends ticket events to the ticket's channel. ErrorEvent and
@@ -176,6 +177,10 @@ func (h *handlers) broadcast(event any) {
 			h.broadcastTicket(e.Ticket)
 		}
 	case *ticketReopenedEvent:
+		if e.Ticket != nil {
+			h.broadcastTicket(e.Ticket)
+		}
+	case *ticketModeEvent:
 		if e.Ticket != nil {
 			h.broadcastTicket(e.Ticket)
 		}
@@ -448,6 +453,11 @@ func (h *handlers) ticketJSON(t *Ticket, withMessages bool) map[string]any {
 	}
 	if h.svc.ReceiptsKept() {
 		out["receipts"] = receiptsJSON(t.Receipts)
+	}
+	if h.public {
+		for _, key := range []string{"tenant_id", "panel_id", "user_key", "target_panel", "priority", "department"} {
+			delete(out, key)
+		}
 	}
 	if withMessages {
 		msgs := make([]map[string]any, 0, len(t.Messages))

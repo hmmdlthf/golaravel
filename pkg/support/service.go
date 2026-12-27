@@ -72,6 +72,7 @@ type Service struct {
 	answerer     func(ctx context.Context, t *Ticket) string
 	defaultPanel string
 	guide        Guide
+	visitors     bool // made with NewVisitorService; never changes
 
 	ticketLocks sync.Map // ticket ID -> *sync.Mutex
 	turns       sync.Map // ticket ID -> *runningTurn
@@ -409,7 +410,7 @@ func (s *Service) respond(ctx context.Context, t *Ticket, userText string) (*Sup
 		}
 		return nil, nil
 	}
-	if s.provider() == nil {
+	if s.provider() == nil && !s.visitors {
 		if _, err := s.escalateToLive(ctx, t.ID, "no assistant configured"); err != nil {
 			return nil, err
 		}
@@ -517,7 +518,8 @@ func (s *Service) EscalateToSuperAdmin(ctx context.Context, ticketID, superAdmin
 	return nil
 }
 
-// SendAgentMessage records a live human operator response.
+// SendAgentMessage records a live human operator response. On a visitor's
+// ticket the assistant stops answering with it.
 func (s *Service) SendAgentMessage(ctx context.Context, ticketID, agentID, agentName, agentRole, content string) (*SupportMessage, error) {
 	unlock := s.lockTicket(ticketID)
 	defer unlock()
@@ -528,6 +530,14 @@ func (s *Service) SendAgentMessage(ctx context.Context, ticketID, agentID, agent
 
 	if agentRole == "" {
 		agentRole = "support_agent"
+	}
+	if s.visitors && ticket.Mode != ModeLive {
+		// The assistant answers a visitor until a person does.
+		if err := s.store.UpdateTicketMode(ctx, ticketID, ModeLive); err != nil {
+			return nil, err
+		}
+		ticket.Mode = ModeLive
+		s.dispatch(&ticketModeEvent{Ticket: ticket})
 	}
 
 	msg := &SupportMessage{
