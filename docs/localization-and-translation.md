@@ -324,3 +324,26 @@ This creates:
 - `lang/<locale>/pagination.json` (Pagination navigation labels)
 - `lang/<locale>/messages.json` (Welcome greeting & pluralization examples)
 - `lang/<locale>.json` (Direct root key translations)
+
+---
+
+## Translating by the English text: `Phrases`
+
+For an app that is written in English already, `translation.Phrases` translates finished text instead of keys:
+
+```go
+p := translation.NewPhrases()
+p.Add("ar", map[string]string{
+    "Only {n} left":        "بقي {n} فقط",
+    "Hello {raw_name},":    "مرحبًا {raw_name}،", // raw_: put back as it is
+    "Read the <1>terms</1>": "اقرأ <1>الشروط</1>",
+})
+p.Translate("ar", "Only 3 left")                         // بقي 3 فقط
+p.TranslateHTML("ar", page)                              // a page, sentence by sentence; sets lang and dir
+p.TranslateText("ar", email)                             // plain text, paragraph by paragraph
+p.TranslateJSON("ar", answer, translation.JSONText{...}) // only under the keys you name
+p.MissingHTML("ar", page)                                // what still needs a translation
+```
+
+A placeholder is translated too when its value is a phrase. `{num}` and `{num_x}` take digits only. In HTML,
+`translate="no"` leaves an element as it is.
