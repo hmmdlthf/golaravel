@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`mail.SMTPDriver.Check`** connects and signs in to the mail server without sending anything.
 - **The AI chat for visitors of public pages: `support.NewVisitorService` and `support.MountVisitors`.** People who are not
   signed in can ask the assistant on a landing page or an online store, and leave their contact details for a person. The owner of
   the page pays, never the visitor: each website names its budget, facts, rules and lookups. There are limits per visitor,

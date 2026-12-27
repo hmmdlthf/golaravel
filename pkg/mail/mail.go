@@ -108,7 +108,6 @@ func NewSMTPDriver(cfg SMTPConfig) *SMTPDriver {
 }
 
 func (d *SMTPDriver) Send(msg *Message) error {
-	addr := net.JoinHostPort(d.cfg.Host, strconv.Itoa(d.cfg.Port))
 	recipients := msg.AllRecipients()
 	if len(recipients) == 0 {
 		return fmt.Errorf("mail: cannot send message with no recipients")
@@ -119,56 +118,11 @@ func (d *SMTPDriver) Send(msg *Message) error {
 		return fmt.Errorf("mail: failed to construct MIME message: %w", err)
 	}
 
-	timeout := d.cfg.Timeout
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	tlsConfig := &tls.Config{ServerName: d.cfg.Host, InsecureSkipVerify: d.cfg.InsecureSkipVerify}
-	mode := strings.ToLower(d.cfg.Encryption)
-	implicitTLS := mode == "tls" || d.cfg.Port == 465
-
-	dialer := &net.Dialer{Timeout: timeout}
-	var conn net.Conn
-	if implicitTLS {
-		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsConfig)
-	} else {
-		conn, err = dialer.Dial("tcp", addr)
-	}
+	c, err := d.connect(time.Duration(len(mimeBytes)/(64<<10)) * time.Second)
 	if err != nil {
-		return fmt.Errorf("mail: connection to %s failed: %w", addr, err)
-	}
-	defer conn.Close()
-	// One deadline for the whole conversation, so a stuck server cannot
-	// block the sender forever.
-	_ = conn.SetDeadline(time.Now().Add(timeout + time.Duration(len(mimeBytes)/(64<<10))*time.Second))
-
-	c, err := smtp.NewClient(conn, d.cfg.Host)
-	if err != nil {
-		return fmt.Errorf("mail: SMTP client initialization failed: %w", err)
+		return err
 	}
 	defer c.Close()
-
-	if !implicitTLS {
-		ok, _ := c.Extension("STARTTLS")
-		switch {
-		case ok:
-			if err := c.StartTLS(tlsConfig); err != nil {
-				return fmt.Errorf("mail: STARTTLS failed: %w", err)
-			}
-		case mode == "starttls":
-			// Required: never fall back to plain text when TLS was asked
-			// for (an attacker can strip the STARTTLS offer).
-			return fmt.Errorf("mail: server %s does not offer STARTTLS", addr)
-		}
-	}
-
-	if d.cfg.Username != "" {
-		// smtp.PlainAuth refuses to send credentials over an unencrypted
-		// connection to anything but localhost.
-		if err := c.Auth(smtp.PlainAuth("", d.cfg.Username, d.cfg.Password, d.cfg.Host)); err != nil {
-			return fmt.Errorf("mail: SMTP authentication failed: %w", err)
-		}
-	}
 	if err := c.Mail(msg.FromAddress); err != nil {
 		return err
 	}
@@ -188,6 +142,79 @@ func (d *SMTPDriver) Send(msg *Message) error {
 		return err
 	}
 	return c.Quit()
+}
+
+// Check connects and signs in the way Send does, and sends nothing. It finds a
+// wrong password, a closed port or a certificate that isn't for the host
+// before the first email needs them.
+func (d *SMTPDriver) Check() error {
+	c, err := d.connect(0)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	return c.Quit()
+}
+
+// connect opens an SMTP conversation: encrypted as configured, and signed in
+// when there is a username. extra is added to its deadline. The caller closes
+// the client, which closes the connection.
+func (d *SMTPDriver) connect(extra time.Duration) (_ *smtp.Client, err error) {
+	addr := net.JoinHostPort(d.cfg.Host, strconv.Itoa(d.cfg.Port))
+	timeout := d.cfg.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	tlsConfig := &tls.Config{ServerName: d.cfg.Host, InsecureSkipVerify: d.cfg.InsecureSkipVerify}
+	mode := strings.ToLower(d.cfg.Encryption)
+	implicitTLS := mode == "tls" || d.cfg.Port == 465
+
+	dialer := &net.Dialer{Timeout: timeout}
+	var conn net.Conn
+	if implicitTLS {
+		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsConfig)
+	} else {
+		conn, err = dialer.Dial("tcp", addr)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("mail: connection to %s failed: %w", addr, err)
+	}
+	defer func() {
+		if err != nil {
+			_ = conn.Close()
+		}
+	}()
+	// One deadline for the whole conversation, so a stuck server cannot
+	// block the sender forever.
+	_ = conn.SetDeadline(time.Now().Add(timeout + extra))
+
+	c, err := smtp.NewClient(conn, d.cfg.Host)
+	if err != nil {
+		return nil, fmt.Errorf("mail: SMTP client initialization failed: %w", err)
+	}
+
+	if !implicitTLS {
+		ok, _ := c.Extension("STARTTLS")
+		switch {
+		case ok:
+			if err := c.StartTLS(tlsConfig); err != nil {
+				return nil, fmt.Errorf("mail: STARTTLS failed: %w", err)
+			}
+		case mode == "starttls":
+			// Required: never fall back to plain text when TLS was asked
+			// for (an attacker can strip the STARTTLS offer).
+			return nil, fmt.Errorf("mail: server %s does not offer STARTTLS", addr)
+		}
+	}
+
+	if d.cfg.Username != "" {
+		// smtp.PlainAuth refuses to send credentials over an unencrypted
+		// connection to anything but localhost.
+		if err := c.Auth(smtp.PlainAuth("", d.cfg.Username, d.cfg.Password, d.cfg.Host)); err != nil {
+			return nil, fmt.Errorf("mail: SMTP authentication failed: %w", err)
+		}
+	}
+	return c, nil
 }
 
 // Global default driver is LogDriver
