@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   put back untranslated, and `MissingHTML` lists what has no translation yet.
 - **Receipts from right to left: `printing.Roll.In(locale, rtl, say)`** translates a roll's lines and mirrors its columns.
   Text with the style `AsIs` stays as it is.
+- **Rows on roll paper: `printing.FlowScript`.** Labels and price cards print on whatever paper the dialog has, instead of
+  one row on each sheet. See [docs/printing.md](docs/printing.md).
 - **Quotes and invoices of a small business: `pkg/sales`.** A price list, quotes the customer answers on a page of their own,
   invoices with payments and credit notes, and invoices that come back every month or year, all recorded in `pkg/books`. See
   [docs/sales.md](docs/sales.md).
