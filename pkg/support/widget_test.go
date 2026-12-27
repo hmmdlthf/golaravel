@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -118,5 +119,46 @@ func TestWidgetGuideAttribute(t *testing.T) {
 	none := renderWidget(t, WidgetProps{Endpoint: "/support"})
 	if strings.Contains(none, "data-guide") {
 		t.Errorf("no guide still renders an attribute:\n%s", none)
+	}
+}
+
+// Bold words in the assistant's answers show as bold, and anything else in an
+// answer stays text. Runs the widget's own function in Node.
+func TestWidgetPaintsBoldWords(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	js := string(widgetJS)
+	from := strings.Index(js, "  function paintAnswer(")
+	to := strings.Index(js, "  function addLine(")
+	if from < 0 || to < from {
+		t.Fatal("paintAnswer is not in widget.js")
+	}
+	for in, want := range map[string]string{
+		"Open **Who owes** or **Students**.": "Open |<Who owes>| or |<Students>|.",
+		"**A** and\n- **B, by age** shows":   "<A>| and\n- |<B, by age>| shows",
+		"no bold here":                       "no bold here",
+		"2 ** 3 ** 4":                        "2 ** 3 ** 4",
+		"left **open":                        "left **open",
+		"**two\nlines**":                     "**two\nlines**",
+		"**<img src=x>**":                    "<<img src=x>>",
+		"":                                   "",
+	} {
+		script := `const document = {
+  createTextNode: (s) => s,
+  createElement: (n) => { if (n !== "strong") throw new Error(n); return { kids: [], appendChild(k) { this.kids.push(k); } }; },
+};
+` + js[from:to] + `
+const el = { kids: [], appendChild(k) { this.kids.push(k); } };
+paintAnswer(el, process.argv[1]);
+process.stdout.write(el.kids.map((k) => typeof k === "string" ? k : "<" + k.kids.join("") + ">").join("|"));`
+		out, err := exec.Command(node, "-e", script, "--", in).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", in, err, out)
+		}
+		if string(out) != want {
+			t.Errorf("%q: got %q, want %q", in, out, want)
+		}
 	}
 }
