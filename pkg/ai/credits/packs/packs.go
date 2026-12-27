@@ -5,7 +5,7 @@
 //	sales, _ := packs.New(meter, payments, packs.Config{})
 //	offers, _ := sales.Offers(ctx, "LKR")
 //	p, _ := sales.Buy(ctx, packs.Order{Account: tenantID, Pack: "small", Currency: "LKR", Gateway: "payhere"})
-//	http.Redirect(w, r, payments.PayURL(p), http.StatusSeeOther)
+//	http.Redirect(w, r, sales.PayURL(p), http.StatusSeeOther)
 //
 // An app that bills with invoices can sell the same packs on an invoice
 // instead: gofilament-saas does, with Billing.SellCredits.
@@ -131,7 +131,7 @@ type Order struct {
 }
 
 // Buy starts the payment of a pack. Send the customer to
-// payment.Manager.PayURL, or use the payment's Action.
+// PayURL, or use the payment's Action.
 func (s *Sales) Buy(ctx context.Context, o Order) (*payment.Payment, error) {
 	if o.Account == "" {
 		return nil, credits.ErrNoAccount
@@ -183,7 +183,7 @@ func (s *Sales) Buy(ctx context.Context, o Order) (*payment.Payment, error) {
 const openFor = time.Hour
 
 // Open are an account's unpaid orders of the last hour, newest first. Send
-// the customer to payment.Manager.PayURL to finish one.
+// the customer to PayURL to finish one.
 func (s *Sales) Open(ctx context.Context, account string) ([]*payment.Payment, error) {
 	list, err := s.orders(ctx, account, payment.StatusPending)
 	if err != nil {
@@ -197,6 +197,9 @@ func (s *Sales) Open(ctx context.Context, account string) ([]*payment.Payment, e
 	}
 	return out, nil
 }
+
+// PayURL is where to send the customer to pay an order.
+func (s *Sales) PayURL(p *payment.Payment) string { return s.payments.PayURL(p) }
 
 // PackOf is the key of the pack a payment buys, "" for other payments.
 func PackOf(p *payment.Payment) string { return p.Metadata[metaPack] }

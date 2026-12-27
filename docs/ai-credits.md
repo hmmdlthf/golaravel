@@ -110,7 +110,7 @@ offers, err := sales.Offers(ctx, "LKR")
 ways, err := sales.Gateways(ctx, "LKR") // the customer's choice of gateway
 p, err := sales.Buy(ctx, packs.Order{Account: tenantID, Pack: "small", Currency: "LKR", Gateway: ways[0].ID,
     Customer: payment.Customer{Email: user.Email}, SuccessURL: back, CancelURL: back})
-http.Redirect(w, r, payments.PayURL(p), http.StatusSeeOther)
+http.Redirect(w, r, sales.PayURL(p), http.StatusSeeOther)
 ```
 
 `sales.Open(ctx, tenantID)` lists the unpaid orders of the last hour, to finish one instead of starting again.
