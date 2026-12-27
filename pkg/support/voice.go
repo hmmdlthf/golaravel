@@ -244,6 +244,7 @@ func (s *Service) sendVoice(ctx context.Context, req VoiceFeatureRequest, catego
 	if err := s.addMessage(ctx, ticket, userMsg); err != nil {
 		return nil, nil, nil, fmt.Errorf("failed adding user message: %w", err)
 	}
+	progressOf(ctx).started(ticket, userMsg)
 	reply, err := s.respond(ctx, ticket, transcript)
 	return ticket, userMsg, reply, err
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 )
 
@@ -56,6 +57,20 @@ func (f *Fake) Complete(_ context.Context, req Request) (*Response, error) {
 	s := f.steps[0]
 	f.steps = f.steps[1:]
 	return fillAssistant(s.resp), s.err
+}
+
+// Stream serves the next queued step like Complete, with its text handed to
+// onText word by word.
+func (f *Fake) Stream(ctx context.Context, req Request, onText func(string)) (*Response, error) {
+	res, err := f.Complete(ctx, req)
+	if err == nil && res != nil {
+		for _, word := range strings.SplitAfter(res.Text, " ") {
+			if word != "" {
+				onText(word)
+			}
+		}
+	}
+	return res, err
 }
 
 // fillAssistant returns r with Assistant built from Text and ToolCalls when

@@ -100,21 +100,40 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 		Messages: withUserText(history(fresh.Messages), userText),
 		Tools:    tools,
 	}
+	progress := progressOf(ctx)
+	var said strings.Builder // the text of this round, as the user sees it now
+	onText := func(delta string) {
+		said.WriteString(delta)
+		progress.text(delta)
+	}
+	turnCtx, stop := s.stoppable(ctx, fresh)
+	defer stop(nil)
 	run := &toolRun{s: s, ticketID: t.ID, userText: userText, lang: lang, recordingID: turnRecording(fresh.Messages), canRefuse: rules != "", guide: guide}
 
 	for range maxTurnRounds {
-		res, err := p.Complete(ctx, req)
+		if said.Len() > 0 {
+			// Said on the way to a tool; the reply is what follows it.
+			said.Reset()
+			progress.clear()
+		}
+		progress.step(Step{Kind: StepThinking}, lang)
+		res, err := ai.Stream(turnCtx, p, req, onText)
+		if budget != nil && res != nil && (err == nil || res.Usage.Total() > 0) {
+			if err := budget.Spend(ctx, key, res.Usage); err != nil {
+				s.reportError(t.ID, "budget", err)
+			}
+		}
+		// A reply that was finished before the stop reached it stands.
+		finished := err == nil && res != nil && len(res.ToolCalls) == 0
+		if !finished && errors.Is(context.Cause(turnCtx), errStopped) {
+			return s.turnStopped(ctx, t, run, said.String())
+		}
 		if err == nil && res == nil {
 			err = errors.New("support: provider returned no response")
 		}
 		if err != nil {
 			s.reportError(t.ID, "provider", err)
 			return s.turnFailed(ctx, t, run)
-		}
-		if budget != nil {
-			if err := budget.Spend(ctx, key, res.Usage); err != nil {
-				s.reportError(t.ID, "budget", err)
-			}
 		}
 		text := res.Text
 		switch res.StopReason {
@@ -136,6 +155,9 @@ func (s *Service) runTurn(ctx context.Context, t *Ticket, userText string) (*Sup
 		}
 		results := ai.Message{Role: ai.RoleUser}
 		for _, tc := range res.ToolCalls {
+			if step, ok := run.stepOf(ctx, tc); ok {
+				progress.step(step, lang)
+			}
 			r := run.call(ctx, tc)
 			results.Parts = append(results.Parts, ai.Part{ToolResult: &r})
 		}

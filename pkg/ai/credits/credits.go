@@ -474,19 +474,29 @@ type provider struct {
 }
 
 func (p *provider) Complete(ctx context.Context, req ai.Request) (*ai.Response, error) {
+	return p.charged(ctx, func() (*ai.Response, error) { return p.next.Complete(ctx, req) })
+}
+
+// Stream makes the provider an ai.Streamer. A reply that broke off is charged
+// for what it is known to have used.
+func (p *provider) Stream(ctx context.Context, req ai.Request, onText func(string)) (*ai.Response, error) {
+	return p.charged(ctx, func() (*ai.Response, error) { return ai.Stream(ctx, p.next, req, onText) })
+}
+
+func (p *provider) charged(ctx context.Context, call func() (*ai.Response, error)) (*ai.Response, error) {
 	account := Account(ctx)
 	if err := p.m.Allow(ctx, account); err != nil {
 		return nil, err
 	}
-	res, err := p.next.Complete(ctx, req)
-	if err != nil || res == nil {
+	res, err := call()
+	if res == nil || (err != nil && res.Usage.Total() == 0) {
 		return res, err
 	}
 	// the answer is paid for by the app either way: hand it over
-	if _, err := p.m.Charge(context.WithoutCancel(ctx), account, p.feature, p.model, res.Usage); err != nil {
-		p.m.cfg.OnError(account, p.feature, err)
+	if _, cerr := p.m.Charge(context.WithoutCancel(ctx), account, p.feature, p.model, res.Usage); cerr != nil {
+		p.m.cfg.OnError(account, p.feature, cerr)
 	}
-	return res, nil
+	return res, err
 }
 
 func newID() string {
