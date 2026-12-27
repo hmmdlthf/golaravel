@@ -72,6 +72,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accept, or ask the customer with `Manager.AskCustomer`. The webhook needs the `resolution_center_case.*` events.
 - **Payment rules: `Manager.SavePaymentRule`.** Block payments, hold them for review or ask for 3-D Secure, on Whop. See
   [docs/payment-gateways.md](docs/payment-gateways.md#payment-rules).
+- **Marketplaces: `CheckoutRequest.Split`.** A payment goes to a seller's payout account and you keep a fee, on Stripe and
+  Whop. See [docs/payouts.md](docs/payouts.md#5-marketplaces-a-payment-for-a-seller).
+- **Payouts through Whop.** Sellers get an account under yours, prove their identity on Whop's page, and are paid by
+  transfer. Whop's second webhook, for sellers' accounts, has its own secret in the settings.
 - **Campaigns: `pkg/campaigns`.** A link for each post, ad or leaflet, and what it brought: only numbers, nothing about
   who opened it. See [docs/campaigns.md](docs/campaigns.md).
 - **Landing pages: `pkg/landing`.** One page with a form, prices and answers, without JavaScript or cookies. See

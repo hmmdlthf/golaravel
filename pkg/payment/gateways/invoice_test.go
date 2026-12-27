@@ -19,8 +19,9 @@ var invoiceDue = time.Now().AddDate(0, 1, 0).Truncate(time.Second)
 func sendInvoice(m *payment.Manager, gateway string) (*payment.Payment, error) {
 	return m.SendInvoice(context.Background(), gateway, payment.InvoiceRequest{DueAt: invoiceDue, Memo: "Thank you",
 		CheckoutRequest: payment.CheckoutRequest{Reference: "INV-7", Amount: 2500, Currency: "USD", ShippingAmount: 500,
-			Items:    []payment.Item{{Name: "Mug", Quantity: 2, UnitAmount: 1000}},
-			Customer: payment.Customer{FirstName: "Ann", Email: "a@example.com"}}})
+			Items: []payment.Item{{Name: "Mug", Quantity: 2, UnitAmount: 1000}},
+			Customer: payment.Customer{FirstName: "Ann", Email: "a@example.com",
+				Address: &payment.Address{Line1: "1 Main St", City: "Austin", Region: "TX", PostalCode: "78701", Country: "US"}}}})
 }
 
 func TestStripeInvoices(t *testing.T) {
@@ -140,13 +141,16 @@ func TestWhopInvoices(t *testing.T) {
 		},
 	}))
 	p, err := sendInvoice(m, "whop")
-	if err != nil || p.GatewayRef != "pay_1" || p.Action.URL != "https://sandbox.whop.com/checkout/pay_1/?token=a%2Bb" {
+	if err != nil || p.GatewayRef != "pay_1" || p.Action.URL != "https://sandbox.whop.com/checkout/pay_1/?email=a%40example.com&token=a%2Bb" {
 		t.Fatalf("sent %+v %v", p, err)
 	}
 	items, _ := json.Marshal(made["items"])
-	if string(items) != `[{"quantity":2,"variant":{"allow_multiple_quantity":true,"billing_type":"one_time","currency":"usd","initial_price":10,"title":"Mug"}},`+
-		`{"quantity":1,"variant":{"allow_multiple_quantity":true,"billing_type":"one_time","currency":"usd","initial_price":5,"title":"Shipping"}}]` {
+	if string(items) != `[{"quantity":2,"variant":{"allow_multiple_quantity":true,"billing_type":"one_time","currency":"usd","initial_price":10,"override_tax_type":"inclusive","title":"Mug"}},`+
+		`{"quantity":1,"variant":{"allow_multiple_quantity":true,"billing_type":"one_time","currency":"usd","initial_price":5,"override_tax_type":"inclusive","title":"Shipping"}}]` {
 		t.Errorf("items %s", items)
+	}
+	if a, _ := json.Marshal(made["billing_address"]); string(a) != `{"city":"Austin","country":"US","line1":"1 Main St","postal_code":"78701","state":"TX"}` {
+		t.Errorf("billing address %s", a)
 	}
 	if made["due_at"] != invoiceDue.UTC().Format(time.RFC3339) || made["memo"] != "Thank you" || made["customer_name"] != "Ann" ||
 		made["metadata"].(map[string]any)["payment_id"] != p.ID {

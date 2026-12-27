@@ -25,9 +25,9 @@ type fakeWhop struct {
 }
 
 type fakeWhopPayment struct {
-	id, app, variant, status, substatus, failure string
-	total, refunded                              int64
-	currency                                     string
+	id, app, account, variant, status, substatus, failure string
+	total, refunded                                       int64
+	currency                                              string
 }
 
 func (p *fakeWhopPayment) json() map[string]any {
@@ -48,7 +48,7 @@ func (f *fakeWhop) try(p *payment.Payment, status, substatus string) *fakeWhopPa
 	}
 	w := f.payments[p.ID+status]
 	if w == nil {
-		w = &fakeWhopPayment{id: next("pay_whop"), app: p.ID, variant: p.Data["whop_variant"], status: status,
+		w = &fakeWhopPayment{id: next("pay_whop"), app: p.ID, account: payment.Pick(p.Data["whop_seller"], "biz_1"), variant: p.Data["whop_variant"], status: status,
 			substatus: substatus, total: p.Amount, currency: strings.ToLower(p.Currency)}
 		f.payments[p.ID+status] = w
 	}
@@ -67,8 +67,8 @@ func (f *fakeWhop) api(t testing.TB) http.Handler {
 		return &fakeWhopPayment{}
 	}
 	return paymenttest.API(t, map[string]answer{
-		"GET /accounts": func(*http.Request, []byte) (int, any) {
-			return 200, map[string]any{"data": []any{map[string]any{"id": "biz_1"}}}
+		"GET /accounts/me": func(*http.Request, []byte) (int, any) {
+			return 200, map[string]any{"id": "biz_1"}
 		},
 		"POST /checkout_configurations": func(r *http.Request, body []byte) (int, any) {
 			var in map[string]any
@@ -85,7 +85,7 @@ func (f *fakeWhop) api(t testing.TB) http.Handler {
 			defer f.mu.Unlock()
 			data := []any{}
 			for _, p := range f.payments {
-				if v := r.URL.Query().Get("variant_id"); v == "" || p.variant == v {
+				if v := r.URL.Query().Get("variant_id"); (v == "" || p.variant == v) && p.account == r.URL.Query().Get("account_id") {
 					data = append(data, p.json())
 				}
 			}
@@ -333,8 +333,8 @@ func (f *fakeWhopStore) api(t testing.TB) http.Handler {
 		return nil
 	}
 	return paymenttest.API(t, map[string]answer{
-		"GET /accounts": func(*http.Request, []byte) (int, any) {
-			return 200, map[string]any{"data": []any{map[string]any{"id": "biz_1"}}}
+		"GET /accounts/me": func(*http.Request, []byte) (int, any) {
+			return 200, map[string]any{"id": "biz_1"}
 		},
 		"GET /products": func(*http.Request, []byte) (int, any) { return 200, map[string]any{"data": []any{}} },
 		"POST /products": locked(func(*http.Request, []byte) (int, any) {
@@ -635,4 +635,13 @@ func TestWhopSubscription(t *testing.T) {
 			t.Errorf("a period of %d %s was accepted", r.IntervalCount, r.Interval)
 		}
 	}
+}
+
+// whopSellerEvent is an event from the webhook for sellers' accounts.
+func whopSellerEvent(account, typ string, data map[string]any, secret string) (*http.Request, []byte) {
+	id := next("msg_s")
+	body, _ := json.Marshal(map[string]any{"id": id, "type": typ, "account_id": account, "data": data})
+	r := post(nil)
+	whop.SignRequest(r, body, secret, id, time.Now())
+	return r, body
 }

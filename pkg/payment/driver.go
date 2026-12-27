@@ -111,6 +111,9 @@ type Features struct {
 	OnPage bool `json:"on_page,omitempty"`
 	// Rules: takes payment rules (Ruler).
 	Rules bool `json:"rules,omitempty"`
+	// Splits: takes payments for a seller, less a fee
+	// (CheckoutRequest.Split).
+	Splits bool `json:"splits,omitempty"`
 	// Payouts: pays money out (Payouter).
 	Payouts bool `json:"payouts,omitempty"`
 	// PayoutOnboarding: recipients finish a hosted onboarding before they

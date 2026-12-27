@@ -18,8 +18,8 @@ type whopInvoice struct {
 	Link   string `json:"checkout_link"` // pay_….<token>, while the invoice is open
 }
 
-// page is where the customer pays.
-func (g *Gateway) invoicePage(in *whopInvoice) payment.Action {
+// invoicePage is where the customer pays; the page asks for their email.
+func (g *Gateway) invoicePage(in *whopInvoice, email string) payment.Action {
 	id, token, ok := strings.Cut(in.Link, ".")
 	if !ok || id != in.ID {
 		return payment.Action{Type: payment.ActionRedirect, URL: in.Link}
@@ -29,7 +29,7 @@ func (g *Gateway) invoicePage(in *whopInvoice) payment.Action {
 		site = "https://sandbox.whop.com"
 	}
 	return payment.Action{Type: payment.ActionRedirect,
-		URL: site + "/checkout/" + url.PathEscape(id) + "/?" + url.Values{"token": {token}}.Encode()}
+		URL: site + "/checkout/" + url.PathEscape(id) + "/?" + url.Values{"token": {token}, "email": {email}}.Encode()}
 }
 
 // SendInvoice drafts the invoice and has Whop email it.
@@ -47,6 +47,7 @@ func (g *Gateway) SendInvoice(ctx context.Context, req *payment.GatewayInvoice) 
 		items = append(items, map[string]any{"quantity": it.Quantity, "variant": map[string]any{
 			"billing_type": "one_time", "currency": strings.ToLower(req.Currency), "title": cut(it.Name, 80),
 			"initial_price": json.Number(payment.Decimal(it.UnitAmount, req.Currency)), "allow_multiple_quantity": true,
+			"override_tax_type": taxIncluded,
 		}})
 	}
 	meta := map[string]string{}
@@ -57,6 +58,16 @@ func (g *Gateway) SendInvoice(ctx context.Context, req *payment.GatewayInvoice) 
 	in := map[string]any{"account_id": account, "email_address": req.Customer.Email, "metadata": meta, "items": items}
 	if n := req.Customer.Name(); n != "" {
 		in["customer_name"] = n
+	}
+	if a := req.Customer.Address; a != nil { // Whop works out the tax from it
+		addr := map[string]string{}
+		for k, v := range map[string]string{"line1": a.Line1, "line2": a.Line2, "city": a.City, "state": a.Region,
+			"postal_code": a.PostalCode, "country": a.Country} {
+			if v != "" {
+				addr[k] = v
+			}
+		}
+		in["billing_address"] = addr
 	}
 	if req.Memo != "" {
 		in["memo"] = req.Memo
@@ -76,7 +87,7 @@ func (g *Gateway) SendInvoice(ctx context.Context, req *payment.GatewayInvoice) 
 		}
 		return nil, err
 	}
-	return &payment.Session{GatewayRef: out.ID, Action: g.invoicePage(&out)}, nil
+	return &payment.Session{GatewayRef: out.ID, Action: g.invoicePage(&out, req.Customer.Email)}, nil
 }
 
 // VoidInvoice voids an unpaid invoice.
