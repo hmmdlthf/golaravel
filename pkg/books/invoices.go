@@ -144,13 +144,20 @@ func (s *invoiceSync) who() string {
 	return s.inv.Customer.Name
 }
 
-// post records an entry whose amounts are from the seller's side.
-func (s *invoiceSync) post(ctx context.Context, part string, at time.Time, desc string, amounts []amount, meta map[string]string) error {
+func (s *invoiceSync) key(part string) string {
 	key := InvoiceRef(s.inv.ID) + ":" + part
 	if len(key) > 191 {
 		h := sha256.Sum256([]byte(part))
 		key = InvoiceRef(s.inv.ID) + ":" + hex.EncodeToString(h[:])
 	}
+	return key
+}
+
+func (s *invoiceSync) has(part string) bool { return s.keys[s.key(part)] }
+
+// post records an entry whose amounts are from the seller's side.
+func (s *invoiceSync) post(ctx context.Context, part string, at time.Time, desc string, amounts []amount, meta map[string]string) error {
+	key := s.key(part)
 	if s.keys[key] {
 		return nil
 	}
@@ -248,6 +255,16 @@ func (s *invoiceSync) run(ctx context.Context) error {
 	for _, p := range inv.Payments {
 		if err := s.post(ctx, "pay:"+p.Ref, p.At, "Payment of invoice "+inv.Number,
 			[]amount{{s.r.Money(inv, p), p.Amount}, {party, -p.Amount}}, nil); err != nil {
+			return err
+		}
+	}
+	for _, p := range inv.Undone {
+		// it counts again as never paid, on the day it was said to be
+		if !s.has("pay:" + p.Ref) {
+			continue
+		}
+		if err := s.post(ctx, "unpay:"+p.Ref, p.At, "Payment of invoice "+inv.Number+" taken back",
+			[]amount{{party, p.Amount}, {s.r.Money(inv, p), -p.Amount}}, nil); err != nil {
 			return err
 		}
 	}

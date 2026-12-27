@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Quotes and invoices of a small business: `pkg/sales`.** A price list, quotes the customer answers on a page of their own,
+  invoices with payments and credit notes, and invoices that come back every month or year, all recorded in `pkg/books`. See
+  [docs/sales.md](docs/sales.md).
+- **`invoice.Manager.UndoPayment` and `SetMeta`, `Invoice.TermsDays` and `Invoice.Compute`.** A payment typed by mistake can
+  be taken back, and `books.SyncInvoice` follows. An invoice can give its own number of days to pay.
 - **Whop payments: the `whop` driver.** One-off payments on Whop's checkout page, with signed webhooks, status lookup and
   full and partial refunds. The nightly *Payment sandboxes* workflow pays, declines and refunds for real in Whop's sandbox.
 - **Whop: saved cards and subscriptions.** Save a card and charge it later, and run subscriptions as Whop memberships with

@@ -198,8 +198,15 @@ type Invoice struct {
 	AmountCredited int64           `json:"amount_credited"`
 	AmountDue      int64           `json:"amount_due"`
 	Payments       []PaymentRecord `json:"payments,omitempty"`
+	// Undone are payments that were recorded by mistake and taken back
+	// (Manager.UndoPayment).
+	Undone []PaymentRecord `json:"undone,omitempty"`
 	// CreditNotes lists the ids of credit notes issued against it.
 	CreditNotes []string `json:"credit_notes,omitempty"`
+
+	// TermsDays is how many days this invoice gives to pay, instead of its
+	// issuer's PaymentTermsDays.
+	TermsDays *int `json:"terms_days,omitempty"`
 
 	IssuedAt     time.Time         `json:"issued_at,omitzero"`
 	DueAt        time.Time         `json:"due_at,omitzero"`
@@ -224,6 +231,10 @@ func (inv *Invoice) Title() string {
 	}
 	return "Invoice"
 }
+
+// Compute fills in the line amounts and totals of an invoice that is not
+// stored, such as what a quote comes to. The Manager does it for its own.
+func (inv *Invoice) Compute() error { return inv.compute() }
 
 // compute fills line amounts and the invoice totals.
 func (inv *Invoice) compute() error {
