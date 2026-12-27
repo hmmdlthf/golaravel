@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Devices a small business sells or lends: `pkg/devices`.** Printers, scanners and tills with their serial numbers: in
+  stock, at which customer, in repair or gone, until when the supplier's and the customer's warranty run, and what happened
+  to each. See [docs/devices.md](docs/devices.md).
 - **Leads from a list: `leads.Match`** finds the same phone number or email address in a list of leads, and `Leads.Add`
   keeps what is known already as a note (`Lead.Log`).
 - **Taxes of a small business: `pkg/taxes`.** VAT for each month or quarter, tax kept back from people it paid and tax its

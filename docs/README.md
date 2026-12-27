@@ -223,6 +223,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Taxes of a small business and a file for its accountant ([pkg/taxes](./taxes.md))
    - Goals and commission for people who sell ([pkg/goals](./goals.md))
    - Day plan and leave of a small team ([pkg/planner](./planner.md))
+   - Devices in stock and at customers, with warranties ([pkg/devices](./devices.md))
    - Sales kit: messages with links and prices filled in ([pkg/saleskit](./sales-kit.md))
    - Training: short lessons with questions, and who finished them ([pkg/training](./training.md))
    - Campaigns: a link for each ad, and what it brought ([pkg/campaigns](./campaigns.md))
