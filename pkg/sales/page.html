@@ -30,21 +30,21 @@ summary{margin-top:16px;padding:8px 0;cursor:pointer}
 a{color:inherit}
 </style></head>
 <body><main>
-<p class="from">{{.From}}</p>
-<p class="soft">{{with .Phone}}<a href="tel:{{.}}">{{.}}</a>{{end}}{{if and .Phone .Email}} · {{end}}{{with .Email}}<a href="mailto:{{.}}">{{.}}</a>{{end}}</p>
+<p class="from" translate="no">{{.From}}</p>
+<p class="soft" translate="no">{{with .Phone}}<a href="tel:{{.}}">{{.}}</a>{{end}}{{if and .Phone .Email}} · {{end}}{{with .Email}}<a href="mailto:{{.}}">{{.}}</a>{{end}}</p>
 <section class="card">
 <h1>{{.Title}}</h1>
 <p class="soft">For {{.Customer}}</p>
 <p class="state{{if .Good}} good{{end}}">{{.State}}</p>
 <dl>
-{{range .Lines}}<div><dt>{{.What}}</dt><dd>{{.Amount}}</dd></div>
+{{range .Lines}}<div><dt translate="no">{{.What}}</dt><dd>{{.Amount}}</dd></div>
 {{end}}{{range .Sums}}<div class="soft"><dt>{{.What}}</dt><dd>{{.Amount}}</dd></div>
 {{end}}<div class="total"><dt>{{.TotalName}}</dt><dd>{{.Total}}</dd></div>
 </dl>
 </section>
-{{with .Plus}}<section class="card"><h2>On top of this</h2><p>{{.}}</p></section>{{end}}
-{{with .PayTo}}<section class="card"><h2>How to pay</h2><p class="pre">{{.}}</p></section>{{end}}
-{{with .Note}}<section class="card"><h2>Note</h2><p class="pre">{{.}}</p></section>{{end}}
+{{with .Plus}}<section class="card"><h2>On top of this</h2><p translate="no">{{.}}</p></section>{{end}}
+{{with .PayTo}}<section class="card"><h2>How to pay</h2><p class="pre" translate="no">{{.}}</p></section>{{end}}
+{{with .Note}}<section class="card"><h2>Note</h2><p class="pre" translate="no">{{.}}</p></section>{{end}}
 {{if .Ask}}<section class="card"><h2>Do you accept this quotation?</h2>
 {{with .Problem}}<p class="state bad" role="alert">{{.}}</p>{{end}}
 <form method="post"><label for="name">Your name</label><input id="name" name="name" autocomplete="name" maxlength="100" required>
