@@ -61,8 +61,7 @@ Future<FakeSupportClient> pumpQuestions(WidgetTester tester, List<SupportQuestio
     ..list = [aTicket()]
     ..stored = aTicket(messages: [msg('m1', 'user', content: 'More widgets'), asking(questions)]);
   await pump(tester, srv);
-  await tester.tap(find.text('Printer jams'));
-  await tester.pumpAndSettle();
+  await openT1(tester);
   return srv;
 }
 
@@ -101,7 +100,9 @@ void main() {
     expect(ownAnswer, findsNothing);
     expect(find.text('OK'), findsOneWidget);
     // Answered, the message shows its questions as text.
-    expect(find.text('A few questions.\n\n1. Which widget?\n- Sales\n- Stock'), findsOneWidget);
+    for (final line in ['A few questions.', 'Which widget?', 'Sales', 'Stock']) {
+      expect(find.text(line), findsOneWidget, reason: line);
+    }
   });
 
   testWidgets('several questions are asked one by one and sent together', (tester) async {
@@ -146,7 +147,7 @@ void main() {
     final srv = await pumpQuestions(tester, [who]);
     await tap(tester, find.byTooltip('Close the questions'));
     expect(ownAnswer, findsNothing);
-    expect(find.textContaining('1. Which widget?'), findsOneWidget); // as text again
+    expect(find.text('Which widget?'), findsOneWidget); // as text again
     expect(composer, findsOneWidget);
     expect(srv.calls.where((c) => c.startsWith('send')), isEmpty);
   });
@@ -156,7 +157,7 @@ void main() {
     srv.answers.add(sent(msg('m3', 'user', content: 'Never mind', minute: 2)));
     await tester.enterText(composer, 'Never mind');
     await tester.pump();
-    await tap(tester, find.widgetWithText(FilledButton, 'Send').last);
+    await tap(tester, sendButton);
     expect(srv.calls, contains('send T1 Never mind'));
     expect(ownAnswer, findsNothing);
   });
@@ -168,8 +169,7 @@ void main() {
         asking([who])
       ]);
     await pump(tester, srv);
-    await tester.tap(find.text('Printer jams'));
-    await tester.pumpAndSettle();
+    await openT1(tester);
     expect(ownAnswer, findsNothing);
   });
 
@@ -179,8 +179,7 @@ void main() {
         debugDefaultTargetPlatformOverride = platform;
         try {
           final srv = await pump(tester, FakeSupportClient()..list = [aTicket()]);
-          await tester.tap(find.text('Printer jams'));
-          await tester.pumpAndSettle();
+          await openT1(tester);
           final field = tester.widget<TextField>(composer);
           expect(
               field.textInputAction, platform == TargetPlatform.linux ? TextInputAction.newline : TextInputAction.send);
@@ -207,8 +206,7 @@ void main() {
 
     testWidgets('that ends a composition is left alone', (tester) async {
       final srv = await pump(tester, FakeSupportClient()..list = [aTicket()]);
-      await tester.tap(find.text('Printer jams'));
-      await tester.pumpAndSettle();
+      await openT1(tester);
       await tester.showKeyboard(composer);
       tester.testTextInput.updateEditingValue(const TextEditingValue(
           text: 'にほ', selection: TextSelection.collapsed(offset: 2), composing: TextRange(start: 0, end: 2)));
@@ -221,9 +219,8 @@ void main() {
   group('requests', () {
     testWidgets('are not offered by a server that has none', (tester) async {
       await pump(tester, FakeSupportClient()..list = [aTicket()]);
-      expect(find.text('Requests'), findsNothing);
-      await tester.tap(find.text('Printer jams'));
-      await tester.pumpAndSettle();
+      expect(find.byTooltip('Requests'), findsNothing);
+      await openT1(tester);
       expect(find.byTooltip('Requests'), findsNothing);
     });
 
@@ -235,7 +232,7 @@ void main() {
             ..list = [aTicket()]
             ..asked = [request('in_progress', 4), request('rejected', 2, reason: 'too niche', id: 'REQ-2')]);
       expect(srv.calls, isNot(contains('requests'))); // only when opened
-      await tap(tester, find.text('Requests'));
+      await tap(tester, find.byTooltip('Requests'));
       expect(srv.calls, contains('requests'));
       expect(find.text('Dark mode'), findsNWidgets(2));
       expect(find.text('In progress'), findsOneWidget);
@@ -256,7 +253,7 @@ void main() {
       await tap(tester, find.byTooltip('Requests'));
       expect(find.text('Declined'), findsOneWidget);
       expect(srv.calls.where((c) => c == 'requests'), hasLength(2));
-      await tap(tester, find.text('Conversations'));
+      await tap(tester, find.text('Earlier chats'));
       expect(find.text('Printer jams'), findsOneWidget);
     });
 
@@ -266,9 +263,9 @@ void main() {
           FakeSupportClient()
             ..cfg = withRequests
             ..requestsErrors.add(GoLaravelNetworkError('down')));
-      await tap(tester, find.text('Requests'));
+      await tap(tester, find.byTooltip('Requests'));
       expect(find.text('Something went wrong. Please try again.'), findsOneWidget);
-      await tap(tester, find.text('Retry'));
+      await tap(tester, find.text('Try again'));
       expect(find.textContaining('Nothing requested yet.'), findsOneWidget);
       expect(srv.calls.where((c) => c == 'requests'), hasLength(2));
     });
@@ -285,7 +282,7 @@ void main() {
               ..cfg = withRequests
               ..asked = [for (var i = 1; i <= 5; i++) request('accepted', i, id: 'REQ-$i')],
             language: lang);
-        await tap(tester, find.text(supportText(lang, 'requests')));
+        await tap(tester, find.byTooltip(supportText(lang, 'requests')));
         await tap(tester, find.text('Dark mode').first);
         expect(find.text(supportText(lang, 'step_5')), findsWidgets, reason: lang);
       }

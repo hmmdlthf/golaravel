@@ -1,5 +1,5 @@
-// The support chat's first screen: the user's conversations, a way to start
-// a new one, and what the user asked for.
+// The support chat's second screen: the user's earlier conversations, and
+// what the user asked for.
 
 // Flutter 3.47 deprecates this library for package:material_ui; it stays
 // until the package's Flutter floor (3.22) can use the replacement.
@@ -11,15 +11,14 @@ import 'chat_thread.dart' show SupportErrorLine;
 import 'controller.dart';
 import 'texts.dart';
 
-/// The user's tickets, newest first, each with its subject and status; and
-/// next to them the user's requests, when the server lists them.
+/// The user's tickets, newest first, each with its subject, last day and
+/// status; and next to them the user's requests, when the server lists them.
 class SupportTicketList extends StatelessWidget {
   const SupportTicketList({
     super.key,
     required this.controller,
     required this.lang,
     required this.onOpen,
-    required this.onNew,
     this.showRequests = false,
     this.onShowRequests,
   });
@@ -27,7 +26,6 @@ class SupportTicketList extends StatelessWidget {
   final SupportChatController controller;
   final String lang;
   final ValueChanged<String> onOpen;
-  final VoidCallback onNew;
 
   /// The requests are shown instead of the conversations.
   final bool showRequests;
@@ -43,38 +41,25 @@ class SupportTicketList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 8),
-          child: Row(
-            children: [
-              if (tabs) ...[
-                Expanded(
-                  child: Wrap(
-                    spacing: 8,
-                    children: [
-                      _Tab(
-                          label: t('conversations'),
-                          icon: Icons.forum_outlined,
-                          selected: !requests,
-                          onTap: () => onShowRequests!(false)),
-                      _Tab(
-                          label: t('requests'),
-                          icon: Icons.checklist,
-                          selected: requests,
-                          onTap: () => onShowRequests!(true)),
-                    ],
-                  ),
-                ),
-                IconButton(onPressed: onNew, icon: const Icon(Icons.add), tooltip: t('new_conversation')),
-              ] else ...[
-                Expanded(child: Text(t('conversations'), style: theme.textTheme.titleMedium)),
-                Flexible(
-                  child: TextButton.icon(onPressed: onNew, icon: const Icon(Icons.add), label: Text(t('new_conversation'))),
-                ),
+        if (tabs)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                _Tab(
+                    label: t('conversations'),
+                    icon: Icons.forum_outlined,
+                    selected: !requests,
+                    onTap: () => onShowRequests!(false)),
+                _Tab(
+                    label: t('requests'),
+                    icon: Icons.checklist,
+                    selected: requests,
+                    onTap: () => onShowRequests!(true)),
               ],
-            ],
+            ),
           ),
-        ),
         if (c.loading) const LinearProgressIndicator(),
         if (c.error != null) SupportErrorLine(controller: c, lang: lang),
         if (requests)
@@ -87,8 +72,15 @@ class SupportTicketList extends StatelessWidget {
                     children: [
                       for (final ticket in c.tickets)
                         ListTile(
-                          title: Text(ticket.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text(supportStatus(lang, ticket.status)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+                          title: Text(
+                            ticket.subject,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ticket.id == c.current?.id ? const TextStyle(fontWeight: FontWeight.w600) : null,
+                          ),
+                          subtitle: Text('${_day(context, ticket.updatedAt)}  ${supportStatus(lang, ticket.status)}'),
+                          shape: Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
                           onTap: () => onOpen(ticket.id),
                         ),
                     ],
@@ -98,6 +90,10 @@ class SupportTicketList extends StatelessWidget {
     );
   }
 }
+
+/// When, in the app's own language and calendar.
+String _day(BuildContext context, DateTime at) =>
+    MaterialLocalizations.of(context).formatMediumDate(at.toLocal());
 
 /// One of the two lists of the first screen.
 class _Tab extends StatelessWidget {

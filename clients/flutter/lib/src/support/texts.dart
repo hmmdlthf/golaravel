@@ -1,7 +1,6 @@
-// The support chat's texts in its six languages. The keys from title to
-// error are copied from widgetTexts in pkg/support/widget.templ (the web
-// widget); the rest are new, and their non-English texts are marked
-// `// unreviewed` until a native speaker checks them.
+// The support chat's texts in its six languages. What the web widget says too
+// is copied from widgetTexts in pkg/support/widget.templ; non-English texts
+// are marked `// unreviewed` until a native speaker checks them.
 
 /// The languages the support chat is written in.
 const supportLanguages = ['en', 'si', 'ta', 'ar', 'es', 'de'];
@@ -11,7 +10,8 @@ bool isRtlLanguage(String lang) => lang == 'ar';
 
 /// The text [key] in [lang]; English when [lang] or the key is unknown.
 /// `too_long` holds `{max}`, `rate_limited` `{seconds}`, `step_of` `{step}`
-/// and `{steps}`, `question_of` `{n}` and `{total}`, and `reason` `{reason}`.
+/// and `{steps}`, `question_of` `{n}` and `{total}`, `reason` `{reason}`,
+/// `worked` `{time}` and `{steps}`, and the `_one` and `_other` counts `{n}`.
 String supportText(String lang, String key) => supportTexts[lang]?[key] ?? supportTexts['en']![key] ?? key;
 
 /// A ticket status (`open`, `pending`, `escalated`, `resolved`, `closed`)
@@ -28,23 +28,22 @@ const supportTexts = <String, Map<String, String>>{
     'record': 'Record a voice message',
     'stop': 'Stop recording',
     'human': 'Talk to a person',
-    'typing': 'Typing...',
     'ai': 'Assistant',
     'staff': 'Support team',
     'system': 'Notice',
     'you': 'You',
     'error': 'Something went wrong. Please try again.',
-    'conversations': 'Conversations',
-    'new_conversation': 'New conversation',
-    'no_conversations': 'No conversations yet.',
+    'conversations': 'Earlier chats',
+    'new_conversation': 'New chat',
+    'no_conversations': 'No earlier chats.',
     'back': 'Back',
-    'retry': 'Retry',
+    'retry': 'Try again',
     'failed': 'Not sent',
     'too_long': 'This message is too long. The limit is {max} characters.',
     'rate_limited': 'Too many messages. Try again in {seconds} seconds.',
     'walk_web': 'The step-by-step guide for this works in the web app.',
     'resolved': 'This conversation is resolved.',
-    'offline': 'No connection. Tap Retry when you are back online.',
+    'offline': 'No connection. Tap Try again when you are back online.',
     'reconnecting': 'Reconnecting...',
     'recording_too_large': 'This recording is too large to send.',
     'recording_too_long': 'This recording is too long to send.',
@@ -84,6 +83,25 @@ const supportTexts = <String, Map<String, String>>{
     'tick_sent': 'Sent',
     'tick_delivered': 'Delivered',
     'tick_read': 'Seen',
+    'thinking': 'Thinking',
+    'stop_reply': 'Stop',
+    'jump': 'Jump to the newest',
+    'hello': 'What are you looking for?',
+    'intro': 'Ask anything about this app. A person can take over when you need one.',
+    'worked': 'Worked for {time}, {steps}',
+    'second_one': '{n} second',
+    'second_other': '{n} seconds',
+    'step_one': '{n} step',
+    'step_other': '{n} steps',
+    'copy': 'Copy',
+    'copied': 'Copied',
+    'again': 'Ask again',
+    'no_reply': 'The answer didn’t arrive',
+    'stopped': 'You stopped this answer.',
+    'bigger': 'Make bigger',
+    'smaller': 'Make smaller',
+    'close': 'Close',
+    'dropped': 'The connection dropped. Your question is kept.',
   },
   'si': {
     'title': 'සහාය',
@@ -92,15 +110,14 @@ const supportTexts = <String, Map<String, String>>{
     'record': 'හඬ පණිවිඩයක් පටිගත කරන්න',
     'stop': 'පටිගත කිරීම නවත්වන්න',
     'human': 'පුද්ගලයෙකු සමඟ කතා කරන්න',
-    'typing': 'ටයිප් කරමින්...',
     'ai': 'සහායක',
     'staff': 'සහාය කණ්ඩායම',
     'system': 'දැනුම්දීම',
     'you': 'ඔබ',
     'error': 'යම් දෝෂයක් සිදු විය. කරුණාකර නැවත උත්සාහ කරන්න.',
-    'conversations': 'සංවාද', // unreviewed
+    'conversations': 'පෙර සංවාද', // unreviewed
     'new_conversation': 'නව සංවාදයක්', // unreviewed
-    'no_conversations': 'තවම සංවාද නැත.', // unreviewed
+    'no_conversations': 'පෙර සංවාද නැත.', // unreviewed
     'back': 'ආපසු', // unreviewed
     'retry': 'නැවත උත්සාහ කරන්න', // unreviewed
     'failed': 'යැවුණේ නැත', // unreviewed
@@ -148,6 +165,25 @@ const supportTexts = <String, Map<String, String>>{
     'tick_sent': 'යැව්වා', // unreviewed
     'tick_delivered': 'ලැබුණා', // unreviewed
     'tick_read': 'දැක්කා', // unreviewed
+    'thinking': 'සිතමින්', // unreviewed
+    'stop_reply': 'නවත්වන්න', // unreviewed
+    'jump': 'නවතම පණිවිඩයට යන්න', // unreviewed
+    'hello': 'ඔබ සොයන්නේ කුමක්ද?', // unreviewed
+    'intro': 'මෙම යෙදුම ගැන ඕනෑම දෙයක් අසන්න. අවශ්‍ය විට පුද්ගලයෙකුට භාර ගත හැක.', // unreviewed
+    'worked': '{time} වැඩ කළා, {steps}', // unreviewed
+    'second_one': 'තත්පර {n}ක්', // unreviewed
+    'second_other': 'තත්පර {n}ක්', // unreviewed
+    'step_one': 'පියවර {n}', // unreviewed
+    'step_other': 'පියවර {n}', // unreviewed
+    'copy': 'පිටපත් කරන්න', // unreviewed
+    'copied': 'පිටපත් කළා', // unreviewed
+    'again': 'නැවත අසන්න', // unreviewed
+    'no_reply': 'පිළිතුර ලැබුණේ නැත', // unreviewed
+    'stopped': 'ඔබ මෙම පිළිතුර නැවැත්වීය.', // unreviewed
+    'bigger': 'විශාල කරන්න', // unreviewed
+    'smaller': 'කුඩා කරන්න', // unreviewed
+    'close': 'වසන්න', // unreviewed
+    'dropped': 'සම්බන්ධතාව බිඳ වැටුණි. ඔබගේ ප්‍රශ්නය තබා ඇත.', // unreviewed
   },
   'ta': {
     'title': 'ஆதரவு',
@@ -156,15 +192,14 @@ const supportTexts = <String, Map<String, String>>{
     'record': 'குரல் செய்தியை பதிவு செய்யவும்',
     'stop': 'பதிவை நிறுத்து',
     'human': 'ஒரு நபருடன் பேசவும்',
-    'typing': 'தட்டச்சு செய்கிறது...',
     'ai': 'உதவியாளர்',
     'staff': 'ஆதரவு குழு',
     'system': 'அறிவிப்பு',
     'you': 'நீங்கள்',
     'error': 'ஏதோ தவறு நடந்தது. மீண்டும் முயற்சிக்கவும்.',
-    'conversations': 'உரையாடல்கள்', // unreviewed
+    'conversations': 'முந்தைய உரையாடல்கள்', // unreviewed
     'new_conversation': 'புதிய உரையாடல்', // unreviewed
-    'no_conversations': 'இன்னும் உரையாடல்கள் இல்லை.', // unreviewed
+    'no_conversations': 'முந்தைய உரையாடல்கள் இல்லை.', // unreviewed
     'back': 'பின்செல்', // unreviewed
     'retry': 'மீண்டும் முயற்சி', // unreviewed
     'failed': 'அனுப்பப்படவில்லை', // unreviewed
@@ -212,6 +247,25 @@ const supportTexts = <String, Map<String, String>>{
     'tick_sent': 'அனுப்பப்பட்டது', // unreviewed
     'tick_delivered': 'கிடைத்தது', // unreviewed
     'tick_read': 'பார்க்கப்பட்டது', // unreviewed
+    'thinking': 'யோசிக்கிறது', // unreviewed
+    'stop_reply': 'நிறுத்து', // unreviewed
+    'jump': 'புதியதற்குச் செல்', // unreviewed
+    'hello': 'நீங்கள் எதைத் தேடுகிறீர்கள்?', // unreviewed
+    'intro': 'இந்தச் செயலியைப் பற்றி எதையும் கேளுங்கள். தேவைப்படும்போது ஒரு நபர் பொறுப்பேற்பார்.', // unreviewed
+    'worked': '{time} வேலை செய்தது, {steps}', // unreviewed
+    'second_one': '{n} வினாடி', // unreviewed
+    'second_other': '{n} வினாடிகள்', // unreviewed
+    'step_one': '{n} படி', // unreviewed
+    'step_other': '{n} படிகள்', // unreviewed
+    'copy': 'நகலெடு', // unreviewed
+    'copied': 'நகலெடுக்கப்பட்டது', // unreviewed
+    'again': 'மீண்டும் கேள்', // unreviewed
+    'no_reply': 'பதில் வரவில்லை', // unreviewed
+    'stopped': 'இந்தப் பதிலை நிறுத்தினீர்கள்.', // unreviewed
+    'bigger': 'பெரிதாக்கு', // unreviewed
+    'smaller': 'சிறிதாக்கு', // unreviewed
+    'close': 'மூடு', // unreviewed
+    'dropped': 'இணைப்பு துண்டிக்கப்பட்டது. உங்கள் கேள்வி பாதுகாக்கப்பட்டுள்ளது.', // unreviewed
   },
   'ar': {
     'title': 'الدعم',
@@ -220,15 +274,14 @@ const supportTexts = <String, Map<String, String>>{
     'record': 'تسجيل رسالة صوتية',
     'stop': 'إيقاف التسجيل',
     'human': 'التحدث إلى شخص',
-    'typing': 'يكتب...',
     'ai': 'المساعد',
     'staff': 'فريق الدعم',
     'system': 'إشعار',
     'you': 'أنت',
     'error': 'حدث خطأ ما. يرجى المحاولة مرة أخرى.',
-    'conversations': 'المحادثات', // unreviewed
+    'conversations': 'المحادثات السابقة', // unreviewed
     'new_conversation': 'محادثة جديدة', // unreviewed
-    'no_conversations': 'لا توجد محادثات بعد.', // unreviewed
+    'no_conversations': 'لا توجد محادثات سابقة.', // unreviewed
     'back': 'رجوع', // unreviewed
     'retry': 'إعادة المحاولة', // unreviewed
     'failed': 'لم يتم الإرسال', // unreviewed
@@ -276,6 +329,25 @@ const supportTexts = <String, Map<String, String>>{
     'tick_sent': 'أُرسلت', // unreviewed
     'tick_delivered': 'وصلت', // unreviewed
     'tick_read': 'شوهدت', // unreviewed
+    'thinking': 'أفكّر', // unreviewed
+    'stop_reply': 'إيقاف', // unreviewed
+    'jump': 'الانتقال إلى الأحدث', // unreviewed
+    'hello': 'عمّ تبحث؟', // unreviewed
+    'intro': 'اسأل عن أي شيء في هذا التطبيق. ويمكن لشخص أن يتولى المحادثة عند الحاجة.', // unreviewed
+    'worked': 'المدة: {time}، {steps}', // unreviewed
+    'second_one': '{n} ث', // unreviewed
+    'second_other': '{n} ث', // unreviewed
+    'step_one': 'الخطوات: {n}', // unreviewed
+    'step_other': 'الخطوات: {n}', // unreviewed
+    'copy': 'نسخ', // unreviewed
+    'copied': 'تم النسخ', // unreviewed
+    'again': 'اسأل مرة أخرى', // unreviewed
+    'no_reply': 'لم يصل الرد', // unreviewed
+    'stopped': 'أوقفت هذا الرد.', // unreviewed
+    'bigger': 'تكبير', // unreviewed
+    'smaller': 'تصغير', // unreviewed
+    'close': 'إغلاق', // unreviewed
+    'dropped': 'انقطع الاتصال. سؤالك محفوظ.', // unreviewed
   },
   'es': {
     'title': 'Soporte',
@@ -284,15 +356,14 @@ const supportTexts = <String, Map<String, String>>{
     'record': 'Grabar un mensaje de voz',
     'stop': 'Detener la grabación',
     'human': 'Hablar con una persona',
-    'typing': 'Escribiendo...',
     'ai': 'Asistente',
     'staff': 'Equipo de soporte',
     'system': 'Aviso',
     'you': 'Usted',
     'error': 'Algo salió mal. Inténtelo de nuevo.',
-    'conversations': 'Conversaciones', // unreviewed
+    'conversations': 'Conversaciones anteriores', // unreviewed
     'new_conversation': 'Nueva conversación', // unreviewed
-    'no_conversations': 'Todavía no hay conversaciones.', // unreviewed
+    'no_conversations': 'No hay conversaciones anteriores.', // unreviewed
     'back': 'Atrás', // unreviewed
     'retry': 'Reintentar', // unreviewed
     'failed': 'No enviado', // unreviewed
@@ -340,6 +411,25 @@ const supportTexts = <String, Map<String, String>>{
     'tick_sent': 'Enviado', // unreviewed
     'tick_delivered': 'Entregado', // unreviewed
     'tick_read': 'Visto', // unreviewed
+    'thinking': 'Pensando', // unreviewed
+    'stop_reply': 'Detener', // unreviewed
+    'jump': 'Ir a lo más reciente', // unreviewed
+    'hello': '¿Qué está buscando?', // unreviewed
+    'intro': 'Pregunte lo que quiera sobre esta aplicación. Una persona puede atenderle cuando lo necesite.', // unreviewed
+    'worked': 'Trabajó {time}, {steps}', // unreviewed
+    'second_one': '{n} segundo', // unreviewed
+    'second_other': '{n} segundos', // unreviewed
+    'step_one': '{n} paso', // unreviewed
+    'step_other': '{n} pasos', // unreviewed
+    'copy': 'Copiar', // unreviewed
+    'copied': 'Copiado', // unreviewed
+    'again': 'Preguntar de nuevo', // unreviewed
+    'no_reply': 'La respuesta no llegó', // unreviewed
+    'stopped': 'Detuvo esta respuesta.', // unreviewed
+    'bigger': 'Ampliar', // unreviewed
+    'smaller': 'Reducir', // unreviewed
+    'close': 'Cerrar', // unreviewed
+    'dropped': 'Se perdió la conexión. Su pregunta se conserva.', // unreviewed
   },
   'de': {
     'title': 'Support',
@@ -348,15 +438,14 @@ const supportTexts = <String, Map<String, String>>{
     'record': 'Sprachnachricht aufnehmen',
     'stop': 'Aufnahme beenden',
     'human': 'Mit einer Person sprechen',
-    'typing': 'Schreibt...',
     'ai': 'Assistent',
     'staff': 'Support-Team',
     'system': 'Hinweis',
     'you': 'Sie',
     'error': 'Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.',
-    'conversations': 'Unterhaltungen', // unreviewed
+    'conversations': 'Frühere Unterhaltungen', // unreviewed
     'new_conversation': 'Neue Unterhaltung', // unreviewed
-    'no_conversations': 'Noch keine Unterhaltungen.', // unreviewed
+    'no_conversations': 'Keine früheren Unterhaltungen.', // unreviewed
     'back': 'Zurück', // unreviewed
     'retry': 'Erneut versuchen', // unreviewed
     'failed': 'Nicht gesendet', // unreviewed
@@ -404,5 +493,24 @@ const supportTexts = <String, Map<String, String>>{
     'tick_sent': 'Gesendet', // unreviewed
     'tick_delivered': 'Zugestellt', // unreviewed
     'tick_read': 'Gesehen', // unreviewed
+    'thinking': 'Denkt nach', // unreviewed
+    'stop_reply': 'Stoppen', // unreviewed
+    'jump': 'Zum Neuesten springen', // unreviewed
+    'hello': 'Was suchen Sie?', // unreviewed
+    'intro': 'Fragen Sie alles zu dieser App. Bei Bedarf übernimmt eine Person.', // unreviewed
+    'worked': 'Arbeitete {time}, {steps}', // unreviewed
+    'second_one': '{n} Sekunde', // unreviewed
+    'second_other': '{n} Sekunden', // unreviewed
+    'step_one': '{n} Schritt', // unreviewed
+    'step_other': '{n} Schritte', // unreviewed
+    'copy': 'Kopieren', // unreviewed
+    'copied': 'Kopiert', // unreviewed
+    'again': 'Erneut fragen', // unreviewed
+    'no_reply': 'Die Antwort ist nicht angekommen', // unreviewed
+    'stopped': 'Sie haben diese Antwort beendet.', // unreviewed
+    'bigger': 'Vergrößern', // unreviewed
+    'smaller': 'Verkleinern', // unreviewed
+    'close': 'Schließen', // unreviewed
+    'dropped': 'Die Verbindung brach ab. Ihre Frage ist gespeichert.', // unreviewed
   },
 };

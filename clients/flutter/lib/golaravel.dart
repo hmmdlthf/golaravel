@@ -21,7 +21,7 @@ export 'src/offline/outbox.dart' show Outbox, OutboxEntry, OutboxFailure, Outbox
 export 'src/offline/store.dart'
     show OfflineStore, MemoryOfflineStore, OfflineAnswer, OfflineAnswers, connectionRestored, isUnreachable;
 export 'src/storage.dart';
-export 'src/support/chat.dart' show SupportChat;
+export 'src/support/chat.dart' show SupportChat, SupportSuggestion;
 export 'src/support/chat_thread.dart' show SupportTickMark;
 export 'src/support/client.dart' show SupportClient;
 export 'src/support/controller.dart' show SupportChatController, ChatEntry, EntryState, LimitProblem;
@@ -40,6 +40,8 @@ export 'src/support/models.dart'
         SupportWalk,
         RecordedAudio;
 export 'src/support/texts.dart' show supportLanguages, supportText, supportStatus, isRtlLanguage;
+export 'src/support/turn.dart'
+    show SupportProgress, SupportStored, SupportStep, SupportText, SupportTextCleared, SupportTurn, SupportWork;
 export 'src/support/voice.dart' show VoiceRecorder, VoicePlayer, audioMimeType;
 export 'src/support/voice_plugins.dart' show PluginVoiceRecorder, PluginVoicePlayer;
 export 'src/sync/client.dart' show SyncClient, SyncStatus, SyncState, DeviceInfo, LocalChange, SyncTable, SyncBatch;

@@ -692,9 +692,9 @@
       var text = outOf(t).querySelector(".gl-support-text");
       // A bold word still being written shows without its stars.
       var lines = t.raw.split("\n");
-      var last = lines.pop();
+      var last = lines.pop().replace(/([^*])\*$/, "$1");
       if (last.split("**").length % 2 === 0) last = last.replace(/\*\*([^*]*)$/, "$1");
-      paintBlocks(text, lines.concat(last.replace(/\*$/, "")).join("\n"));
+      paintBlocks(text, lines.concat(last).join("\n"));
       var end = text.lastElementChild || text;
       if (/^[OU]L$/.test(end.tagName) && end.lastElementChild) end = end.lastElementChild;
       end.appendChild(make("span", "gl-support-caret"));
