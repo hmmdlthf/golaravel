@@ -248,6 +248,14 @@ func New(o Options) (*Costs, error) {
 // Today is the day it is where the owners are.
 func (c *Costs) Today() string { return c.o.Now().In(c.o.Location).Format(dayLayout) }
 
+// Day is a time as a day there.
+func (c *Costs) Day(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.In(c.o.Location).Format(dayLayout)
+}
+
 // Currency is the owner's.
 func (c *Costs) Currency(ctx context.Context, owner string) (string, error) {
 	return c.o.Currency(ctx, owner)
@@ -363,7 +371,23 @@ func (c *Costs) Categories(ctx context.Context, owner string) ([]books.Account, 
 // MoneyAccounts are where a payment can come from, with OwnMoney last.
 func (c *Costs) MoneyAccounts(ctx context.Context, owner string) ([]books.Account, error) {
 	list, err := c.accounts(ctx, owner, func(a books.Account) bool { return a.Money })
-	return append(list, books.Account{Code: OwnMoney, Name: "Your own money", Type: ledger.Equity}), err
+	return append(list, books.Account{Code: OwnMoney, Name: ownMoney, Type: ledger.Equity}), err
+}
+
+const ownMoney = "Your own money"
+
+// Names are what the accounts are called, by code, also of hidden ones.
+func (c *Costs) Names(ctx context.Context, owner string) (map[string]string, error) {
+	if owner == "" {
+		return nil, ErrNotFound
+	}
+	list, err := c.o.Books.Accounts(c.o.Scope(ctx, owner))
+	out := map[string]string{}
+	for _, a := range list {
+		out[a.Code] = a.Name
+	}
+	out[OwnMoney] = ownMoney
+	return out, err
 }
 
 func (c *Costs) accounts(ctx context.Context, owner string, want func(books.Account) bool) ([]books.Account, error) {
