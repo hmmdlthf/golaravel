@@ -14,18 +14,18 @@ Built-in drivers:
 
 | Driver | Region | Checkout | Webhook verification | Refunds | Capture | Saved cards + charging | Subscriptions |
 |---|---|---|---|---|---|---|---|
-| `stripe` | Global | Stripe Checkout (redirect) | `Stripe-Signature` HMAC-SHA256, 5 min tolerance | Full and partial | Manual-capture mode | ✅ SetupIntent, off-session charges | ✅ Stripe Billing |
+| `stripe` | Global | Stripe Checkout (redirect), or [on your page](#the-form-on-your-own-page) | `Stripe-Signature` HMAC-SHA256, 5 min tolerance | Full and partial | Manual-capture mode | ✅ SetupIntent, off-session charges | ✅ Stripe Billing |
 | `paypal` | Global | PayPal Checkout (Orders v2), captured on return | PayPal's verify-webhook-signature API | Full and partial | Automatic | — | ✅ PayPal Billing |
 | `payhere` | Sri Lanka | Hosted form (auto-posted) | `md5sig` | Full and partial, needs a business app | — | ✅ Preapproval + Charging API | ✅ Recurring + Subscription Manager |
 | `onepay` | Sri Lanka | Payment link (redirect) | Confirmed against the status API | — | — | — | — |
 | `tabby` | UAE, KSA, Kuwait | Hosted checkout (redirect) | Shared header, then the payment is read back | Full and partial | Yes | — | — |
 | `tamara` | GCC | Hosted checkout (redirect) | `tamaraToken` HS256 JWT, then the order is read back | Full and partial | Yes, and the order is authorised automatically | — | — |
-| `whop` | Global | Whop's checkout page (redirect) | Standard Webhooks HMAC-SHA256, 5 min tolerance | Full and partial | Saved-card charges, in full | ✅ Setup checkout, off-session charges | ✅ Memberships, with trials, pausing and price changes |
+| `whop` | Global | Whop's checkout page (redirect), or [on your page](#the-form-on-your-own-page) | Standard Webhooks HMAC-SHA256, 5 min tolerance | Full and partial | Saved-card charges, in full | ✅ Setup checkout, off-session charges | ✅ Memberships, with trials, pausing and price changes |
 | `test` | — | Local "Pay / Decline / Insufficient funds / Cancel" page, plus [scenarios](#the-test-gateway) | HMAC | Yes | Optional | ✅ Charges ending in .13 decline, .51 fail with insufficient funds | ✅ |
 
 > **OnePay:** OnePay doesn't publish its API reference. The driver follows the v3 integration that OnePay gives merchants, and both endpoint paths are settings. Check them against a sandbox account before going live. Callbacks are never trusted on their own: the driver reads the transaction back from OnePay's status endpoint and refuses the callback if it can't.
 
-> **Whop:** The API key and the webhook secret come from Dashboard → Developer. Add a webhook for the gateway's URL with the `payment.*`, `refund.*`, `setup_intent.*`, `membership.*`, `dispute.*` and `dispute_alert.created` events. The sandbox is a separate account at [sandbox.whop.com](https://sandbox.whop.com/dashboard/developer), and test mode uses it. Whop only sends customers back to `https://` addresses, so `BaseURL` must be one, also while you develop. Whop has no cancel link: a customer who leaves the page keeps a pending payment. Each checkout can be paid once. Whop refuses the checkout for a currency it can't process, such as KWD.
+> **Whop:** The API key and the webhook secret come from Dashboard → Developer. Add a webhook for the gateway's URL with the `payment.*`, `refund.*`, `setup_intent.*`, `membership.*`, `dispute.*`, `dispute_alert.created` and `resolution_center_case.*` events. The sandbox is a separate account at [sandbox.whop.com](https://sandbox.whop.com/dashboard/developer), and test mode uses it. Whop only sends customers back to `https://` addresses, so `BaseURL` must be one, also while you develop. Whop has no cancel link: a customer who leaves the page keeps a pending payment. Each checkout can be paid once. Whop refuses the checkout for a currency it can't process, such as KWD.
 
 > Paying money **out** (sellers, partners, agents) uses the same gateways: see [Payouts](./payouts.md).
 
@@ -133,6 +133,24 @@ return c.Redirect(http.StatusSeeOther, mgr.PayURL(p))
 
 The customer comes back to `SuccessURL?payment=<id>` or `CancelURL?payment=<id>`. On the success page, read the payment and show "paid" or "processing". Don't treat the visit itself as proof of payment, because some gateways confirm a few seconds later by webhook.
 
+### The form on your own page
+
+By default the customer pays on the gateway's page. With `OnPage: true`, Stripe and Whop show their form on a page of yours instead (`Features.OnPage`). Card details still go straight to the gateway, never to your server. It works for `Checkout`, `SavePaymentMethod` and `Subscribe`.
+
+```go
+p, err := mgr.Checkout(ctx, "whop", payment.CheckoutRequest{ /* as above */ OnPage: true})
+
+form, err := mgr.OnPageHTML(ctx, p.ID, nonce) // a <div> and two <script>s
+```
+
+Put `form` in your template where the form belongs, unescaped. `nonce` is the one in your page's `Content-Security-Policy`, or `""` without one. Everything after that is the same: the customer goes to `SuccessURL`, and the webhook confirms the payment.
+
+- **Without a page of your own**, send the customer to `mgr.PayURL(p)` as usual. It shows a plain page with the form and a Cancel link.
+- **Content-Security-Policy**: the gateway's script loads other scripts and frames. `script-src 'nonce-…' 'strict-dynamic'` is enough for the scripts. If you also limit frames or connections, allow the hosts that the gateway's documentation lists.
+- **In a JavaScript app**, use `p.Action.Fields` with the gateway's own library: `client_secret` and `publishable_key` for Stripe, and `checkout_configuration`, `environment`, `email` and `promo_code` for Whop.
+- **HTTPS**: both need the page on `https://`. Only test keys work on `http://localhost`.
+- **Stripe** needs the publishable key in the gateway's settings.
+
 ### Lifecycle
 
 ```
@@ -237,7 +255,47 @@ mgr.AcceptDispute(ctx, d.ID) // give in: the customer keeps the money
 - **Stripe**: add `charge.dispute.*` and `radar.early_fraud_warning.created` to the webhook. Evidence takes one file of each kind, PDF, JPEG or PNG, 4.5 MB together.
 - **Whop**: add `dispute.*` and `dispute_alert.created` to the webhook, and allow the API key to manage disputes and files. Shipping details and the IP address go into the notes, because Whop has no fields for them. Whop checks the evidence after you hand it in. If it is refused, the dispute goes back to `needs_response` with a `FailureReason`, and you can answer again. Whop doesn't let you accept an inquiry.
 
+### Complaints at the gateway (Whop's Resolution Center)
+
+Whop's customers can also ask Whop for their money back, without their bank. These cases are in the same list, with `AtGateway` set. You answer them in the same way, and there is one thing more:
+
+```go
+mgr.RespondDispute(ctx, d.ID, payment.DisputeEvidence{Notes: "It was delivered on Monday."}) // refuse the refund, and say why
+mgr.AcceptDispute(ctx, d.ID)                       // Whop refunds the payment
+mgr.AskCustomer(ctx, d.ID, "Which size did you order?") // the case waits for the customer
+```
+
+- The case comes back to `needs_response` when the customer writes again, so it can take several answers. Answer before `DueAt`.
+- Whop takes a text and up to 3 files at a time. The other evidence fields are added to the text.
+- `won` means that you keep the money, `lost` that Whop refunds it, and `closed` that the customer withdrew.
+- Add `resolution_center_case.*` to the webhook, and allow the API key to manage the Resolution Center.
+
 Disputes are in the `payment_disputes` table, which `SQLStore.Migrate` adds.
+
+## Payment rules
+
+A rule tells the gateway what to do with a payment before it takes the money. Whop has these in its API (`Features.Rules`). For the other gateways, use the provider's dashboard.
+
+```go
+rule, err := mgr.SavePaymentRule(ctx, "whop", payment.PaymentRule{
+    Name:   "Check big payments",
+    Action: payment.RuleReview,
+    Conditions: []payment.RuleCondition{ // all of them must match
+        {Field: "amount_in_usd", Operator: "gt", Value: 500},
+        {Field: "card_country", Operator: "in", Value: []string{"US", "CA"}},
+    },
+})
+fields, err := mgr.RuleFields(ctx, "whop") // what you can compare, and how
+rules, err := mgr.PaymentRules(ctx, "whop")
+err = mgr.DeletePaymentRule(ctx, "whop", rule.ID)
+```
+
+- **Actions**: `RuleBlock` declines the payment, `Rule3DS` asks for 3-D Secure, `RuleAllow` skips your other rules, and `RuleReview` holds the money. A held payment is `authorized`, for you to `Capture` or `Cancel`. If you do nothing, Whop takes the money after 48 hours. A gateway with `AutoCapture` on takes it straight away, so turn that off to review payments.
+- Whop sends no webhook for a payment that a rule blocked. It stays `pending`, so the customer can try another card, until `mgr.Sync` reads it as `failed`.
+- Whop takes some minutes to start using a new rule, and to stop using one that you changed, turned off or deleted.
+- To change a rule, pass it again with its `ID`. Set `Disabled` to turn it off. Keep the rule you get back, because Whop gives a changed rule a new ID.
+- Rules count for every payment in the Whop account, not only for those from your app. They live at Whop, and golaravel stores nothing.
+- The API key must be allowed to manage payment rules.
 
 ## Saved cards, charging and subscriptions
 

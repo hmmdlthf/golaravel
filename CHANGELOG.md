@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   put back untranslated, and `MissingHTML` lists what has no translation yet.
 - **Receipts from right to left: `printing.Roll.In(locale, rtl, say)`** translates a roll's lines and mirrors its columns.
   Text with the style `AsIs` stays as it is.
+- **Quotes and invoices of a small business: `pkg/sales`.** A price list, quotes the customer answers on a page of their own,
+  invoices with payments and credit notes, and invoices that come back every month or year, all recorded in `pkg/books`. See
+  [docs/sales.md](docs/sales.md).
+- **`invoice.Manager.UndoPayment` and `SetMeta`, `Invoice.TermsDays` and `Invoice.Compute`.** A payment typed by mistake can
+  be taken back, and `books.SyncInvoice` follows. An invoice can give its own number of days to pay.
 - **Whop payments: the `whop` driver.** One-off payments on Whop's checkout page, with signed webhooks, status lookup and
   full and partial refunds. The nightly *Payment sandboxes* workflow pays, declines and refunds for real in Whop's sandbox.
 - **Whop: saved cards and subscriptions.** Save a card and charge it later, and run subscriptions as Whop memberships with
@@ -38,6 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   evidence and files, or `AcceptDispute` gives in. Early fraud warnings fire `dispute.alert`. Refunding money that a
   dispute holds or took is refused with `payment.ErrDisputed`. Run `SQLStore.Migrate` for the new `payment_disputes`
   table, and add the dispute events to the webhook. See [docs/payment-gateways.md](docs/payment-gateways.md#disputes).
+- **Pay on your own page: `OnPage`.** Stripe's and Whop's form on a page of your app, for payments, saved cards and
+  subscriptions, with `Manager.OnPageHTML`. Stripe needs the publishable key in its settings. See
+  [docs/payment-gateways.md](docs/payment-gateways.md#the-form-on-your-own-page).
+- **Whop's Resolution Center.** Customers' complaints to Whop are in the list of disputes, marked `AtGateway`. Refuse,
+  accept, or ask the customer with `Manager.AskCustomer`. The webhook needs the `resolution_center_case.*` events.
+- **Payment rules: `Manager.SavePaymentRule`.** Block payments, hold them for review or ask for 3-D Secure, on Whop. See
+  [docs/payment-gateways.md](docs/payment-gateways.md#payment-rules).
 - **Campaigns: `pkg/campaigns`.** A link for each post, ad or leaflet, and what it brought: only numbers, nothing about
   who opened it. See [docs/campaigns.md](docs/campaigns.md).
 - **Landing pages: `pkg/landing`.** One page with a form, prices and answers, without JavaScript or cookies. See

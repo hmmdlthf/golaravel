@@ -65,6 +65,23 @@ func (g *Gateway) checkoutConfiguration(ctx context.Context, returnURL, email st
 	return s, nil
 }
 
+// onPage has the checkout shown on the app's own page. Whop's page keeps
+// working too.
+func (g *Gateway) onPage(s *payment.Session, configuration string) {
+	f := map[string]string{"checkout_configuration": configuration, "environment": "production"}
+	if g.cfg.Test() {
+		f["environment"] = "sandbox"
+	}
+	if u, err := url.Parse(s.Action.URL); err == nil {
+		for field, param := range map[string]string{"email": "email", "promo_code": "promoCode"} {
+			if v := u.Query().Get(param); v != "" {
+				f[field] = v
+			}
+		}
+	}
+	s.Action.Type, s.Action.Fields = payment.ActionOnPage, f
+}
+
 // ---- saved cards ------------------------------------------------------------
 
 // Preapprove saves a card on Whop's page, without charging it.
@@ -75,6 +92,9 @@ func (g *Gateway) Preapprove(ctx context.Context, req *payment.GatewayPreapprova
 	})
 	if err != nil {
 		return nil, err
+	}
+	if req.OnPage {
+		g.onPage(s, s.GatewayRef)
 	}
 	s.GatewayRef = "" // the saved card's id comes later
 	return s, nil
@@ -366,11 +386,15 @@ func (g *Gateway) Subscribe(ctx context.Context, req *payment.GatewaySubscriptio
 	if err != nil {
 		return nil, err
 	}
+	configuration := s.GatewayRef
 	s.GatewayRef = "" // the membership's id comes with the sign-up
 	if req.Discount != nil {
 		if err := g.applyDiscount(ctx, req, s); err != nil {
 			return nil, err
 		}
+	}
+	if req.OnPage {
+		g.onPage(s, configuration)
 	}
 	return s, nil
 }

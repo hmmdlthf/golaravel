@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +21,7 @@ const (
 	EventFinalized     = "invoice.finalized"
 	EventPaid          = "invoice.paid"
 	EventPaymentAdded  = "invoice.payment_recorded"
+	EventPaymentUndone = "invoice.payment_undone"
 	EventVoided        = "invoice.voided"
 	EventUncollectible = "invoice.uncollectible"
 	EventCredited      = "invoice.credited"
@@ -28,7 +31,7 @@ const (
 // ledger, send the invoice by email, and so on.
 type Event struct {
 	Invoice *Invoice
-	// Payment is set on EventPaymentAdded (and on EventPaid when a payment
+	// Payment is set on EventPaymentAdded and EventPaymentUndone (and on EventPaid when a payment
 	// settled it).
 	Payment *PaymentRecord
 	// CreditNote is set on EventCredited.
@@ -225,7 +228,7 @@ func (m *Manager) CreateDraft(ctx context.Context, inv Invoice) (*Invoice, error
 		inv.ID = NewID("inv")
 	}
 	inv.TenantID, inv.IssuerID, inv.Status, inv.Number = t, iss.ID, Draft, ""
-	inv.AmountPaid, inv.AmountCredited, inv.Payments, inv.CreditNotes, inv.Issuer = 0, 0, nil, nil, nil
+	inv.AmountPaid, inv.AmountCredited, inv.Payments, inv.Undone, inv.CreditNotes, inv.Issuer = 0, 0, nil, nil, nil, nil
 	inv.IssuedAt, inv.DueAt, inv.PaidAt, inv.VoidedAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
 	if err := inv.compute(); err != nil {
 		return nil, err
@@ -303,7 +306,11 @@ func (m *Manager) issue(ctx context.Context, inv *Invoice, iss *Issuer) error {
 	snap := *iss
 	inv.Issuer = &snap
 	inv.IssuedAt, inv.UpdatedAt = now, now
-	inv.DueAt = now.AddDate(0, 0, iss.PaymentTermsDays)
+	terms := iss.PaymentTermsDays
+	if inv.TermsDays != nil {
+		terms = max(*inv.TermsDays, 0)
+	}
+	inv.DueAt = now.AddDate(0, 0, terms)
 	if err := inv.compute(); err != nil {
 		return err
 	}
@@ -363,6 +370,34 @@ func (m *Manager) RecordPayment(ctx context.Context, id string, p PaymentRecord)
 		m.dispatch(ctx, EventPaid, Event{Invoice: inv, Payment: &p})
 	}
 	return inv, nil
+}
+
+// UndoPayment takes back a payment that was recorded by mistake: the amount
+// is due again. It is for payments people type in, not for giving money back.
+func (m *Manager) UndoPayment(ctx context.Context, id, ref string) (*Invoice, error) {
+	var gone PaymentRecord
+	inv, err := m.change(ctx, id, func(inv *Invoice) error {
+		i := slices.IndexFunc(inv.Payments, func(p PaymentRecord) bool { return p.Ref == ref })
+		if i < 0 {
+			return fmt.Errorf("%w: no such payment", ErrNotFound)
+		}
+		if inv.Status != Open && inv.Status != Paid && inv.Status != Uncollectible {
+			return fmt.Errorf("%w: the invoice is %s", ErrStatus, inv.Status)
+		}
+		gone = inv.Payments[i]
+		inv.Payments = slices.Delete(inv.Payments, i, i+1)
+		inv.Undone = append(inv.Undone, gone)
+		inv.AmountPaid -= gone.Amount
+		inv.AmountDue = max(inv.Total-inv.AmountPaid-inv.AmountCredited, 0)
+		if inv.Status == Paid && inv.AmountDue > 0 {
+			inv.Status, inv.PaidAt = Open, time.Time{}
+		}
+		return nil
+	})
+	if err == nil {
+		m.dispatch(ctx, EventPaymentUndone, Event{Invoice: inv, Payment: &gone})
+	}
+	return inv, err
 }
 
 // Void cancels an open invoice that has no payments. It keeps its number.
@@ -500,6 +535,24 @@ func (m *Manager) change(ctx context.Context, id string, fn func(inv *Invoice) e
 		}
 		return inv, nil
 	}
+}
+
+// SetMeta changes keys of an invoice's Meta, in any status: notes of the app
+// that are not part of the paper. An empty value removes the key.
+func (m *Manager) SetMeta(ctx context.Context, id string, meta map[string]string) (*Invoice, error) {
+	return m.change(ctx, id, func(inv *Invoice) error {
+		out := maps.Clone(inv.Meta)
+		if out == nil {
+			out = map[string]string{}
+		}
+		for k, v := range meta {
+			if out[k] = v; v == "" {
+				delete(out, k)
+			}
+		}
+		inv.Meta = out
+		return nil
+	})
 }
 
 // ---- reading ---------------------------------------------------------------

@@ -59,19 +59,22 @@ func Driver() *payment.Driver {
 			Webhooks: "Add the webhook in the sandbox dashboard. " + payment.TunnelHelp,
 		},
 		Features: payment.Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
-			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Invoices: true,
+			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Invoices: true, OnPage: true, Rules: true,
 			Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true},
 		Fields: []payment.Field{
 			{Name: "api_key", Label: "API key", Type: payment.FieldSecret, Required: true,
-				Help: "Dashboard → Developer → API keys. It must be allowed to create checkouts and plans, and to read and manage payments; for saved cards and subscriptions also payment methods, members, memberships and products, for promo codes on subscriptions also promo codes, for disputes also disputes and files, and for invoices also invoices."},
+				Help: "Dashboard → Developer → API keys. It must be allowed to create checkouts and plans, and to read and manage payments; for saved cards and subscriptions also payment methods, members, memberships and products, for promo codes on subscriptions also promo codes, for disputes also disputes, the Resolution Center and files, for payment rules also those, and for invoices also invoices."},
 			{Name: "webhook_secret", Label: "Webhook secret", Type: payment.FieldSecret, Required: true, Placeholder: "ws_…",
-				Help: "Dashboard → Developer → Webhooks: add the endpoint shown on this gateway with the payment.*, refund.*, setup_intent.*, membership.*, dispute.* and dispute_alert.* events. Whop shows the secret once."},
+				Help: "Dashboard → Developer → Webhooks: add the endpoint shown on this gateway with the payment.*, refund.*, setup_intent.*, membership.*, dispute.*, dispute_alert.* and resolution_center_case.* events. Whop shows the secret once."},
 			{Name: "account_id", Label: "Account ID", Type: payment.FieldText, Placeholder: "biz_…",
 				Help: "Leave blank to use the account the key belongs to."},
 			{Name: "product_id", Label: "Subscription product", Type: payment.FieldText, Placeholder: "prod_…",
 				Help: "Whop sells subscriptions under a product, and shows its name to customers. Leave blank to use one called \"Subscriptions\", made the first time."},
 			{Name: "api_base", Label: "API base URL", Type: payment.FieldText, Help: "Leave blank. For tests and proxies."},
 		},
+		OnPage: &payment.OnPage{Script: "https://cdn.whop.com/elements/amber/elements.js", Attr: "data-whop-elements", Mount: `function(el,f){` +
+			`WhopElements({environment:f.environment}).checkout.create({checkoutConfiguration:f.checkout_configuration,promoCode:f.promo_code||undefined})` +
+			`.create("checkout",{buyerEmail:f.email||undefined}).mount(el)}`},
 		New: func(cfg payment.Config) (payment.Gateway, error) {
 			base := liveAPI
 			if cfg.Test() {
@@ -230,7 +233,11 @@ func (g *Gateway) Checkout(ctx context.Context, req *payment.GatewayCheckout) (*
 	if len(lines) > 0 {
 		variant["description"] = cut(strings.Join(lines, "\n"), 1000)
 	}
-	return g.checkoutConfiguration(ctx, req.ReturnURL, req.Customer.Email, map[string]any{"metadata": meta, "variant": variant})
+	s, err := g.checkoutConfiguration(ctx, req.ReturnURL, req.Customer.Email, map[string]any{"metadata": meta, "variant": variant})
+	if err == nil && req.OnPage {
+		g.onPage(s, s.GatewayRef)
+	}
+	return s, err
 }
 
 func (g *Gateway) payment(ctx context.Context, id string) (*whopPayment, error) {
@@ -290,7 +297,8 @@ func (g *Gateway) FetchStatus(ctx context.Context, p *payment.Payment) (*payment
 }
 
 // ParseWebhook verifies the signature and reads payment.*, refund.*,
-// setup_intent.*, membership.*, dispute.* and dispute_alert.* events.
+// setup_intent.*, membership.*, dispute.*, dispute_alert.* and
+// resolution_center_case.* events.
 func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte) (*payment.Update, error) {
 	if err := VerifySignature(r.Header, body, g.secret, time.Now()); err != nil {
 		return nil, err
@@ -304,7 +312,7 @@ func (g *Gateway) ParseWebhook(ctx context.Context, r *http.Request, body []byte
 	}
 	var w *whopPayment
 	switch {
-	case strings.HasPrefix(ev.Type, "dispute.") || ev.Type == "dispute_alert.created":
+	case strings.HasPrefix(ev.Type, "dispute.") || strings.HasPrefix(ev.Type, "resolution_center_case.") || ev.Type == "dispute_alert.created":
 		u, err := g.disputeEvent(ctx, ev.Type, ev.Data)
 		if err != nil {
 			return nil, err

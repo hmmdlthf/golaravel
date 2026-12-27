@@ -57,6 +57,9 @@ func (m *Manager) SavePaymentMethod(ctx context.Context, gatewayID string, req P
 		return nil, fmt.Errorf("payment: %s does not accept %s", d.Label, req.Currency)
 	}
 	now := time.Now()
+	if req.OnPage && !d.Features.OnPage {
+		return nil, onPageNotSupported(d)
+	}
 	pm := &PaymentMethod{ID: NewID("pm"), TenantID: cfg.TenantID, GatewayID: cfg.ID, Driver: d.Name, Status: MethodPending,
 		CustomerRef: req.CustomerRef, CustomerName: req.Customer.Name(), CustomerEmail: req.Customer.Email,
 		CustomerPhone: req.Customer.Phone, Currency: req.Currency, Description: req.Description,
@@ -302,6 +305,9 @@ func (m *Manager) Subscribe(ctx context.Context, gatewayID string, req Subscript
 	}
 	if !d.SupportsCurrency(req.Currency) {
 		return nil, fmt.Errorf("payment: %s does not accept %s", d.Label, req.Currency)
+	}
+	if req.OnPage && !d.Features.OnPage {
+		return nil, onPageNotSupported(d)
 	}
 	if req.TrialDays > 0 && !d.Features.Trials {
 		return nil, fmt.Errorf("payment: %s cannot start with a free trial (save a payment method and pass PaymentMethodID instead): %w", d.Label, ErrNotSupported)

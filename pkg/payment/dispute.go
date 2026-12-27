@@ -58,9 +58,13 @@ type Dispute struct {
 	GatewayRef    string        `json:"gateway_ref"` // the gateway's id
 	Status        DisputeStatus `json:"status"`
 	// Inquiry: the bank only asks for now; no money was taken back yet.
-	Inquiry  bool   `json:"inquiry,omitempty"`
-	Amount   int64  `json:"amount"` // the disputed part, in minor units
-	Currency string `json:"currency"`
+	Inquiry bool `json:"inquiry,omitempty"`
+	// AtGateway: the customer asked the gateway for the money back, and not
+	// their bank (Whop's Resolution Center). When it is lost, the gateway
+	// refunds the payment.
+	AtGateway bool   `json:"at_gateway,omitempty"`
+	Amount    int64  `json:"amount"` // the disputed part, in minor units
+	Currency  string `json:"currency"`
 	// Fee is what the gateway charged for the dispute, when it says so.
 	// FeeCurrency can differ from the payment's.
 	Fee         int64  `json:"fee,omitempty"`
@@ -158,6 +162,7 @@ type DisputeUpdate struct {
 	PaymentRef    string
 	Status        DisputeStatus
 	Inquiry       bool // always the current state
+	AtGateway     bool
 	Amount        int64
 	Currency      string
 	Fee           int64
@@ -332,4 +337,13 @@ func (s *MemoryStore) ClearDisputeTestData(_ context.Context, tenantID string) (
 		}
 	}
 	return n, nil
+}
+
+// GatewayDisputer is a Disputer whose customers can also complain at the
+// gateway itself. Those disputes are AtGateway.
+type GatewayDisputer interface {
+	// GatewayDisputes lists them, newest first, as Disputer.Disputes does.
+	GatewayDisputes(ctx context.Context, cursor string) ([]*DisputeUpdate, string, error)
+	// AskCustomer asks the customer for more.
+	AskCustomer(ctx context.Context, d *Dispute, message string) (*DisputeUpdate, error)
 }

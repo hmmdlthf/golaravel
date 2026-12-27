@@ -32,7 +32,7 @@ type DisputeEvent struct {
 	Dispute *Dispute
 	Payment *Payment
 	From    DisputeStatus // empty for a new dispute
-	Source  string        // "webhook", "sync", "respond" or "accept"
+	Source  string        // "webhook", "sync", "respond", "ask" or "accept"
 }
 
 // DisputeStore returns the store disputes are kept in.
@@ -104,9 +104,20 @@ func (m *Manager) SyncDisputes(ctx context.Context, gatewayID string, since time
 	if err != nil {
 		return 0, err
 	}
+	n, err := m.syncDisputes(ctx, cfg, since, dp.Disputes)
+	if gd, ok := dp.(GatewayDisputer); ok && err == nil {
+		var more int
+		more, err = m.syncDisputes(ctx, cfg, since, gd.GatewayDisputes)
+		n += more
+	}
+	return n, err
+}
+
+func (m *Manager) syncDisputes(ctx context.Context, cfg *GatewayConfig, since time.Time,
+	page func(ctx context.Context, cursor string) ([]*DisputeUpdate, string, error)) (int, error) {
 	n, cursor := 0, ""
 	for {
-		list, next, err := dp.Disputes(ctx, cursor)
+		list, next, err := page(ctx, cursor)
 		if err != nil {
 			return n, err
 		}
@@ -154,6 +165,21 @@ func (m *Manager) RespondDispute(ctx context.Context, id string, e DisputeEviden
 		}
 		return u, nil
 	}, &e)
+}
+
+// AskCustomer asks the customer behind a dispute AtGateway for more details.
+// The dispute is under review until they answer.
+func (m *Manager) AskCustomer(ctx context.Context, id, message string) (*Dispute, error) {
+	if strings.TrimSpace(message) == "" {
+		return nil, errors.New("payment: the question is empty")
+	}
+	return m.answerDispute(ctx, id, "ask", func(dp Disputer, d *Dispute, _ *Payment) (*DisputeUpdate, error) {
+		a, ok := dp.(GatewayDisputer)
+		if !ok || !d.AtGateway {
+			return nil, fmt.Errorf("%w: contact the customer yourself", ErrNotSupported)
+		}
+		return a.AskCustomer(ctx, d, message)
+	}, nil)
 }
 
 // AcceptDispute gives in to a dispute: the customer keeps the money. It
@@ -261,6 +287,7 @@ func mergeDispute(d *Dispute, u *DisputeUpdate, now time.Time) {
 			d.SubmittedAt = nil // the gateway refused the evidence, or it's an appeal
 		}
 	}
+	d.AtGateway = d.AtGateway || u.AtGateway
 	if u.Amount > 0 {
 		d.Amount = u.Amount
 		d.Currency = Pick(strings.ToUpper(u.Currency), d.Currency)
