@@ -40,6 +40,8 @@ type Line struct {
 	Item
 	// AdvanceID is the advance a line pays back.
 	AdvanceID string `json:"advance_id,omitempty"`
+	// Earned are the earnings a line pays, by Earning.Key.
+	Earned map[string]int64 `json:"earned,omitempty"`
 }
 
 // Share is what a contribution takes on one payslip.
@@ -90,6 +92,8 @@ type Input struct {
 	// KeepAdvances takes nothing back of advances this month.
 	KeepAdvances bool   `json:"keep_advances,omitempty"`
 	Note         string `json:"note,omitempty"`
+
+	earned []Line // see Options.Earned
 }
 
 func quantity(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
@@ -142,6 +146,7 @@ func Calculate(p Person, month string, in Input, r Rules, advances []Advance) (S
 			add(it.Kind, it.Name, it.Amount)
 		}
 	}
+	s.Lines = append(s.Lines, in.earned...)
 	for _, l := range s.Lines {
 		s.Gross += l.Amount
 		if l.Kind != Refund {

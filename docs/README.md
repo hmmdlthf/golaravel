@@ -220,6 +220,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
    - Leads: stages, follow-ups, offers, passing on ([pkg/leads](./leads.md))
    - Quotes and invoices of a small business ([pkg/sales](./sales.md))
    - Costs and suppliers of a small business ([pkg/costs](./costs.md))
+   - Goals and commission for people who sell ([pkg/goals](./goals.md))
    - Sales kit: messages with links and prices filled in ([pkg/saleskit](./sales-kit.md))
    - Training: short lessons with questions, and who finished them ([pkg/training](./training.md))
    - Campaigns: a link for each ad, and what it brought ([pkg/campaigns](./campaigns.md))

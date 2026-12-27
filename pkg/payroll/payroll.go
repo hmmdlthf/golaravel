@@ -144,6 +144,20 @@ type Payslip struct {
 	version int64
 }
 
+// Earning is something a person earned besides their salary.
+type Earning struct {
+	// Key names it: what was paid for a Key isn't paid again. An Amount that
+	// went up since is paid the difference; nothing is taken back.
+	Key    string
+	UserID string // of the Person
+	Month  string // "2026-12"
+	// Name is the line of the payslip. Earnings of one name share a line.
+	Name     string
+	Kind     ItemKind // Allowance or Extra
+	Amount   int64
+	Currency string
+}
+
 // Payment says how money left. Money is an account of the books.
 type Payment struct {
 	Date      string // "2026-12-31"; empty: today
@@ -213,6 +227,11 @@ type Options struct {
 	Scope func(ctx context.Context, owner string) context.Context
 	// Rules are the law where the owner is. nil: none.
 	Rules func(ctx context.Context, owner string) Rules
+	// Earned is what the owner's people earned besides their salary, such as
+	// commissions (pkg/goals). Drafts pay it by themselves, each Key once:
+	// what comes in after a month was paid is on the next payslip. nil:
+	// nothing.
+	Earned func(ctx context.Context, owner string) ([]Earning, error)
 	// Location is where days start (default UTC) and Now the time.
 	Location *time.Location
 	Now      func() time.Time
@@ -625,6 +644,18 @@ func (p *Payroll) Payslips(ctx context.Context, owner string) ([]Payslip, error)
 		byID[x.ID] = x
 	}
 	rules := p.o.Rules(ctx, owner)
+	var earned []Earning
+	paid := map[string]int64{} // of each earning
+	if p.o.Earned != nil && slices.ContainsFunc(slips, func(s Payslip) bool { return !s.Paid }) {
+		if earned, err = p.o.Earned(ctx, owner); err != nil {
+			return nil, fmt.Errorf("payroll: what people earned besides their salary: %w", err)
+		}
+		for _, s := range slips {
+			if s.Paid {
+				countEarned(paid, s.Sheet.Lines)
+			}
+		}
+	}
 	// the drafts of earlier months take advances back first
 	slices.SortFunc(slips, func(a, b Payslip) int { return strings.Compare(a.Month, b.Month) })
 	for i := range slips {
@@ -641,6 +672,8 @@ func (p *Payroll) Payslips(ctx context.Context, owner string) ([]Payslip, error)
 		if x, ok := byID[s.Person.ID]; ok {
 			s.Person = x
 		}
+		s.Input.earned = earnedLines(earned, paid, s.Person, s.Month)
+		countEarned(paid, s.Input.earned)
 		var bad *FieldError
 		s.Sheet, err = Calculate(s.Person, s.Month, s.Input, rules, adv)
 		switch {
@@ -661,6 +694,33 @@ func (p *Payroll) Payslips(ctx context.Context, owner string) ([]Payslip, error)
 		return cmp.Or(strings.Compare(b.Month, a.Month), strings.Compare(strings.ToLower(a.Person.Name), strings.ToLower(b.Person.Name)), strings.Compare(a.ID, b.ID))
 	})
 	return slips, nil
+}
+
+// earnedLines are what a draft pays of the earnings until its month.
+func earnedLines(all []Earning, paid map[string]int64, x Person, month string) []Line {
+	var out []Line
+	for _, e := range all {
+		left := e.Amount - paid[e.Key]
+		if e.UserID == "" || e.UserID != x.UserID || e.Currency != x.Currency || e.Month > month || left <= 0 {
+			continue
+		}
+		i := slices.IndexFunc(out, func(l Line) bool { return l.Name == e.Name && l.Kind == e.Kind })
+		if i < 0 {
+			i = len(out)
+			out = append(out, Line{Item: Item{Name: e.Name, Kind: e.Kind}, Earned: map[string]int64{}})
+		}
+		out[i].Amount += left
+		out[i].Earned[e.Key] += left
+	}
+	return out
+}
+
+func countEarned(paid map[string]int64, lines []Line) {
+	for _, l := range lines {
+		for k, n := range l.Earned {
+			paid[k] += n
+		}
+	}
 }
 
 // Payslip returns one.
@@ -721,6 +781,7 @@ func (p *Payroll) FillPayslip(ctx context.Context, owner, id string, in Input) (
 	if err := checkItems(in.Items); err != nil {
 		return nil, err
 	}
+	in.earned = s.Input.earned
 	if _, err := Calculate(s.Person, s.Month, in, p.o.Rules(ctx, owner), nil); err != nil {
 		return nil, err
 	}
@@ -789,6 +850,10 @@ func (p *Payroll) Pay(ctx context.Context, owner, id string, pay Payment) (*Pays
 			why = "first fill in the days they worked"
 		}
 		return nil, invalid("id", s.Person.Name+": "+why)
+	}
+	if s.Person.Per == PerDay && s.Input.Days == 0 && len(s.Input.earned) > 0 {
+		// a commission alone would hide that their pay is missing
+		return nil, invalid("id", s.Person.Name+": first fill in the days they worked")
 	}
 	if err := p.checkPayment(ctx, owner, &pay); err != nil {
 		return nil, err

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Goals and commission for people who sell: `pkg/goals`.** A goal for each month, a commission per sale (an amount, a part
+  of what it is worth, or both) and a bonus when the goal is reached. `WonLeads` takes the sales from `pkg/leads`, and
+  `payroll.Options.Earned` puts what somebody earned on their payslip, each sale once. See [docs/goals.md](docs/goals.md).
 - **Costs and suppliers of a small business: `pkg/costs`.** Costs paid at once, suppliers' bills with a due date and part
   payments, costs that come back every month, and employees' claims for what they paid themselves, all recorded in
   `pkg/books`. See [docs/costs.md](docs/costs.md).
