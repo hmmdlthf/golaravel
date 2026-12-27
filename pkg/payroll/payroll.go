@@ -232,6 +232,10 @@ type Options struct {
 	// what comes in after a month was paid is on the next payslip. nil:
 	// nothing.
 	Earned func(ctx context.Context, owner string) ([]Earning, error)
+	// Unpaid are the days of unpaid leave everyone had in a month ("2027-01"),
+	// by user, such as pkg/planner's. Drafts take them off a monthly salary by
+	// themselves, with what is filled in as Input.UnpaidDays. nil: none.
+	Unpaid func(ctx context.Context, owner, month string) (map[string]float64, error)
 	// Location is where days start (default UTC) and Now the time.
 	Location *time.Location
 	Now      func() time.Time
@@ -656,6 +660,21 @@ func (p *Payroll) Payslips(ctx context.Context, owner string) ([]Payslip, error)
 			}
 		}
 	}
+	months := map[string]map[string]float64{}
+	away := func(s *Payslip) (float64, error) {
+		if p.o.Unpaid == nil || s.Person.UserID == "" || s.Person.Per == PerDay {
+			return 0, nil
+		}
+		days, ok := months[s.Month]
+		if !ok {
+			var err error
+			if days, err = p.o.Unpaid(ctx, owner, s.Month); err != nil {
+				return 0, err
+			}
+			months[s.Month] = days
+		}
+		return days[s.Person.UserID], nil
+	}
 	// the drafts of earlier months take advances back first
 	slices.SortFunc(slips, func(a, b Payslip) int { return strings.Compare(a.Month, b.Month) })
 	for i := range slips {
@@ -671,6 +690,9 @@ func (p *Payroll) Payslips(ctx context.Context, owner string) ([]Payslip, error)
 		}
 		if x, ok := byID[s.Person.ID]; ok {
 			s.Person = x
+		}
+		if s.Input.away, err = away(s); err != nil {
+			return nil, fmt.Errorf("payroll: unpaid leave: %w", err)
 		}
 		s.Input.earned = earnedLines(earned, paid, s.Person, s.Month)
 		countEarned(paid, s.Input.earned)
@@ -781,7 +803,7 @@ func (p *Payroll) FillPayslip(ctx context.Context, owner, id string, in Input) (
 	if err := checkItems(in.Items); err != nil {
 		return nil, err
 	}
-	in.earned = s.Input.earned
+	in.earned, in.away = s.Input.earned, s.Input.away
 	if _, err := Calculate(s.Person, s.Month, in, p.o.Rules(ctx, owner), nil); err != nil {
 		return nil, err
 	}

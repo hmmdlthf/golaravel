@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The day plan and leave of a small team: `pkg/planner`.** Tasks, visits and calls with a day, a time and who does them,
+  that can come back every day, week or month, in one list with what other parts of the app know (`LeadFollowUps`). People
+  ask for leave, days are counted by kind and year, and `payroll.Options.Unpaid` takes unpaid leave off the payslip. See
+  [docs/planner.md](docs/planner.md).
 - **Goals and commission for people who sell: `pkg/goals`.** A goal for each month, a commission per sale (an amount, a part
   of what it is worth, or both) and a bonus when the goal is reached. `WonLeads` takes the sales from `pkg/leads`, and
   `payroll.Options.Earned` puts what somebody earned on their payslip, each sale once. See [docs/goals.md](docs/goals.md).

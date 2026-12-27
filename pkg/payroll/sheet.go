@@ -93,7 +93,8 @@ type Input struct {
 	KeepAdvances bool   `json:"keep_advances,omitempty"`
 	Note         string `json:"note,omitempty"`
 
-	earned []Line // see Options.Earned
+	earned []Line  // see Options.Earned
+	away   float64 // see Options.Unpaid
 }
 
 func quantity(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
@@ -123,6 +124,7 @@ func Calculate(p Person, month string, in Input, r Rules, advances []Advance) (S
 		}
 		add(kindPay, "Pay, "+quantity(in.Days)+" days", times(p.Pay, in.Days))
 	default:
+		unpaid := in.UnpaidDays + min(in.away, max(worked-in.UnpaidDays, 0))
 		if in.UnpaidDays > worked {
 			return s, invalid("unpaid_days", "they worked "+quantity(worked)+" days this month")
 		}
@@ -134,7 +136,7 @@ func Calculate(p Person, month string, in Input, r Rules, advances []Advance) (S
 		add(kindPay, name, full)
 		// off what is left of the salary, so that a month without a day
 		// worked comes to nothing
-		add(kindPay, "Unpaid leave, "+quantity(in.UnpaidDays)+" days", -min(times(p.Pay, in.UnpaidDays/inMonth), full))
+		add(kindPay, "Unpaid leave, "+quantity(unpaid)+" days", -min(times(p.Pay, unpaid/inMonth), full))
 	}
 	if in.Hours > 0 && p.HourRate == 0 {
 		return s, invalid("hours", "first say what "+p.Name+" gets for an hour of overtime")
