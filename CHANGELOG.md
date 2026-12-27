@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Looks, languages and pages of one's own for `pkg/landing`.** `Page.Theme` picks one of six looks (`landing.Themes`),
+  `Page.Parts` which parts are on the page and in which order, and `Page.Lang` its own words in English, Sinhala, Tamil or
+  Arabic. `Page.About` and `Page.Photos` are new parts.
+- **Landing pages made with any AI: `landing.Prompts` and `landing.Check`.** The prompts tell an AI what is true and which
+  marks to write; `Check` reads the HTML it answers with, says in plain words what has to change, and gives a page without
+  programs, forms or files from elsewhere, where `pkg/landing` puts the form, prices and phone number. See
+  [docs/landing-pages.md](docs/landing-pages.md).
+- **`pkg/campaigns` keeps an owner's own pages**: `AddOwn`, `Publish`, back to the ready-made page, `AllOwns` for staff,
+  and `TakeDown` with a reason. A `Store` of your own needs `All` (`records.Lister`) for `AllOwns`.
 - **`mail.SMTPDriver.Check`** connects and signs in to the mail server without sending anything.
 - **The AI chat for visitors of public pages: `support.NewVisitorService` and `support.MountVisitors`.** People who are not
   signed in can ask the assistant on a landing page or an online store, and leave their contact details for a person. The owner of

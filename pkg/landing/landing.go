@@ -5,7 +5,10 @@
 //	site := landing.New(landing.Options{Key: appKey, Submit: save})
 //	site.Serve(w, r, page) // GET shows it, POST takes the form
 //
-// The app says what is on the page; texts are plain and are escaped.
+// The app says what is on the page; texts are plain and are escaped. Themes
+// are its ready-made looks. Prompt writes what to ask an AI for a page of
+// one's own, Check says whether that page may be shown, and Page.Own shows it
+// with the same form.
 package landing
 
 import (
@@ -20,11 +23,13 @@ import (
 	"errors"
 	"html/template"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,7 +64,27 @@ type Page struct {
 	Address string
 	// Hidden asks search engines to leave the page out.
 	Hidden bool
+
+	// Theme is the look (Themes; the first when it is none of them).
+	Theme string
+	// Parts are what is shown under the top, in this order (Theme.Parts when
+	// empty). A part without anything in it is left out; the form never is.
+	Parts []string
+	// About is a few words about whose page it is, Photos their pictures.
+	About  Point
+	Photos []Photo
+
+	// Own is a page made elsewhere (Check), shown instead of a theme. The
+	// form, the plans and the contact are still this Page's.
+	Own *Own
+	// Pictures are what {{picture:<name>}} in Own shows: name → address.
+	Pictures map[string]string
+	// WhatsApp and Start are where {{whatsapp}} and {{start}} in Own lead.
+	WhatsApp, Start string
 }
+
+// Photo is a picture of a Page.
+type Photo struct{ URL, Alt string }
 
 // Button is a link that stands out.
 type Button struct {
@@ -166,18 +191,15 @@ const (
 	maxForm   = 64 << 10
 )
 
-//go:embed page.css
-var css string
-
 //go:embed page.html
-var html string
+var pageHTML string
 
-var cssHash = func() string {
+func cssHash(css string) string {
 	sum := sha256.Sum256([]byte(css))
 	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-}()
+}
 
-var pageTmpl = template.Must(template.New("page").Funcs(template.FuncMap{"tel": tel}).Parse(html))
+var pageTmpl = template.Must(template.New("page").Funcs(template.FuncMap{"tel": tel}).Parse(pageHTML))
 
 var telClean = regexp.MustCompile(`[^0-9+]`)
 
@@ -191,7 +213,15 @@ type view struct {
 	Values map[string]string
 	Errors FieldErrors
 	Sent   bool
+	// Look is a page only looked at: its form can't be sent.
+	Look bool
 }
+
+// Say is one of the page's own words in its language.
+func (v view) Say(english string) string { return Say(v.Lang, english) }
+
+// Dir is the direction of the page's language.
+func (v view) Dir() string { return dir(v.Lang) }
 
 func (v view) ShareTitle() string { return cmp.Or(v.Title, v.Headline) }
 
@@ -259,12 +289,24 @@ func (s *Site) Serve(w http.ResponseWriter, r *http.Request, p *Page) {
 }
 
 func (s *Site) show(w http.ResponseWriter, r *http.Request, status int, p *Page, v view) {
-	v.Page, v.CSS, v.Accent = p, template.CSS(css), accent(p.Color)
+	v.Page, v.Accent = p, accent(p.Color)
 	if p.Form != nil && !v.Sent {
 		v.Token = s.token()
 	}
 	var buf bytes.Buffer
-	if err := pageTmpl.Execute(&buf, v); err != nil {
+	var err error
+	styles := "'unsafe-inline'" // of a page made elsewhere, with styles anywhere
+	images := "'self' data:"
+	if p.Own != nil {
+		err = p.Own.render(&buf, v)
+		images += origins(p)
+	} else {
+		css := themeOf(p.Theme).css
+		v.CSS = template.CSS(css)
+		styles, images = cssHash(css)+" "+cssHash(":root{--accent:"+string(v.Accent)+"}"), "'self' https: data:"
+		err = pageTmpl.Execute(&buf, v)
+	}
+	if err != nil {
 		slog.ErrorContext(r.Context(), "landing: page", "error", err)
 		http.Error(w, "Something went wrong. Please try again.", http.StatusInternalServerError)
 		return
@@ -273,10 +315,14 @@ func (s *Site) show(w http.ResponseWriter, r *http.Request, status int, p *Page,
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store") // each form has a token of its own
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("X-Frame-Options", "DENY")
+	frames, by := "DENY", "'none'"
+	if v.Look { // LookBoth shows it in frames
+		frames, by = "SAMEORIGIN", "'self'"
+	}
+	h.Set("X-Frame-Options", frames)
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-	h.Set("Content-Security-Policy", "default-src 'none'; img-src 'self' https: data:; style-src "+cssHash+" "+accentHash(v.Accent)+"; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-	if p.Hidden || status != http.StatusOK || v.Sent {
+	h.Set("Content-Security-Policy", "default-src 'none'; img-src "+images+"; style-src "+styles+"; form-action 'self'; frame-ancestors "+by+"; base-uri 'none'")
+	if p.Hidden || status != http.StatusOK || v.Sent || v.Look {
 		h.Set("X-Robots-Tag", "noindex")
 	}
 	w.WriteHeader(status)
@@ -285,20 +331,30 @@ func (s *Site) show(w http.ResponseWriter, r *http.Request, status int, p *Page,
 	}
 }
 
-// accentHash lets the page's one own style through.
-func accentHash(c template.CSS) string {
-	sum := sha256.Sum256([]byte(":root{--accent:" + string(c) + "}"))
-	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+// origins are the other hosts a page's logo and pictures are on.
+func origins(p *Page) string {
+	out := ""
+	for _, a := range append(slices.Collect(maps.Values(p.Pictures)), p.Logo) {
+		if u, err := url.Parse(a); err == nil && (u.Scheme == "https" || u.Scheme == "http") && hostRe.MatchString(u.Host) {
+			if o := " " + u.Scheme + "://" + u.Host; !strings.Contains(out+" ", o+" ") {
+				out += o
+			}
+		}
+	}
+	return out
 }
+
+var hostRe = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]+)?$`)
 
 func (s *Site) submit(w http.ResponseWriter, r *http.Request, p *Page) {
 	if p.Form == nil {
 		http.Error(w, "Not found", http.StatusNotFound)
 		return
 	}
+	say := func(english string) string { return Say(p.Lang, english) }
 	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 	if err := r.ParseForm(); err != nil {
-		s.show(w, r, http.StatusBadRequest, p, view{Errors: FieldErrors{"": "The form could not be read. Please try again."}})
+		s.show(w, r, http.StatusBadRequest, p, view{Errors: FieldErrors{"": say("The form could not be read. Please try again.")}})
 		return
 	}
 	values, bad := map[string]string{}, FieldErrors{}
@@ -307,12 +363,12 @@ func (s *Site) submit(w http.ResponseWriter, r *http.Request, p *Page) {
 		values[f.Name] = v
 		switch {
 		case v == "" && f.Required:
-			bad[f.Name] = "Please fill this in."
+			bad[f.Name] = say("Please fill this in.")
 		case len([]rune(v)) > cmp.Or(f.Max, 200):
-			bad[f.Name] = "That is too long."
+			bad[f.Name] = say("That is too long.")
 		case v != "" && f.Type == "email":
 			if a, err := mail.ParseAddress(v); err != nil || a.Address != v {
-				bad[f.Name] = "That is not an email address."
+				bad[f.Name] = say("That is not an email address.")
 			}
 		case v != "" && len(f.Options) > 0:
 			known := false
@@ -320,15 +376,15 @@ func (s *Site) submit(w http.ResponseWriter, r *http.Request, p *Page) {
 				known = known || o == v
 			}
 			if !known {
-				bad[f.Name] = "Please choose one."
+				bad[f.Name] = say("Please choose one.")
 			}
 		}
 	}
 	if len(bad) == 0 {
 		if r.PostForm.Get(trapField) != "" {
-			bad[""] = "Please check the form and send it again."
+			bad[""] = say("Please check the form and send it again.")
 		} else if msg := s.checkToken(r.PostForm.Get(tokenField)); msg != "" {
-			bad[""] = msg
+			bad[""] = say(msg)
 		}
 	}
 	status := http.StatusUnprocessableEntity
@@ -336,14 +392,14 @@ func (s *Site) submit(w http.ResponseWriter, r *http.Request, p *Page) {
 		res, err := ratelimit.GetStore().Hit("landing:"+s.o.ClientIP(r), s.o.PerHour, time.Hour)
 		if err == nil && !res.Allowed {
 			status = http.StatusTooManyRequests
-			bad[""] = "That was sent a few times already. Please call or write to us instead."
+			bad[""] = say("That was sent a few times already. Please call or write to us instead.")
 		}
 	}
 	if len(bad) == 0 {
 		if err := s.o.Submit(r.Context(), r, p, values); err != nil && !errors.As(err, &bad) {
 			slog.ErrorContext(r.Context(), "landing: form", "error", err)
 			status = http.StatusInternalServerError
-			bad = FieldErrors{"": "It couldn't be sent. Please try again, or call us."}
+			bad = FieldErrors{"": say("It couldn't be sent. Please try again, or call us.")}
 		}
 	}
 	if len(bad) > 0 {

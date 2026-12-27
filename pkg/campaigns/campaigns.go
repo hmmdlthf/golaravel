@@ -83,8 +83,41 @@ type Page struct {
 	// HidePrices leaves the prices out.
 	HidePrices bool `json:"hide_prices,omitempty"`
 
+	// Theme is how it looks and Parts what is on it, in their order, as
+	// pkg/landing calls them (nil: the theme's own).
+	Theme string   `json:"theme,omitempty"`
+	Parts []string `json:"parts,omitempty"`
+	// About is a text about the owner. Points and Questions replace the
+	// app's.
+	About     string  `json:"about,omitempty"`
+	Points    []Point `json:"points,omitempty"`
+	Questions []Point `json:"questions,omitempty"`
+	// Photos are the owner's, as the app stores them.
+	Photos []string `json:"photos,omitempty"`
+	// Lang is the language of the form and the buttons ("": the app's).
+	Lang string `json:"lang,omitempty"`
+	// Front shows it at the front of the owner's own website too.
+	Front bool `json:"front,omitempty"`
+
+	// Own is the ID of the page made elsewhere that is shown instead
+	// (Publish). NoOwn says why the owner may not have one (TakeDown).
+	Own   string `json:"own,omitempty"`
+	NoOwn string `json:"no_own,omitempty"`
+
 	version int64
 }
+
+// Point is a line with a sentence about it, or a question with its answer.
+type Point struct {
+	Title string `json:"title"`
+	Text  string `json:"text,omitempty"`
+}
+
+// How much a page holds.
+const (
+	MaxPoints = 12
+	MaxPhotos = 8
+)
 
 // PageID is what Count takes for visits without a campaign.
 const PageID = "page"
@@ -305,13 +338,43 @@ func (c *Campaigns) SavePage(ctx context.Context, owner string, p Page) error {
 		name string
 		v    *string
 		max  int
-	}{{"headline", &p.Headline, 120}, {"text", &p.Text, 1000}, {"thanks", &p.Thanks, 300}, {"topic", &p.Topic, 100}} {
+	}{{"headline", &p.Headline, 120}, {"text", &p.Text, 1000}, {"thanks", &p.Thanks, 300}, {"topic", &p.Topic, 100}, {"about", &p.About, 2000}, {"theme", &p.Theme, 30}, {"lang", &p.Lang, 20}} {
 		*f.v = strings.TrimSpace(strings.ReplaceAll(*f.v, "\r\n", "\n"))
 		if len([]rune(*f.v)) > f.max {
 			return &FieldError{f.name, fmt.Sprintf("keep it under %d letters", f.max)}
 		}
 	}
+	var err error
+	if p.Points, err = points("points", p.Points); err != nil {
+		return err
+	}
+	if p.Questions, err = points("questions", p.Questions); err != nil {
+		return err
+	}
+	if len(p.Photos) > MaxPhotos {
+		return &FieldError{"photos", fmt.Sprintf("at most %d photos", MaxPhotos)}
+	}
 	return c.put(ctx, owner, kindPage, PageID, p.version, p)
+}
+
+func points(field string, list []Point) ([]Point, error) {
+	var out []Point
+	for _, x := range list {
+		x.Title, x.Text = strings.TrimSpace(x.Title), strings.TrimSpace(strings.ReplaceAll(x.Text, "\r\n", "\n"))
+		switch {
+		case x == Point{}:
+			continue
+		case x.Title == "":
+			return nil, &FieldError{field, "give each one a title"}
+		case len([]rune(x.Title)) > 150 || len([]rune(x.Text)) > 800:
+			return nil, &FieldError{field, "keep titles under 150 letters, and texts under 800"}
+		}
+		out = append(out, x)
+	}
+	if len(out) > MaxPoints {
+		return nil, &FieldError{field, fmt.Sprintf("at most %d", MaxPoints)}
+	}
+	return out, nil
 }
 
 // Count adds one to a number of a campaign (PageID: of the page itself).

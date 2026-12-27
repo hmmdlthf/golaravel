@@ -1,0 +1,19 @@
+.theme-poster header,.theme-poster .hero{background:var(--accent);color:#fff}
+.theme-poster header{border:0}
+.theme-poster .call{color:#fff}
+.theme-poster h1{font-size:clamp(46px,11.5vw,124px);line-height:.95;letter-spacing:-.045em;font-weight:800}
+.theme-poster:lang(si) h1,.theme-poster:lang(ta) h1,.theme-poster:lang(ar) h1{font-size:clamp(36px,8vw,84px);line-height:1.2;letter-spacing:0}
+.theme-poster .hero{padding-top:20px}
+.theme-poster .hero .two{grid-template-columns:1fr}
+.theme-poster .lead{color:#fff;font-size:21px;max-width:34em;margin-top:22px}
+.theme-poster .button{border-radius:4px;background:#14161c;border-color:#14161c}
+.theme-poster .hero .button.quiet{background:transparent;color:#fff;border-color:rgba(255,255,255,.7)}
+.theme-poster .photo{border-radius:4px;box-shadow:none}
+.theme-poster h2{font-size:28px;letter-spacing:-.02em;font-weight:800}
+.theme-poster .form{background:#14161c;color:#fff}
+.theme-poster .form p,.theme-poster .form .optional,.theme-poster .form a{color:#d5d9e4}
+.theme-poster .form input,.theme-poster .form select,.theme-poster .form textarea{background:#fff;color:#14161c;border-radius:4px}
+.theme-poster .form .button{background:var(--accent);border-color:color-mix(in srgb,var(--accent) 70%,#fff)}
+.theme-poster .form .thanks{background:none}
+.theme-poster .form .error{color:#ffb4ab}
+.theme-poster .plan{border-radius:4px;border-width:2px}

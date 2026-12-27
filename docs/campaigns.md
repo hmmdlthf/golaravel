@@ -18,3 +18,16 @@ n, err := c.Counts(ctx, owner) // n[x.ID][campaigns.Opened]
 - **Only numbers are kept**, nothing about who opened a link. Leave programs out with `visits.IsBot`.
 - `Page` and `SavePage` keep what an owner decided about its page: on or off, its own headline and text. [`pkg/landing`](./landing-pages.md) shows it, and [`pkg/leads`](./leads.md) keeps who left their details, with the campaign's ID in `Lead.Campaign`.
 - A `*campaigns.FieldError` is a mistake to show to the person who typed.
+
+## Pages an owner made itself
+
+```go
+x, err := c.AddOwn(ctx, owner, "Christmas page", "Nimal", html) // a draft; check the HTML with landing.Check first
+err = c.Publish(ctx, owner, x.ID)                               // everyone sees it; "" is back to the ready-made page
+x, html, err := c.Shown(ctx, owner)                             // nil: the ready-made page
+
+all, err := c.AllOwns(ctx)                                      // for the people who run the app
+err = c.TakeDown(ctx, owner, x.ID, "The prices aren't true", false) // true: this owner can't publish any more, until AllowOwn
+```
+
+An owner keeps at most `MaxOwns` pages. One that was taken down can't be published again.

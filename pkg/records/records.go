@@ -5,6 +5,7 @@
 package records
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -40,6 +41,12 @@ type Store interface {
 	Delete(ctx context.Context, r Record) error // ErrConflict
 }
 
+// Lister is a Store that also gives what all owners keep of a kind, for the
+// people who run the app. Both stores here are.
+type Lister interface {
+	All(ctx context.Context, kind string) ([]Record, error)
+}
+
 // MemoryStore is a Store for tests.
 type MemoryStore struct {
 	mu   sync.Mutex
@@ -56,6 +63,19 @@ func (s *MemoryStore) List(_ context.Context, owner, kind string) ([]Record, err
 		}
 	}
 	slices.SortFunc(out, func(a, b Record) int { return strings.Compare(a.ID, b.ID) })
+	return out, nil
+}
+
+func (s *MemoryStore) All(_ context.Context, kind string) ([]Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Record
+	for k, r := range s.rows {
+		if k[1] == kind {
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b Record) int { return cmp.Or(strings.Compare(a.Owner, b.Owner), strings.Compare(a.ID, b.ID)) })
 	return out, nil
 }
 
@@ -102,7 +122,11 @@ type SQLStore struct {
 	table string
 }
 
-var _ Store = (*SQLStore)(nil)
+var (
+	_ Store  = (*SQLStore)(nil)
+	_ Lister = (*SQLStore)(nil)
+	_ Lister = (*MemoryStore)(nil)
+)
 
 // NewSQLStore uses db and the table of that name.
 func NewSQLStore(db *sql.DB, d database.Dialect, table string) (*SQLStore, error) {
@@ -124,15 +148,23 @@ func (s *SQLStore) Migrate(ctx context.Context) error {
 func (s *SQLStore) q(format string) string { return s.d.Rebind(fmt.Sprintf(format, s.table)) }
 
 func (s *SQLStore) List(ctx context.Context, owner, kind string) ([]Record, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT id, version, body FROM %s WHERE owner = ? AND kind = ? ORDER BY id`), owner, kind)
+	return s.list(ctx, kind, `SELECT owner, id, version, body FROM %s WHERE owner = ? AND kind = ? ORDER BY id`, owner, kind)
+}
+
+func (s *SQLStore) All(ctx context.Context, kind string) ([]Record, error) {
+	return s.list(ctx, kind, `SELECT owner, id, version, body FROM %s WHERE kind = ? ORDER BY owner, id`, kind)
+}
+
+func (s *SQLStore) list(ctx context.Context, kind, query string, args ...any) ([]Record, error) {
+	rows, err := s.db.QueryContext(ctx, s.q(query), args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var out []Record
 	for rows.Next() {
-		r := Record{Owner: owner, Kind: kind}
-		if err := rows.Scan(&r.ID, &r.Version, &r.Body); err != nil {
+		r := Record{Kind: kind}
+		if err := rows.Scan(&r.Owner, &r.ID, &r.Version, &r.Body); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

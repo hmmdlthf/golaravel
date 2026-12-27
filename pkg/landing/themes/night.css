@@ -1,0 +1,19 @@
+.theme-night{background:#11131c;color:#f1f2f8;--soft:color-mix(in srgb,var(--accent) 45%,#fff)}
+.theme-night header,.theme-night footer{border-color:#2a2f45}
+.theme-night a{color:var(--soft)}
+.theme-night .hero{background:none;text-align:center}
+.theme-night .hero .two{grid-template-columns:1fr;max-width:860px;gap:40px}
+.theme-night h1{font-size:clamp(34px,6vw,60px);letter-spacing:-.03em}
+.theme-night .lead,.theme-night .point p,.theme-night .plan p,.theme-night details p,.theme-night .about p,.theme-night footer,.theme-night .small,.theme-night .form h2+p,.theme-night .optional{color:#b3b9cd}
+.theme-night .buttons{justify-content:center}
+.theme-night .button{border-radius:99px;background:var(--soft);border-color:var(--soft);color:#11131c}
+.theme-night .button.quiet{background:none;border-color:#565d7c;color:#f1f2f8}
+.theme-night .photo{border:1px solid #333a55;box-shadow:0 30px 80px rgba(0,0,0,.55)}
+.theme-night .form{background:#191c29}
+.theme-night input,.theme-night select,.theme-night textarea{background:#11131c;border-color:#565d7c}
+.theme-night .thanks,.theme-night .plan{background:#191c29;border-color:#333a55}
+.theme-night .plan.featured{border-color:var(--soft)}
+.theme-night .amount strong{color:#fff}
+.theme-night details{border-color:#2a2f45}
+.theme-night .error{color:#ffb4ab}
+.theme-night [aria-invalid]{border-color:#ffb4ab}
