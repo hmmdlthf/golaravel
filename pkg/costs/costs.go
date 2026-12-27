@@ -370,13 +370,8 @@ func (c *Costs) accounts(ctx context.Context, owner string, want func(books.Acco
 	if owner == "" {
 		return nil, ErrNotFound
 	}
-	ctx = c.o.Scope(ctx, owner)
-	list, err := c.o.Books.Accounts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	set, err := c.o.Books.Settings(ctx)
-	return slices.DeleteFunc(list, func(a books.Account) bool { return !want(a) || slices.Contains(set.Hidden, a.Code) }), err
+	list, err := c.o.Books.Accounts(c.o.Scope(ctx, owner))
+	return slices.DeleteFunc(list, func(a books.Account) bool { return a.Hidden || !want(a) }), err
 }
 
 func has(list []books.Account, code string) bool {
