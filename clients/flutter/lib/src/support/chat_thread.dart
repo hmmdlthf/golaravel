@@ -279,6 +279,11 @@ class _SupportThreadViewState extends State<SupportThreadView> with WidgetsBindi
   Widget _greeting(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // The app's words may be in another language than the chat: they keep
+    // their own direction, on the chat's side.
+    final align = Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
+    Text say(String text, TextStyle? style) =>
+        Text(text, style: style, textAlign: align, textDirection: directionOf(text));
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
@@ -290,14 +295,14 @@ class _SupportThreadViewState extends State<SupportThreadView> with WidgetsBindi
             children: [
               Semantics(
                 header: true,
-                child: Text(
+                child: say(
                   widget.hello ?? t('hello'),
-                  style: theme.textTheme.titleLarge?.copyWith(fontSize: 23, height: 1.2, fontWeight: FontWeight.w600),
+                  theme.textTheme.titleLarge?.copyWith(fontSize: 23, height: 1.2, fontWeight: FontWeight.w600),
                 ),
               ),
               const SizedBox(height: 6),
-              Text(widget.intro ?? t('intro'),
-                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15, color: scheme.onSurfaceVariant)),
+              say(widget.intro ?? t('intro'),
+                  theme.textTheme.bodyMedium?.copyWith(fontSize: 15, color: scheme.onSurfaceVariant)),
               const SizedBox(height: 16),
               for (final s in widget.suggestions)
                 InkWell(
@@ -309,7 +314,7 @@ class _SupportThreadViewState extends State<SupportThreadView> with WidgetsBindi
                     child: Row(children: [
                       Icon(s.icon, size: 20, color: scheme.primary),
                       const SizedBox(width: 12),
-                      Expanded(child: Text(s.text, style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15))),
+                      Expanded(child: say(s.text, theme.textTheme.bodyMedium?.copyWith(fontSize: 15))),
                     ]),
                   ),
                 ),

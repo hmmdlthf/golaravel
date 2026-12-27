@@ -22,6 +22,7 @@ export 'src/offline/store.dart'
     show OfflineStore, MemoryOfflineStore, OfflineAnswer, OfflineAnswers, connectionRestored, isUnreachable;
 export 'src/storage.dart';
 export 'src/support/chat.dart' show SupportChat, SupportSuggestion;
+export 'src/support/chat_answer.dart' show SupportAnswerText;
 export 'src/support/chat_thread.dart' show SupportTickMark;
 export 'src/support/client.dart' show SupportClient;
 export 'src/support/controller.dart' show SupportChatController, ChatEntry, EntryState, LimitProblem;

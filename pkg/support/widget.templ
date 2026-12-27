@@ -240,12 +240,12 @@ templ Widget(p WidgetProps) {
 			<div class="gl-support-body">
 				<div class="gl-support-messages" role="log" aria-live="off" aria-label={ title } tabindex="0">
 					<div class="gl-support-hello" hidden>
-						<h3>{ firstOf(p.Hello, labels["hello"]) }</h3>
-						<p>{ firstOf(p.Intro, labels["intro"]) }</p>
+						<h3><bdi>{ firstOf(p.Hello, labels["hello"]) }</bdi></h3>
+						<p><bdi>{ firstOf(p.Intro, labels["intro"]) }</bdi></p>
 						for _, s := range p.Suggestions {
 							<button type="button" class="gl-support-suggestion">
 								@icon(s.Icon)
-								<span>{ s.Text }</span>
+								<span><bdi>{ s.Text }</bdi></span>
 							</button>
 						}
 					</div>

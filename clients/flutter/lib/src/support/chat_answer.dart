@@ -87,17 +87,21 @@ TextDirection? directionOf(String text) {
   return RegExp('[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]').hasMatch(m[0]!) ? TextDirection.rtl : TextDirection.ltr;
 }
 
-/// An answer of the assistant. While it is [writing], a caret follows it.
+/// An answer of the assistant: paragraphs, lists and bold words, in the
+/// direction it is written in. While it is [writing], a caret follows it.
 class SupportAnswerText extends StatelessWidget {
-  const SupportAnswerText(this.text, {super.key, this.writing = false});
+  const SupportAnswerText(this.text, {super.key, this.writing = false, this.style});
 
   final String text;
+
+  /// The text's style; the chat's own when null.
+  final TextStyle? style;
   final bool writing;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final style = theme.textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.55);
+    final style = this.style ?? theme.textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.55);
     final blocks = answerBlocks(writing ? withoutOpenBold(text) : text);
     final direction = directionOf(text) ?? Directionality.of(context);
     return Directionality(
