@@ -315,3 +315,6 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 51. **[Shop Offers (pkg/offers)](./offers.md)**
    - Percent, amount, special price, "3 for 10.00", "buy 2, get 1 free"; everyone or members only
    - Dates, days and hours, with the window an offer is on; the best offer for a line
+
+52. **[Access on Request (pkg/access)](./access.md)**
+   - Accounts ask for a feature; you allow it, refuse it or take it back

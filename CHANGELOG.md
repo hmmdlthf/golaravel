@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Access that is given account by account: `pkg/access`.** An account asks for a feature, such as one that costs money, and
+  the people who run the app allow it, refuse it or take it back. See [docs/access.md](docs/access.md).
+- **`credits.Meter.BoughtBudget`** charges costly AI work, such as pictures, to bought credits only, never to the month's
+  free ones, and refuses a call the account can't pay for. See [docs/ai-credits.md](docs/ai-credits.md).
 - **`mail.SMTPDriver.Check`** connects and signs in to the mail server without sending anything.
 - **The AI chat for visitors of public pages: `support.NewVisitorService` and `support.MountVisitors`.** People who are not
   signed in can ask the assistant on a landing page or an online store, and leave their contact details for a person. The owner of

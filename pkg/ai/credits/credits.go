@@ -293,7 +293,7 @@ type Use struct {
 
 // Charge records a finished call and takes its price from the account.
 func (m *Meter) Charge(ctx context.Context, account, feature, model string, u ai.Usage) (Use, error) {
-	use, err := m.record(ctx, account, feature, model, u)
+	use, err := m.record(ctx, account, feature, model, u, false)
 	if err != nil || use.pays || m.cfg.Unpaid == nil {
 		return use.Use, err
 	}
@@ -305,7 +305,9 @@ type recorded struct {
 	pays bool
 }
 
-func (m *Meter) record(ctx context.Context, account, feature, model string, u ai.Usage) (recorded, error) {
+// record is Charge without the limit of those who don't pay. bought leaves the
+// month's free credits alone.
+func (m *Meter) record(ctx context.Context, account, feature, model string, u ai.Usage, bought bool) (recorded, error) {
 	price, err := m.cfg.Prices.Of(model)
 	if err != nil {
 		return recorded{}, err
@@ -313,6 +315,9 @@ func (m *Meter) record(ctx context.Context, account, feature, model string, u ai
 	pays, free, err := m.terms(ctx, account)
 	if err != nil {
 		return recorded{}, err
+	}
+	if bought {
+		free = 0
 	}
 	month, _, _ := m.month()
 	use := Use{ID: newID(), Account: account, Feature: feature, Model: model, Tokens: u, Cost: price.Cost(u), At: m.cfg.Now()}
@@ -465,6 +470,44 @@ func (b budget) Spend(ctx context.Context, key string, u ai.Usage) error {
 	return err
 }
 
+// BoughtBudget is a Budget for costly work, such as pictures, that nobody
+// gets for free: it takes only credits that were bought or given, never the
+// month's free ones, and refuses accounts that don't pay. typical is what one
+// call uses, such as gemini.Typical: an account needs enough for it before
+// the call, so that it can't use much more than it has.
+func (m *Meter) BoughtBudget(feature, model string, typical ai.Usage) (ai.Budget, error) {
+	if _, err := m.cfg.Prices.Of(model); err != nil {
+		return nil, err
+	}
+	return boughtBudget{m, feature, model, typical}, nil
+}
+
+type boughtBudget struct {
+	m              *Meter
+	feature, model string
+	typical        ai.Usage
+}
+
+func (b boughtBudget) Allow(ctx context.Context, key string) error {
+	have, err := b.m.Balance(ctx, key)
+	if err != nil {
+		return err
+	}
+	need, err := b.m.Estimate(ctx, b.model, b.typical)
+	if err != nil {
+		return err
+	}
+	if !have.Pays || have.Bought < need {
+		return ai.ErrOverBudget
+	}
+	return nil
+}
+
+func (b boughtBudget) Spend(ctx context.Context, key string, u ai.Usage) error {
+	_, err := b.m.record(context.WithoutCancel(ctx), key, b.feature, b.model, u, true)
+	return err
+}
+
 // PaidBy is an ai.Budget for work the app does for its customers at its own
 // expense: the calls are recorded on payer, which should not be an account
 // that pays, and cost the customer nothing. The budget key is the customer.
@@ -494,7 +537,7 @@ func (b paidBy) Allow(ctx context.Context, key string) error {
 
 func (b paidBy) Spend(ctx context.Context, key string, u ai.Usage) error {
 	ctx = context.WithoutCancel(ctx)
-	_, err := b.m.record(ctx, b.payer, b.feature, b.model, u)
+	_, err := b.m.record(ctx, b.payer, b.feature, b.model, u, false)
 	if b.m.cfg.Unpaid != nil {
 		err = errors.Join(err, b.m.cfg.Unpaid.Spend(ctx, b.feature+":"+key, u))
 	}

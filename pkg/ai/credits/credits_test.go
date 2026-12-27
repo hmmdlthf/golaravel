@@ -314,3 +314,45 @@ func TestAddChecks(t *testing.T) {
 		t.Fatalf("%+v", es)
 	}
 }
+
+// Costly work takes bought credits only, and only when there is enough.
+func TestBoughtBudget(t *testing.T) {
+	unlimited := false
+	m := meter(t, func(c *Config) {
+		c.Free = func(context.Context, string) (Amount, error) {
+			if unlimited {
+				return Unlimited, nil
+			}
+			return Credits(1000), nil
+		}
+		c.Pays = func(_ context.Context, a string) (bool, error) { return a != "staff", nil }
+	})
+	one := ai.Usage{OutputTokens: 10_000}
+	need, err := m.Estimate(ctx, haiku, one)
+	must(t, err)
+	b, err := m.BoughtBudget("pictures", haiku, one)
+	must(t, err)
+	for _, a := range []string{"shop", "staff"} {
+		if err := b.Allow(ctx, a); !errors.Is(err, ai.ErrOverBudget) {
+			t.Fatalf("%s has only free credits: %v", a, err)
+		}
+	}
+	_, err = m.Add(ctx, Entry{Account: "shop", Kind: Bought, Amount: need - 1})
+	must(t, err)
+	if err := b.Allow(ctx, "shop"); !errors.Is(err, ai.ErrOverBudget) {
+		t.Fatalf("not enough for one call: %v", err)
+	}
+	_, err = m.Add(ctx, Entry{Account: "shop", Kind: Bought, Amount: need + 1})
+	must(t, err)
+	for i := range 2 {
+		unlimited = i == 1 // also with a plan without a limit
+		must(t, b.Allow(ctx, "shop"))
+		must(t, b.Spend(ctx, "shop", one))
+	}
+	if got := balance(t, m, "shop"); got.Bought != 0 || got.FreeUsed != 0 {
+		t.Fatalf("after two calls: %+v", got)
+	}
+	if _, err := m.BoughtBudget("pictures", "unknown", one); err == nil {
+		t.Error("a model without a price")
+	}
+}
