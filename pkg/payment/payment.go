@@ -205,6 +205,10 @@ type CheckoutRequest struct {
 	SuccessURL string
 	CancelURL  string
 	Metadata   map[string]string
+	// OnPage shows the gateway's form on a page of your own, with
+	// Manager.OnPageHTML, instead of sending the customer to the gateway.
+	// The driver needs Features.OnPage.
+	OnPage bool
 }
 
 func (r *CheckoutRequest) validate() error {
@@ -247,6 +251,10 @@ const (
 	ActionPostForm ActionType = "post_form"
 	// ActionClientSecret: hand ClientSecret to the gateway's on-page SDK.
 	ActionClientSecret ActionType = "client_secret"
+	// ActionOnPage: show the gateway's form with Manager.OnPageHTML, or
+	// send the browser to PayURL for a plain page with it. Fields are what
+	// the gateway's own JavaScript needs.
+	ActionOnPage ActionType = "on_page"
 	// ActionNone: nothing to do (already paid, or rejected up front).
 	ActionNone ActionType = "none"
 )

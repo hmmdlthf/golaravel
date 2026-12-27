@@ -34,7 +34,7 @@ func TestDriver() *Driver {
 			"Payouts of an amount ending in .13 fail; a sync reports the rest paid, or returned for amounts ending in .66.",
 		}},
 		Features: Features{Refunds: true, PartialRefunds: true, StatusLookup: true, Capture: true, Cancel: true,
-			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Invoices: true, Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
+			Preapproval: true, Charging: true, HoldCharges: true, Disputes: true, Discounts: true, Invoices: true, OnPage: true, Subscriptions: true, Trials: true, PauseSubscriptions: true, ChangeSubscriptions: true,
 			Payouts: true, PayoutOnboarding: true},
 		Fields: []Field{
 			{Name: "signing_secret", Label: "Signing secret", Type: FieldSecret, Required: true,
@@ -43,6 +43,7 @@ func TestDriver() *Driver {
 				Options: map[string]string{"capture": "Charge straight away", "authorize": "Authorize, capture later"},
 				Help:    "\"Authorize\" behaves like buy-now-pay-later gateways."},
 		},
+		OnPage: &OnPage{Mount: `function(el,f){var a=document.createElement("a");a.href=f.url;a.textContent="Pay (test gateway)";el.append(a)}`},
 		New: func(cfg Config) (Gateway, error) {
 			if !cfg.Test() {
 				return nil, fmt.Errorf("payment: the test gateway cannot run in live mode")
@@ -91,10 +92,17 @@ func (g *testGateway) page(notifyURL, ref, ret, cancel, fail string) string {
 		urlq(ret), urlq(cancel), urlq(fail), g.sign(ref, ret))
 }
 
+func testAction(onPage bool, page string) Action {
+	if onPage {
+		return Action{Type: ActionOnPage, URL: page, Fields: map[string]string{"url": page}}
+	}
+	return Action{Type: ActionRedirect, URL: page}
+}
+
 func (g *testGateway) Checkout(_ context.Context, req *GatewayCheckout) (*Session, error) {
 	ref := testRef(req.PaymentID)
-	return &Session{GatewayRef: ref, Action: Action{Type: ActionRedirect,
-		URL: g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL)}}, nil
+	return &Session{GatewayRef: ref, Action: testAction(req.OnPage,
+		g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL))}, nil
 }
 
 func (g *testGateway) SendInvoice(ctx context.Context, req *GatewayInvoice) (*Session, error) {
@@ -107,14 +115,14 @@ func (g *testGateway) VoidInvoice(context.Context, *Payment) (*Update, error) {
 
 func (g *testGateway) Preapprove(_ context.Context, req *GatewayPreapproval) (*Session, error) {
 	ref := testRef(req.MethodID)
-	return &Session{GatewayRef: ref, Action: Action{Type: ActionRedirect,
-		URL: g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL)}}, nil
+	return &Session{GatewayRef: ref, Action: testAction(req.OnPage,
+		g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL))}, nil
 }
 
 func (g *testGateway) Subscribe(_ context.Context, req *GatewaySubscription) (*Session, error) {
 	ref := testRef(req.SubscriptionID)
-	return &Session{GatewayRef: ref, Action: Action{Type: ActionRedirect,
-		URL: g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL)}}, nil
+	return &Session{GatewayRef: ref, Action: testAction(req.OnPage,
+		g.page(req.NotifyURL, ref, req.ReturnURL, req.CancelReturnURL, req.FailureReturnURL))}, nil
 }
 
 // ParseReturn trusts the result only with a valid signature from the page.

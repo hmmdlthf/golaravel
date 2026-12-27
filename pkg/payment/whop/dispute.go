@@ -81,6 +81,9 @@ func (g *Gateway) locate(ctx context.Context, id string) (paymentRef, whopRef st
 
 // FetchDispute reads a dispute.
 func (g *Gateway) FetchDispute(ctx context.Context, ref string) (*payment.DisputeUpdate, error) {
+	if isCase(ref) {
+		return g.fetchCase(ctx, ref)
+	}
 	d, err := g.dispute(ctx, ref)
 	if err != nil {
 		return nil, err
@@ -104,10 +107,7 @@ func (g *Gateway) Disputes(ctx context.Context, cursor string) ([]*payment.Dispu
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
-		PageInfo struct {
-			EndCursor   string `json:"end_cursor"`
-			HasNextPage bool   `json:"has_next_page"`
-		} `json:"page_info"`
+		PageInfo pageInfo `json:"page_info"`
 	}
 	if err := g.call(ctx, http.MethodGet, "/disputes?"+q.Encode(), nil, &out); err != nil {
 		return nil, "", err
@@ -120,10 +120,19 @@ func (g *Gateway) Disputes(ctx context.Context, cursor string) ([]*payment.Dispu
 		}
 		list = append(list, u)
 	}
-	if !out.PageInfo.HasNextPage {
-		return list, "", nil
+	return list, out.PageInfo.next(), nil
+}
+
+type pageInfo struct {
+	EndCursor   string `json:"end_cursor"`
+	HasNextPage bool   `json:"has_next_page"`
+}
+
+func (p pageInfo) next() string {
+	if !p.HasNextPage {
+		return ""
 	}
-	return list, out.PageInfo.EndCursor, nil
+	return p.EndCursor
 }
 
 // Whop has four places for one file each, and a list for the others.
@@ -145,6 +154,9 @@ var (
 // RespondDispute uploads the files, fills in the evidence and submits it.
 // Whop then hands it to the bank, and may come back with a FailureReason.
 func (g *Gateway) RespondDispute(ctx context.Context, d *payment.Dispute, e *payment.DisputeEvidence) (*payment.DisputeUpdate, error) {
+	if isCase(d.GatewayRef) {
+		return g.answerCase(ctx, d.GatewayRef, caseMessage(e), e.Files, "deny", "reply")
+	}
 	now, err := g.dispute(ctx, d.GatewayRef)
 	if err != nil {
 		return nil, err
@@ -251,6 +263,9 @@ func (g *Gateway) Upload(ctx context.Context, name string, data []byte) (string,
 
 // AcceptDispute concedes the dispute. Whop doesn't take this for inquiries.
 func (g *Gateway) AcceptDispute(ctx context.Context, d *payment.Dispute) (*payment.DisputeUpdate, error) {
+	if isCase(d.GatewayRef) { // Whop refunds the payment
+		return g.answerCase(ctx, d.GatewayRef, "", nil, "accept")
+	}
 	now, err := g.dispute(ctx, d.GatewayRef)
 	if err != nil {
 		return nil, err
@@ -278,7 +293,7 @@ func (g *Gateway) disputeEvent(ctx context.Context, typ string, data json.RawMes
 	if err := json.Unmarshal(data, &ev); err != nil || ev.ID == "" {
 		return nil, fmt.Errorf("whop: unreadable %s webhook: %v", typ, err)
 	}
-	if strings.HasPrefix(typ, "dispute.") {
+	if strings.HasPrefix(typ, "dispute.") || strings.HasPrefix(typ, "resolution_center_case.") {
 		// events can arrive out of order, so take the dispute as it is now
 		u, err := g.FetchDispute(ctx, ev.ID)
 		return &payment.Update{Dispute: u}, err

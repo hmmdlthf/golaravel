@@ -153,7 +153,7 @@ func TestWhopDisputes(t *testing.T) {
 	pay := f.api(t)
 	var base string
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/disputes") && !strings.HasPrefix(r.URL.Path, "/files") && r.URL.Path != "/bucket" {
+		if !strings.HasPrefix(r.URL.Path, "/disputes") && !strings.HasPrefix(r.URL.Path, "/resolution") && !strings.HasPrefix(r.URL.Path, "/files") && r.URL.Path != "/bucket" {
 			pay.ServeHTTP(w, r)
 			return
 		}
@@ -162,6 +162,8 @@ func TestWhopDisputes(t *testing.T) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /disputes":
 			out = map[string]any{"data": []any{map[string]any{"id": "dspt_1"}}, "page_info": map[string]any{"has_next_page": false}}
+		case "GET /resolution_center_cases":
+			out = map[string]any{"data": []any{}}
 		case "GET /disputes/dspt_1":
 		case "POST /files":
 			files++

@@ -84,6 +84,7 @@ type PreapprovalRequest struct {
 	SuccessURL  string
 	CancelURL   string
 	Metadata    map[string]string
+	OnPage      bool // as in CheckoutRequest
 }
 
 // GatewayPreapproval is what a driver receives to save a method.
@@ -356,6 +357,7 @@ type SubscriptionRequest struct {
 	SuccessURL string
 	CancelURL  string
 	Metadata   map[string]string
+	OnPage     bool // as in CheckoutRequest, for a gateway-run subscription
 }
 
 func (r *SubscriptionRequest) validate() error {

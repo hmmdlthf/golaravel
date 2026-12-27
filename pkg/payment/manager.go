@@ -654,6 +654,9 @@ func (m *Manager) checkout(ctx context.Context, gatewayID string, req CheckoutRe
 	if !d.SupportsCurrency(req.Currency) {
 		return nil, fmt.Errorf("payment: %s does not accept %s", d.Label, req.Currency)
 	}
+	if req.OnPage && !d.Features.OnPage {
+		return nil, onPageNotSupported(d)
+	}
 	invoicer, ok := gw.(Invoicer)
 	if inv != nil && !ok {
 		return nil, fmt.Errorf("%w: %s doesn't send invoices", ErrNotSupported, d.Label)

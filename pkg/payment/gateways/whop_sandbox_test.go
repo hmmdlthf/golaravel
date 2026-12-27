@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -55,7 +57,7 @@ func startWhop(t *testing.T, events ...string) *whopRun {
 		t.Skip("set PAYMENT_SANDBOX_WHOP_API_KEY and PAYMENT_SANDBOX_BROWSER=1 to pay in Whop's sandbox")
 	}
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	t.Cleanup(cancel)
 	w.ctx = ctx
 	var hook struct {
@@ -89,13 +91,18 @@ func (w *whopRun) buyer(kind string) payment.Customer {
 
 type whopVisit struct{ Returned, Page string }
 
-// whopBrowsers limits the pages open at once: Whop answers 429 to more.
-var whopBrowsers = make(chan struct{}, 2)
+// whopBrowsers has one page open at a time: Whop answers 429 to more.
+var whopBrowsers = make(chan struct{}, 1)
 
 func (w *whopRun) browse(a *payment.Action, card string) (r whopVisit, err error) {
+	return w.browser(a.URL, card)
+}
+
+// browser runs whop-pay.cjs.
+func (w *whopRun) browser(page, card string, more ...string) (r whopVisit, err error) {
 	whopBrowsers <- struct{}{}
 	defer func() { <-whopBrowsers }()
-	cmd := exec.CommandContext(w.ctx, "node", "testdata/whop-pay.cjs", a.URL, card, whopBack+"/")
+	cmd := exec.CommandContext(w.ctx, "node", append([]string{"testdata/whop-pay.cjs", page, card, whopBack + "/"}, more...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -110,6 +117,11 @@ func (w *whopRun) browse(a *payment.Action, card string) (r whopVisit, err error
 func (w *whopRun) visit(a *payment.Action, card string) {
 	w.t.Helper()
 	r, err := w.browse(a, card)
+	w.comeBack(r, err)
+}
+
+func (w *whopRun) comeBack(r whopVisit, err error) {
+	w.t.Helper()
 	if err != nil {
 		w.t.Fatal(whopPage, err)
 	}
@@ -581,5 +593,149 @@ func TestWhopSandboxInvoices(t *testing.T) {
 	}
 	if p, err = w.m.Sync(w.ctx, p.ID); err != nil || p.Status != payment.StatusCanceled {
 		t.Errorf("read a voided invoice: %+v %v", p, err)
+	}
+}
+
+// form is the app's own page for a checkout, as whop-pay.cjs reads it.
+func (w *whopRun) form(id string) string {
+	w.t.Helper()
+	app := golaravel.New()
+	w.m.Routes(app.Router)
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, httptest.NewRequestWithContext(w.ctx, http.MethodGet, w.m.URL(id+"/pay"), nil))
+	if rec.Code != http.StatusOK {
+		w.t.Fatalf("the page with the form: %d %s", rec.Code, rec.Body)
+	}
+	b, _ := json.Marshal(map[string]string{"html": rec.Body.String(), "csp": rec.Header().Get("Content-Security-Policy")})
+	file := filepath.Join(w.t.TempDir(), "page.json")
+	if err := os.WriteFile(file, b, 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+	return file
+}
+
+const whopOwnPage = "https://example.org/pay"
+
+// TestWhopSandboxOnPage pays and subscribes with Whop's form on a page of the
+// app.
+func TestWhopSandboxOnPage(t *testing.T) {
+	w := startWhop(t, "payment.failed")
+	ctx, m := w.ctx, w.m
+	paid, err := m.Checkout(ctx, "whop", payment.CheckoutRequest{Reference: "SANDBOX-onpage", Amount: 1100, Currency: "USD", OnPage: true,
+		Customer: w.buyer("onpage"), SuccessURL: whopBack + "/done", CancelURL: whopBack + "/cart"})
+	if err != nil {
+		t.Fatalf("checkout: %v", err)
+	}
+	sub, err := m.Subscribe(ctx, "whop", payment.SubscriptionRequest{Reference: "SANDBOX-onpage", Amount: 900, Currency: "USD", OnPage: true,
+		Interval: payment.Month, Customer: w.buyer("onpagesub")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{paid.ID, sub.ID}
+	visits, errs := make([]whopVisit, 2), make([]error, 2)
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		file := w.form(id)
+		wg.Add(1)
+		go func() { defer wg.Done(); visits[i], errs[i] = w.browser(whopOwnPage, "4242424242424242", file) }()
+	}
+	wg.Wait()
+	w.comeBack(visits[0], errs[0])
+	w.comeBack(visits[1], errs[1])
+	if p, _ := m.Payment(ctx, paid.ID); p.Status != payment.StatusPaid {
+		t.Errorf("paid on the page: %+v", p)
+	}
+	if s, _ := m.Subscription(ctx, sub.ID); s.Status != payment.SubActive {
+		t.Errorf("subscribed on the page: %+v", s)
+	} else if _, err := m.CancelSubscription(ctx, sub.ID); err != nil {
+		t.Errorf("cancel: %v", err)
+	}
+}
+
+func TestWhopSandboxRules(t *testing.T) {
+	w := startWhop(t, "payment.failed")
+	ctx, m := w.ctx, w.m
+	fields, err := m.RuleFields(ctx, "whop")
+	if err != nil || len(fields) == 0 || fields[0].Name == "" || len(fields[0].Operators) == 0 {
+		t.Errorf("fields %v %v", fields, err)
+	}
+	rule, err := m.SavePaymentRule(ctx, "whop", payment.PaymentRule{Name: "golaravel sandbox check", Action: payment.RuleReview, Disabled: true,
+		Conditions: []payment.RuleCondition{{Field: "email_domain", Operator: "in", Value: []string{"golaravel.invalid"}}}})
+	if err != nil || !rule.Disabled {
+		t.Fatalf("make a rule: %+v %v", rule, err)
+	}
+	rule.Name, rule.Action, rule.Disabled = "golaravel sandbox check 2", payment.Rule3DS, false
+	if rule, err = m.SavePaymentRule(ctx, "whop", *rule); err != nil || rule.Name != "golaravel sandbox check 2" || rule.Action != payment.Rule3DS || rule.Disabled {
+		t.Errorf("change it: %+v %v", rule, err)
+	}
+	has := func() bool {
+		list, err := m.PaymentRules(ctx, "whop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(list, func(r *payment.PaymentRule) bool { return r.ID == rule.ID })
+	}
+	if !has() {
+		t.Error("the list misses the rule")
+	}
+	if err := m.DeletePaymentRule(ctx, "whop", rule.ID); err != nil || has() {
+		t.Errorf("the rule is still there: %v", err)
+	}
+
+}
+
+// TestWhopSandboxRulesApply pays amounts that no other test asks for, which
+// two rules block and hold. Whop takes minutes to use a new rule, so these
+// two stay in the sandbox account.
+func TestWhopSandboxRulesApply(t *testing.T) {
+	w := startWhop(t, "payment.failed")
+	ctx, m := w.ctx, w.m
+	list, err := m.PaymentRules(ctx, "whop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	young := false
+	for name, want := range map[string]payment.PaymentRule{
+		"golaravel sandbox check, block 13.37": {Action: payment.RuleBlock, Conditions: []payment.RuleCondition{{Field: "amount_in_usd", Operator: "eq", Value: 13.37}}},
+		"golaravel sandbox check, hold 14.41":  {Action: payment.RuleReview, Conditions: []payment.RuleCondition{{Field: "amount_in_usd", Operator: "eq", Value: 14.41}}},
+	} {
+		i := slices.IndexFunc(list, func(r *payment.PaymentRule) bool { return r.Name == name && !r.Disabled })
+		if i < 0 {
+			want.Name = name
+			if _, err := m.SavePaymentRule(ctx, "whop", want); err != nil {
+				t.Fatal(err)
+			}
+			young = true
+		} else if time.Since(list[i].CreatedAt) < 15*time.Minute {
+			young = true
+		}
+	}
+	if young {
+		t.Skip("the rules are new, and Whop doesn't use them yet; run this again in 15 minutes")
+	}
+
+	start := func(amount int64) *payment.Payment {
+		p, err := m.Checkout(ctx, "whop", payment.CheckoutRequest{Reference: "SANDBOX-rule", Amount: amount, Currency: "USD",
+			Customer: w.buyer("rule"), SuccessURL: whopBack + "/done", CancelURL: whopBack + "/cart"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	blocked, held := start(1337), start(1441)
+	if r, err := w.browse(blocked.Action, "4242424242424242"); err != nil || r.Returned != "" {
+		t.Fatalf("the blocked payment came back: %+v %v", r, err)
+	}
+	// Whop sends no payment.failed for it
+	if p, err := m.Sync(ctx, blocked.ID); err != nil || p.Status != payment.StatusFailed {
+		t.Errorf("not blocked: %+v %v", p, err)
+	}
+	w.visit(held.Action, "4242424242424242")
+	p, _ := m.Payment(ctx, held.ID)
+	if p.Status != payment.StatusAuthorized {
+		t.Fatalf("not held for review: %+v", p)
+	}
+	if p, err = m.Capture(ctx, p.ID, 0); err != nil || p.Status != payment.StatusPaid {
+		t.Errorf("take the held money: %+v %v", p, err)
 	}
 }
