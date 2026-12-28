@@ -489,18 +489,16 @@ func TestWhopSandboxRenewal(t *testing.T) {
 			Status    string         `json:"status"`
 			VariantID string         `json:"variant_id"`
 			Created   time.Time      `json:"created_at"`
+			Start     time.Time      `json:"current_period_start"`
+			End       time.Time      `json:"current_period_end"`
 			Metadata  map[string]any `json:"metadata"`
 		} `json:"data"`
 	}
-	var accounts struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
+	var account struct{ ID string }
+	if err := w.call(w.ctx, http.MethodGet, "/accounts/me", nil, &account); err != nil || account.ID == "" {
+		t.Fatalf("account: %v", err)
 	}
-	if err := w.call(w.ctx, http.MethodGet, "/accounts?first=1", nil, &accounts); err != nil || len(accounts.Data) == 0 {
-		t.Fatalf("accounts: %v", err)
-	}
-	if err := w.call(w.ctx, http.MethodGet, "/memberships?first=100&account_id="+url.QueryEscape(accounts.Data[0].ID), nil, &list); err != nil {
+	if err := w.call(w.ctx, http.MethodGet, "/memberships?first=100&account_id="+url.QueryEscape(account.ID), nil, &list); err != nil {
 		t.Fatalf("memberships: %v", err)
 	}
 	gw, err := whop.Driver().New(payment.Config{Mode: payment.ModeTest, Settings: map[string]string{"api_key": w.key}})
@@ -511,6 +509,9 @@ func TestWhopSandboxRenewal(t *testing.T) {
 	for _, x := range list.Data {
 		if x.Metadata[whopRenewal] == nil || x.Status == "canceled" || time.Since(x.Created) < 28*time.Hour {
 			continue
+		}
+		if x.Start.Sub(x.Created) < time.Hour && time.Now().Before(x.End) {
+			continue // not due: the run that made it stopped before moving its renewal
 		}
 		checked++
 		id, _ := x.Metadata["subscription_id"].(string)
