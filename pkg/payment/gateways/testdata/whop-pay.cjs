@@ -23,7 +23,15 @@ const [url, card, back, own] = process.argv.slice(2);
 
     // the card fields are three frames of Whop's card vault
     const vault = () => page.frames().filter((f) => f.url().includes('basistheory'));
-    for (let i = 0; i < 40 && vault().length < 3; i++) await page.waitForTimeout(500);
+    const loaded = async () => {
+      let n = 0;
+      for (const f of vault()) n += await f.locator('input[placeholder]').count().catch(() => 0);
+      return n >= 3;
+    };
+    for (let i = 0; i < 120 && !(await loaded()); i++) { // Whop can be slow
+      if (i === 60) await page.reload({ waitUntil: 'load', timeout: 30000 });
+      await page.waitForTimeout(500);
+    }
     await page.waitForTimeout(2000);
     // on another page, the form is a frame
     const root = own ? page.frames().find((f) => f.url().includes('/checkout/checkout/')) : page.mainFrame();
@@ -73,7 +81,7 @@ const [url, card, back, own] = process.argv.slice(2);
     for (let n = 0; n < 5 && !returned; n++) {
       await submit.click({ timeout: 5000 });
       await page.waitForTimeout(1500);
-      for (let i = 0; i < 60 && !returned && !(await declined.count().catch(() => 0)) && !(await again.count().catch(() => 0)); i++) {
+      for (let i = 0; i < 180 && !returned && !(await declined.count().catch(() => 0)) && !(await again.count().catch(() => 0)); i++) {
         await page.waitForTimeout(500);
         if (i % 10 === 9 && (await slow.count().catch(() => 0))) await slow.click({ timeout: 1000 }).catch(() => {});
       }
