@@ -4,8 +4,10 @@
 //
 // Two things are proven with DNS: a TXT record holding a token shows that the
 // customer owns the domain, and a CNAME (or, for a domain without a
-// subdomain, address records) sends its visitors to the app. Storing domains,
-// tokens and states is up to the app.
+// subdomain, address records) sends its visitors to the app. Areas and Serves
+// let a customer choose what each domain opens, such as the website on one and
+// the admin panel on another. Storing domains, tokens and states is up to the
+// app.
 package customdomain
 
 import (

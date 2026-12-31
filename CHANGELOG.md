@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`pkg/customdomain` says what each domain opens**: the website, the admin panel or both (`Serves`), with `Areas` naming
+  the paths of each. A customer can keep the website on one domain and the admin on another. See
+  [docs/custom-domains.md](docs/custom-domains.md).
 - **Contracts, included hours and licences: `pkg/contracts`.** Support plans and hosting that are invoiced every few months,
   projects paid in stages, hours that are included with more at a price, and the licences, domain names and certificates
   customers have until a day. The app makes the invoices (`Biller`). See [docs/contracts.md](docs/contracts.md).
