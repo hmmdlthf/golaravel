@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   projects paid in stages, hours that are included with more at a price, and the licences, domain names and certificates
   customers have until a day. The app makes the invoices (`Biller`). See [docs/contracts.md](docs/contracts.md).
 - **`records.DB`**: a `records.SQLStore` can run in the app's own transaction, not only on a `*sql.DB`.
+- **People sign documents: `pkg/signing`.** A page to read, print and sign an agreement or any other document: drawn on the
+  screen, typed, or printed, signed by hand and sent back as photos or a scan. A rule per document says which ways are
+  allowed. See [docs/signing.md](docs/signing.md).
+- **AI changes a long text on request: `pkg/ai/revise`.** The owner says what to change; everything else stays as it is.
+  See "Changing a long text on request" in [docs/ai.md](docs/ai.md).
+- **Paper sizes for ordinary printers in `pkg/printing`.** `Papers` and `Sheet` are A4, A5, Letter and other sheets, with
+  their page rule, margins and scale. `Roll.On` prints a receipt on a sheet. `printdesign.PaperOptions` lets users choose
+  the paper of a document, and `Option.When` asks an option only when another one has a value. See
+  [docs/printing.md](docs/printing.md).
 - **Looks, languages and pages of one's own for `pkg/landing`.** `Page.Theme` picks one of six looks (`landing.Themes`),
   `Page.Parts` which parts are on the page and in which order, and `Page.Lang` its own words in English, Sinhala, Tamil or
   Arabic. `Page.About` and `Page.Photos` are new parts.

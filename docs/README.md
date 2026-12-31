@@ -319,3 +319,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 
 52. **[Access on Request (pkg/access)](./access.md)**
    - Accounts ask for a feature; you allow it, refuse it or take it back
+
+53. **[Signing Documents (pkg/signing)](./signing.md)**
+   - One page to read, print and sign: drawn, typed, or on paper with photos or a scan sent back
+   - Rules per document, and what to keep as proof
