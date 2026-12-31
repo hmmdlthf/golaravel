@@ -36,6 +36,9 @@ main{max-width:820px;margin:0 auto;padding:16px 12px 64px}
 .blank span{border-bottom:1px dotted #6b7280}
 .trace{color:#4b5563;font-size:.82rem;margin:4px 0 0}
 .code{margin-top:32px;padding-top:10px;border-top:1px solid #d1d5db;color:#4b5563;font-size:.8rem;overflow-wrap:anywhere}
+.copies{margin-top:20px}
+.copies h2{font-size:1.25rem;margin:0 0 8px}
+.copies img{display:block;max-width:100%;margin-bottom:12px;border:1px solid #d1d5db;border-radius:4px;background:#fff}
 .sign{margin-top:20px;padding:20px;background:#fff;border:1px solid #d1d5db;border-radius:12px;scroll-margin-top:72px}
 .sign h2{margin:0 0 4px;font-size:1.25rem}
 .sign p{margin:0 0 12px}
@@ -62,7 +65,7 @@ button[disabled]{opacity:.6;cursor:progress}
 @page{size:A4;margin:18mm 18mm 20mm;@bottom-left{content:"{{.Code}}";font:9pt sans-serif;color:#555}@bottom-right{content:counter(page) " / " counter(pages);font:9pt sans-serif;color:#555}}
 @media print{
 body{background:#fff;font-size:10.5pt;line-height:1.5}
-.bar,.note,.sign{display:none!important}
+.bar,.note,.sign,.copies{display:none!important}
 main{max-width:none;padding:0}
 .paper{border:0;padding:0 1px}
 .paper h2,.paper h3{break-after:avoid}
@@ -99,6 +102,9 @@ p{orphans:3;widows:3}
 {{end}}</section>{{end}}
 <p class="code"><span>Document code</span> <span translate="no">{{.Code}}</span></p>
 </article>
+{{if .Copies}}<section class="copies"><h2>The signed copy</h2>
+{{range .Copies}}{{if .Picture}}<a href="{{.URL}}" target="_blank" rel="noopener"><img src="{{.URL}}" alt="{{.Name}}" loading="lazy"></a>{{else}}<p><a class="button" href="{{.URL}}" target="_blank" rel="noopener" translate="no">{{.Name}}</a></p>{{end}}
+{{end}}</section>{{end}}
 
 {{if .CanSign}}<section class="sign" id="sign">
 <h2>Sign this document</h2>

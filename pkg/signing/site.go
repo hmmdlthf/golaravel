@@ -89,6 +89,9 @@ type Document struct {
 	AskRole bool
 	// Consent is the sentence the signer ticks. Empty: a standard one.
 	Consent string
+	// Copies are the photos or scans of a signed paper, shown under the
+	// document for who checks or keeps them. Whoever has the link sees them.
+	Copies []File
 	// Back is where "Back" goes. Optional.
 	Back string
 	// Zone is the time zone signing times are shown in (default as recorded).
@@ -269,7 +272,7 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'nonce-"+nonce+
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data: 'self'; script-src 'nonce-"+nonce+
 		"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	w.WriteHeader(status)
 	_, _ = w.Write(out.Bytes())
@@ -439,7 +442,13 @@ type partyView struct {
 	Typed, Signed, Paper                bool
 }
 
+type copyView struct {
+	URL, Name string
+	Picture   bool
+}
+
 type view struct {
+	Copies                                                []copyView
 	Title, From, Version, Note, Problem, Color, On, Nonce string
 	Code, Hash, Name, Role, Back, Screen, Sheet           string
 	Body                                                  template.HTML
@@ -483,6 +492,9 @@ func (s *Site) view(d *Document, ref Ref, problem, nonce string) view {
 		v.Way = Typed
 	default:
 		v.Way = Paper
+	}
+	for _, f := range d.Copies {
+		v.Copies = append(v.Copies, copyView{s.FileLink("", f, time.Hour), f.Name, strings.HasPrefix(f.Type, "image/")})
 	}
 	for _, p := range d.Parties {
 		x := partyView{Label: p.Label}

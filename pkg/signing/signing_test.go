@@ -237,6 +237,10 @@ func TestPaper(t *testing.T) {
 	if rec := e.get(link); rec.Code != 200 || rec.Header().Get("Content-Type") != "application/pdf" || rec.Body.String() != "%PDF-1.7 x" {
 		t.Errorf("opening the file: %d", rec.Code)
 	}
+	e.doc.Copies, e.doc.State = []File{f}, Checking
+	if b := e.get(e.link()).Body.String(); !strings.Contains(b, "The signed copy") || !strings.Contains(b, "page 1.pdf") {
+		t.Error("the page doesn't show the copy")
+	}
 	if rec := e.get(strings.Replace(link, "application%2Fpdf", "text%2Fhtml", 1)); rec.Code != http.StatusForbidden {
 		t.Errorf("a changed file link: %d", rec.Code)
 	}

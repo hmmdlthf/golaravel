@@ -57,7 +57,8 @@ link := site.Link("https://app.example.com", signing.Ref{ID: c.ID, UserID: user.
 - **`Sign`** gets a signature that was checked against the rule. Return a `signing.Problem("…")` to refuse it with words
   for the signer. When the text changed while the page was open, the signer is shown the new text first.
 - **A signed paper** is worth checking before it counts: keep it, return `signing.Checking` as the document's `State`, and
-  let a person compare it. `site.FileLink` opens a photo or scan. The **document code** printed at the bottom of every page
+  let a person compare it. `Document.Copies` shows the photos and scans under the document for that
+  person, and `site.FileLink` opens one. The **document code** printed at the bottom of every page
   (`signing.Code(text)`) shows which text was signed.
 - **`Ref.ReadOnly`** makes a link that only reads and prints.
 - **Files** may be JPG, PNG, WebP or PDF, 25 MB together (`MaxBytes`). Their content is checked, not their name.
