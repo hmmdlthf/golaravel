@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Contracts, included hours and licences: `pkg/contracts`.** Support plans and hosting that are invoiced every few months,
   projects paid in stages, hours that are included with more at a price, and the licences, domain names and certificates
   customers have until a day. The app makes the invoices (`Biller`). See [docs/contracts.md](docs/contracts.md).
+- **Quotation requests: `pkg/quotes`.** For things without a price for everyone: a customer asks, people write the quotation,
+  the ones who must approve it do, and the customer accepts it, says no or asks for a change. The app makes the order. See
+  [docs/quotes.md](docs/quotes.md).
+- **Approval stages: `pkg/approval`.** The owner chooses the stages, the roles that approve each one, and from which amount
+  or discount it is needed. See [docs/approval.md](docs/approval.md).
 - **`records.DB`**: a `records.SQLStore` can run in the app's own transaction, not only on a `*sql.DB`.
 - **Looks, languages and pages of one's own for `pkg/landing`.** `Page.Theme` picks one of six looks (`landing.Themes`),
   `Page.Parts` which parts are on the page and in which order, and `Page.Lang` its own words in English, Sinhala, Tamil or
