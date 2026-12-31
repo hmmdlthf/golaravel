@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Contracts, included hours and licences: `pkg/contracts`.** Support plans and hosting that are invoiced every few months,
+  projects paid in stages, hours that are included with more at a price, and the licences, domain names and certificates
+  customers have until a day. The app makes the invoices (`Biller`). See [docs/contracts.md](docs/contracts.md).
+- **`records.DB`**: a `records.SQLStore` can run in the app's own transaction, not only on a `*sql.DB`.
 - **Looks, languages and pages of one's own for `pkg/landing`.** `Page.Theme` picks one of six looks (`landing.Themes`),
   `Page.Parts` which parts are on the page and in which order, and `Page.Lang` its own words in English, Sinhala, Tamil or
   Arabic. `Page.About` and `Page.Photos` are new parts.
