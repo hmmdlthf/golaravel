@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **People sign documents: `pkg/signing`.** A page to read, print and sign an agreement or any other document: drawn on the
+  screen, typed, or printed, signed by hand and sent back as photos or a scan. A rule per document says which ways are
+  allowed. See [docs/signing.md](docs/signing.md).
+- **AI changes a long text on request: `pkg/ai/revise`.** The owner says what to change; everything else stays as it is.
+  See "Changing a long text on request" in [docs/ai.md](docs/ai.md).
 - **Looks, languages and pages of one's own for `pkg/landing`.** `Page.Theme` picks one of six looks (`landing.Themes`),
   `Page.Parts` which parts are on the page and in which order, and `Page.Lang` its own words in English, Sinhala, Tamil or
   Arabic. `Page.About` and `Page.Photos` are new parts.

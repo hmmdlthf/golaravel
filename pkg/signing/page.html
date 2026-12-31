@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>{{.Title}} | {{.From}}</title>
+<style>
+:root{color-scheme:light;--brand:{{.Color}};--on:{{.On}}}
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f3;color:#1f2937;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Sinhala","Noto Sans Tamil","Noto Sans Arabic",sans-serif}
+.bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:#fff;border-bottom:1px solid #d1d5db}
+.bar strong{flex:1 1 180px;min-width:0;overflow-wrap:anywhere;line-height:1.3}
+main{max-width:820px;margin:0 auto;padding:16px 12px 64px}
+.note{margin:0 0 16px;padding:12px 16px;border-radius:8px;background:#fff;border:1px solid #d1d5db}
+.good{background:#dcfce7;border-color:#86efac;color:#14532d}
+.wait{background:#fef3c7;border-color:#fcd34d;color:#713f12}
+.bad{background:#fee2e2;border-color:#fca5a5;color:#7f1d1d}
+.paper{background:#fff;border:1px solid #d1d5db;border-radius:4px;padding:28px 20px;overflow-wrap:anywhere}
+@media (min-width:640px){.paper{padding:56px 64px}}
+.paper h1{font-size:1.6rem;line-height:1.25;margin:0 0 4px}
+.paper h2{font-size:1.12rem;line-height:1.35;margin:1.8em 0 .5em}
+.paper h3{font-size:1rem;margin:1.4em 0 .4em}
+.paper p,.paper ul,.paper ol,.paper table{margin:0 0 .8em}
+.paper li{margin-bottom:.3em}
+.paper table{border-collapse:collapse;width:100%}
+.paper th,.paper td{border:1px solid #cbd5e1;padding:6px 10px;text-align:start;vertical-align:top}
+.paper th{background:#f1f5f9}
+.paper thead:not(:has(th:not(:empty))){display:none}
+.version{color:#4b5563}
+.from{font-weight:700;color:#4b5563;margin:0 0 20px}
+.sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:32px;margin-top:40px;break-inside:avoid}
+.side h3{margin:0 0 8px}
+.ink{height:84px;display:flex;align-items:flex-end;border-bottom:1px solid #111827;margin-bottom:8px;padding-bottom:4px}
+.ink img{max-height:80px;max-width:100%}
+.ink .typed{font:italic 1.7rem/1.1 "Segoe Script","Brush Script MT","Snell Roundhand",cursive;color:#111c3c}
+.line{display:flex;gap:8px;margin:0 0 6px}
+.line b{flex:none;font-weight:400;color:#4b5563}
+.line span{flex:1;min-height:1.5em;overflow-wrap:anywhere}
+.blank span{border-bottom:1px dotted #6b7280}
+.trace{color:#4b5563;font-size:.82rem;margin:4px 0 0}
+.code{margin-top:32px;padding-top:10px;border-top:1px solid #d1d5db;color:#4b5563;font-size:.8rem;overflow-wrap:anywhere}
+.sign{margin-top:20px;padding:20px;background:#fff;border:1px solid #d1d5db;border-radius:12px;scroll-margin-top:72px}
+.sign h2{margin:0 0 4px;font-size:1.25rem}
+.sign p{margin:0 0 12px}
+fieldset{border:0;padding:0;margin:0 0 4px;min-width:0}
+legend{padding:0;font-weight:600;margin-bottom:6px}
+.ways{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+.ways label{display:flex;gap:10px;align-items:center;min-height:48px;padding:10px 12px;border:1px solid #9ca3af;border-radius:8px;cursor:pointer;font-weight:600}
+.ways label:has(:checked){border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+.part{margin-top:16px}
+.part>b,.field{display:block;font-weight:600;margin:0 0 4px}
+input[type=text],input[type=file]{display:block;width:100%;padding:12px;border:1px solid #6b7280;border-radius:8px;font:inherit;color:inherit;background:#fff}
+input[type=radio],input[type=checkbox]{width:20px;height:20px;flex:none;margin:0;accent-color:var(--brand)}
+canvas{display:block;width:100%;height:200px;border:1px solid #6b7280;border-radius:8px;background:#fff;touch-action:none;cursor:crosshair}
+.preview{min-height:84px;display:flex;align-items:flex-end;border-bottom:1px solid #111827;padding:4px;font:italic 1.9rem/1.1 "Segoe Script","Brush Script MT","Snell Roundhand",cursive;color:#111c3c;overflow-wrap:anywhere}
+.agree{display:flex;gap:12px;margin:16px 0;cursor:pointer}
+.fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-top:16px}
+button,.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;border:1px solid #6b7280;border-radius:8px;background:#fff;color:#1f2937;font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.main{background:var(--brand);border-color:var(--brand);color:var(--on)}
+.wide{width:100%;min-height:50px}
+.quiet{border-color:transparent;text-decoration:underline;padding-inline:8px}
+button[disabled]{opacity:.6;cursor:progress}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+[hidden]{display:none!important}
+@page{size:A4;margin:18mm 18mm 20mm;@bottom-left{content:"{{.Code}}";font:9pt sans-serif;color:#555}@bottom-right{content:counter(page) " / " counter(pages);font:9pt sans-serif;color:#555}}
+@media print{
+body{background:#fff;font-size:10.5pt;line-height:1.5}
+.bar,.note,.sign{display:none!important}
+main{max-width:none;padding:0}
+.paper{border:0;padding:0 1px}
+.paper h2,.paper h3{break-after:avoid}
+.paper tr,.paper li{break-inside:avoid}
+p{orphans:3;widows:3}
+}
+</style></head>
+<body>
+<header class="bar">
+{{with .Back}}<a class="button quiet" href="{{.}}">Back</a>{{end}}
+<strong translate="no">{{.Title}}</strong>
+<button type="button" id="print" hidden>Print or save as PDF</button>
+{{if .CanSign}}<a class="button main" href="#sign">Sign</a>{{end}}
+</header>
+<main>
+{{if eq .State "done"}}<p class="note good" role="status">This document is signed. Print it or save it as a PDF to keep a copy.</p>
+{{else if eq .State "checking"}}<p class="note wait" role="status">We have your signed copy. We check it and then let you know.</p>{{end}}
+{{with .Note}}<p class="note wait" translate="no">{{.}}</p>{{end}}
+<article class="paper">
+<p class="from" translate="no">{{.From}}</p>
+<div class="body" translate="no">{{.Body}}</div>
+{{with .Version}}<p class="version">{{.}}</p>{{end}}
+{{if .Parties}}<section class="sides" aria-label="Signatures">
+{{range .Parties}}<div class="side"><h3 translate="no">{{.Label}}</h3>
+{{if .Signed}}<div class="ink">{{if .Image}}<img src="{{.Image}}" alt="Signature of {{.Name}}">{{else if .Typed}}<span class="typed" translate="no">{{.Name}}</span>{{else if .Paper}}<span>Signed on paper</span>{{end}}</div>
+<p class="line"><b>Name:</b><span translate="no">{{.Name}}</span></p>
+{{with .Role}}<p class="line"><b>Position:</b><span translate="no">{{.}}</span></p>{{end}}
+<p class="line"><b>Date:</b><span translate="no">{{.When}}</span></p>
+<p class="trace">{{.How}}{{with .Trace}}<span translate="no"> · IP {{.}}</span>{{end}}</p>
+{{else}}<div class="ink"></div>
+<p class="line blank"><b>Name:</b><span></span></p>
+<p class="line blank"><b>Position:</b><span></span></p>
+<p class="line blank"><b>Date:</b><span></span></p>{{end}}</div>
+{{end}}</section>{{end}}
+<p class="code"><span>Document code</span> <span translate="no">{{.Code}}</span></p>
+</article>
+
+{{if .CanSign}}<section class="sign" id="sign">
+<h2>Sign this document</h2>
+{{with .Problem}}<p class="note bad" role="alert" id="problem">{{.}}</p>{{end}}
+<form method="post" enctype="multipart/form-data" id="form">
+<input type="hidden" name="doc" value="{{.Hash}}"><input type="hidden" name="drawing" id="drawing">
+{{if .Many}}<fieldset><legend>How do you want to sign?</legend><div class="ways">
+{{if .Draw}}<label><input type="radio" name="way" value="drawn"{{if eq .Way "drawn"}} checked{{end}}><span>Draw my signature</span></label>{{end}}
+{{if .Type}}<label><input type="radio" name="way" value="typed"{{if eq .Way "typed"}} checked{{end}}><span>Type my name</span></label>{{end}}
+{{if .Upload}}<label><input type="radio" name="way" value="paper"{{if eq .Way "paper"}} checked{{end}}><span>Sign on paper</span></label>{{end}}
+</div></fieldset>{{else}}<input type="hidden" name="way" value="{{.Way}}">{{end}}
+{{if .Draw}}<div class="part" data-way="drawn"><b id="padlabel">Sign in the box with your finger, a pen or the mouse</b>
+<canvas id="pad" role="img" aria-labelledby="padlabel"></canvas>
+<button type="button" class="quiet" id="clear">Clear</button>
+<noscript><p class="note wait">Drawing needs JavaScript, which is off in your browser.</p></noscript></div>{{end}}
+{{if .Upload}}<div class="part" data-way="paper"><b>Print, sign and send it back</b>
+<ol><li>Print the document and sign it by hand.</li><li>Take a photo of every page, or scan them.</li><li>Add the photos or the PDF here.</li></ol>
+<label class="field" for="files">Photos or scan</label>
+<input type="file" id="files" name="files" multiple accept="image/jpeg,image/png,image/webp,application/pdf">
+<p class="trace">JPG, PNG, WebP or PDF, together at most <span translate="no">{{.MaxMB}} MB</span></p></div>{{end}}
+<div class="fields"><div><label class="field" for="name">Your full name</label><input type="text" id="name" name="name" autocomplete="name" maxlength="120" required value="{{.Name}}"></div>
+{{if .AskRole}}<div><label class="field" for="role">Your position</label><input type="text" id="role" name="role" autocomplete="organization-title" maxlength="120" value="{{.Role}}"></div>{{end}}</div>
+{{if .Type}}<div class="part" data-way="typed"><b>This is how it will look</b><div class="preview" id="preview" translate="no">{{.Name}}</div></div>{{end}}
+<label class="agree"><input type="checkbox" name="agree" value="1" required>
+<span>{{if or .Draw .Type}}<span data-way="{{if .Draw}}drawn{{end}} {{if .Type}}typed{{end}}">{{.Screen}}</span>{{end}}{{if .Upload}}<span data-way="paper">{{.Sheet}}</span>{{end}}</span></label>
+<button class="main wide" id="send">Sign the document</button>
+</form></section>{{end}}
+</main>
+<script nonce="{{.Nonce}}">
+(function(){
+var $=function(id){return document.getElementById(id)}
+var print=$('print');print.hidden=false;print.onclick=function(){window.print()}
+var form=$('form');if(!form)return
+function way(){var r=form.querySelector('[name=way]:checked')||form.querySelector('[name=way]');return r.value}
+var pad=$('pad'),strokes=[],now=null
+function draw(){
+ if(!pad)return
+ var k=window.devicePixelRatio||1,w=pad.clientWidth,h=pad.clientHeight
+ if(!w)return
+ pad.width=w*k;pad.height=h*k
+ var c=pad.getContext('2d');c.scale(k,k);c.lineWidth=2.6;c.lineCap=c.lineJoin='round';c.strokeStyle=c.fillStyle='#111c3c'
+ strokes.forEach(function(s){
+  c.beginPath()
+  if(s.length<2){c.arc(s[0][0],s[0][1],1.6,0,7);c.fill();return}
+  c.moveTo(s[0][0],s[0][1])
+  for(var i=1;i<s.length-1;i++)c.quadraticCurveTo(s[i][0],s[i][1],(s[i][0]+s[i+1][0])/2,(s[i][1]+s[i+1][1])/2)
+  c.lineTo(s[s.length-1][0],s[s.length-1][1]);c.stroke()
+ })
+}
+if(pad){
+ var at=function(e){var b=pad.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]}
+ pad.addEventListener('pointerdown',function(e){if(e.button)return;e.preventDefault();try{pad.setPointerCapture(e.pointerId)}catch(x){}now=[at(e)];strokes.push(now);draw()})
+ pad.addEventListener('pointermove',function(e){if(!now)return;(e.getCoalescedEvents?e.getCoalescedEvents():[e]).forEach(function(p){now.push(at(p))});draw()})
+ ;['pointerup','pointercancel'].forEach(function(n){pad.addEventListener(n,function(){now=null})})
+ $('clear').onclick=function(){strokes=[];draw()}
+ window.addEventListener('resize',draw)
+}
+function show(){
+ var w=way()
+ form.querySelectorAll('[data-way]').forEach(function(x){x.hidden=x.dataset.way.split(' ').indexOf(w)<0})
+ if($('files'))$('files').required=w==='paper'
+ draw()
+}
+form.addEventListener('change',function(e){if(e.target.name==='way')show()})
+var name=$('name'),preview=$('preview')
+if(preview)name.addEventListener('input',function(){preview.textContent=name.value})
+form.addEventListener('submit',function(){
+ $('drawing').value=way()==='drawn'&&strokes.length?pad.toDataURL('image/png'):''
+ $('send').disabled=true
+})
+window.addEventListener('pageshow',function(){$('send').disabled=false})
+show()
+if($('problem'))$('sign').scrollIntoView()
+})()
+</script>
+</body></html>
