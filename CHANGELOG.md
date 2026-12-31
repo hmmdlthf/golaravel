@@ -270,6 +270,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pages with `flutter.Options.Offline` reloaded by themselves from the second visit on**, without end with two tabs open on a
+  slow connection. `ServeWeb` renamed `serviceWorkerSettings` in Flutter's loader as well as in the page's call to it, so
+  Flutter's own service worker still replaced the offline worker and reloaded the open pages.
 - **Bold words in the support chat.** The assistant's answers showed `**bold**` with the stars; the widget now shows the
   words in bold. The rest of an answer is still plain text.
 - **Stripe: refunding a period of a subscription that Stripe runs** failed, because the driver looked for a checkout

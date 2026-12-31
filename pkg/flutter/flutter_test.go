@@ -208,3 +208,29 @@ func TestFlutter_PagePerRequest(t *testing.T) {
 		t.Errorf("another host changed:\n%s", other)
 	}
 }
+
+// The loader Flutter puts at the top of flutter_bootstrap.js reads
+// serviceWorkerSettings under that name too. Renaming both leaves them
+// matched: on a browser that has the offline worker, the loader then replaces
+// it with Flutter's own, which reloads every open page of the app, again and
+// again.
+func TestServeWeb_FlutterNeverRegistersItsWorker(t *testing.T) {
+	const loader = `(()=>{async load({serviceWorkerSettings:e,onEntrypointLoaded:s}={}){e&&await worker.loadServiceWorker(e)}})();`
+	r := router.New()
+	ServeWeb(r, Options{MountPath: "/app", Offline: true, FS: fstest.MapFS{
+		"index.html": {Data: []byte(`<html><head></head><body></body></html>`)},
+		"flutter_bootstrap.js": {Data: []byte(loader + `
+_flutter.loader.load({
+  serviceWorkerSettings: {
+    serviceWorkerVersion: "4249450740"
+  }
+});`)},
+	}})
+	body := text(t, serve(t, r, "/app/flutter_bootstrap.js", nil).Body)
+	if !strings.HasPrefix(body, loader) {
+		t.Errorf("the loader was changed: %s", body)
+	}
+	if call := strings.TrimPrefix(body, loader); strings.Contains(call, "serviceWorkerSettings:") {
+		t.Errorf("the page still asks for Flutter's worker: %s", call)
+	}
+}
