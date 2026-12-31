@@ -206,6 +206,28 @@ prompt := photoprompt.Build(photoprompt.Style{
 
 ---
 
+## Changing a long text on request
+
+`pkg/ai/revise` changes an agreement, a policy or another long text the way its owner asks in their own words, and leaves
+the rest as it is: the AI names the passages to replace instead of writing the text again.
+
+```go
+res, err := revise.Text(ctx, provider, revise.Request{
+	Title: "Reseller agreement",
+	Text:  body, // Markdown, with names such as {{partner.name}} that are filled in later
+	Ask:   "Make the notice period 60 days and add a part about training",
+	Marks: []string{"partner.name", "tier.discount"}, // the names it may use
+})
+// res.Text, res.Summary (what changed, for the owner), res.Gone (names the new text no longer has)
+```
+
+- A passage that isn't in the text exactly once, or a `{{name}}` you didn't list, is sent back to the AI, up to three
+  times in all. Then the error is `revise.ErrFailed` and nothing changes.
+- An empty `Text` writes a new document.
+- Show the result to a person before you use it.
+- `revise.Prompt(req)` is the same wish as a text to paste into any AI app.
+- Give the provider a timeout of a few minutes: a long text takes a while.
+
 ## Writing a custom provider
 
 Anything with a `Complete` method is a provider:
