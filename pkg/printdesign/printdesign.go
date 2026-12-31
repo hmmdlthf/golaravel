@@ -104,6 +104,13 @@ type Option struct {
 	Min     int      `json:"min,omitempty"`
 	Max     int      `json:"max,omitempty"`
 	Default string   `json:"default"`
+	When    *When    `json:"when,omitempty"` // only asked then; nil: always
+}
+
+// When is the value another option must have.
+type When struct {
+	Option string `json:"option"`
+	Value  string `json:"value"`
 }
 
 // Preset is a ready-made design to start from.
