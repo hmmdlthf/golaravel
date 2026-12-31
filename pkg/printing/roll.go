@@ -21,6 +21,7 @@ import (
 // Roll is one or more receipts for a roll of paper.
 type Roll struct {
 	widthMM int
+	paper   Paper // On: a sheet; zero for a roll
 	title   string
 	locale  string // In
 	rtl     bool
@@ -76,6 +77,23 @@ func NewRoll(widthMM int) *Roll {
 	}
 	return &Roll{widthMM: widthMM, sheets: []*sheet{{}}}
 }
+
+// On prints it on another paper. On a sheet it is a column in the middle of the page, one receipt to
+// a page, for a till with an ordinary printer. It then has no Documents: TraySpool prints those on
+// receipt printers only, so the client shows the print dialog.
+func (r *Roll) On(p Paper) *Roll {
+	if p.IsRoll() {
+		r.paper, r.widthMM = Paper{}, 80
+		if p.WidthMM == 58 {
+			r.widthMM = 58
+		}
+		return r
+	}
+	r.paper = p
+	return r
+}
+
+func (r *Roll) onSheet() bool { return !r.paper.IsRoll() }
 
 // Title names the page, as the browser shows it.
 func (r *Roll) Title(s string) *Roll { r.title = s; return r }
@@ -211,9 +229,13 @@ const maxQR = 2331
 // Drawer opens the cash drawer after printing. The print dialog cannot do it.
 func (r *Roll) Drawer() *Roll { return r.add(block{Type: "drawer"}, nil) }
 
-// Documents are the receipt documents, one per receipt, each ending with a cut.
+// Documents are the receipt documents, one per receipt, each ending with a cut. There are none on a
+// sheet (On).
 func (r *Roll) Documents() []any {
 	out := []any{}
+	if r.onSheet() {
+		return out
+	}
 	for _, s := range r.sheets {
 		if len(s.blocks) == 0 {
 			continue
@@ -243,6 +265,12 @@ func (r *Roll) HTML() string {
 	if r.widthMM == 58 {
 		body, font = 48, 11
 	}
+	page := RollCSS(r.widthMM)
+	column := fmt.Sprintf("width: %dmm; margin: 0 4mm; padding: 4mm 0", body)
+	if r.onSheet() {
+		page, font = r.paper.CSS(), 13
+		column = "max-width: 120mm; margin: 0 auto; padding: 0"
+	}
 	attrs, rtl := "", ""
 	if r.locale != "" {
 		attrs = ` lang="` + html.EscapeString(r.locale) + `"`
@@ -256,7 +284,7 @@ func (r *Roll) HTML() string {
 	fmt.Fprintf(&b, `<!doctype html><html%s><head><meta charset="utf-8"><title>%s</title><style>
 %s
 body { margin: 0; color: #000; font: %dpx/1.35 ui-monospace, Menlo, Consolas, monospace }
-.sheet { width: %dmm; margin: 0 4mm; padding: 4mm 0; break-after: page; page-break-after: always }
+.sheet { %s; break-after: page; page-break-after: always }
 .sheet:last-of-type { break-after: auto; page-break-after: auto }
 .text { white-space: pre-wrap; overflow-wrap: anywhere }
 .center { text-align: center } .right { text-align: right } .bold { font-weight: 700 }
@@ -267,7 +295,7 @@ table { width: 100%%; border-collapse: collapse; table-layout: fixed } td { vert
 hr { border: 0; border-top: 1px dashed #000; margin: 6px 0 }
 .qr svg { display: block; width: 50%%; height: auto; margin: 4px auto }
 img { display: block; margin: 0 auto 4px; max-width: 60%%; max-height: 22mm }%s
-</style></head><body>`, attrs, html.EscapeString(r.title), RollCSS(r.widthMM), font, body, rtl)
+</style></head><body>`, attrs, html.EscapeString(r.title), page, font, column, rtl)
 	for _, s := range r.sheets {
 		if len(s.blocks) == 0 {
 			continue
@@ -277,6 +305,10 @@ img { display: block; margin: 0 auto 4px; max-width: 60%%; max-height: 22mm }%s
 			bl.html(&b)
 		}
 		b.WriteString(`</div>`)
+	}
+	if r.onSheet() {
+		b.WriteString(`</body></html>`)
+		return b.String()
 	}
 	// json.Marshal escapes <, > and &, so the documents cannot end the element.
 	docs, err := json.Marshal(r.Documents())
