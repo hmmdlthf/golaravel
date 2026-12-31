@@ -313,6 +313,11 @@ func (s *Quotes) Today(ctx context.Context, owner string) string {
 	return s.o.Now().In(s.o.Location(ctx, owner)).Format(dayLayout)
 }
 
+// Local is a time as the owner's clock shows it.
+func (s *Quotes) Local(ctx context.Context, owner string, t time.Time) time.Time {
+	return t.In(s.o.Location(ctx, owner))
+}
+
 func (s *Quotes) tell(ctx context.Context, owner string, what What, q *Quote) {
 	if s.o.Tell != nil {
 		s.o.Tell(ctx, owner, what, q)
