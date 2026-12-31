@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Contracts, included hours and licences: `pkg/contracts`.** Support plans and hosting that are invoiced every few months,
+  projects paid in stages, hours that are included with more at a price, and the licences, domain names and certificates
+  customers have until a day. The app makes the invoices (`Biller`). See [docs/contracts.md](docs/contracts.md).
+- **`records.DB`**: a `records.SQLStore` can run in the app's own transaction, not only on a `*sql.DB`.
 - **People sign documents: `pkg/signing`.** A page to read, print and sign an agreement or any other document: drawn on the
   screen, typed, or printed, signed by hand and sent back as photos or a scan. A rule per document says which ways are
   allowed. See [docs/signing.md](docs/signing.md).

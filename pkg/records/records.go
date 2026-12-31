@@ -115,9 +115,16 @@ func (s *MemoryStore) Delete(_ context.Context, r Record) error {
 	return nil
 }
 
+// DB runs the SQL of a SQLStore: a *sql.DB, or anything else that can, such as
+// an Ent client whose calls run in the transaction of a request.
+type DB interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // SQLStore keeps the records in one table, on SQLite, MySQL or Postgres.
 type SQLStore struct {
-	db    *sql.DB
+	db    DB
 	d     database.Dialect
 	table string
 }
@@ -129,7 +136,7 @@ var (
 )
 
 // NewSQLStore uses db and the table of that name.
-func NewSQLStore(db *sql.DB, d database.Dialect, table string) (*SQLStore, error) {
+func NewSQLStore(db DB, d database.Dialect, table string) (*SQLStore, error) {
 	s := &SQLStore{db: db, d: d, table: table}
 	if !database.ValidIdentifier(s.table) {
 		return nil, fmt.Errorf("records: invalid table name %q", s.table)
@@ -173,12 +180,14 @@ func (s *SQLStore) list(ctx context.Context, kind, query string, args ...any) ([
 }
 
 func (s *SQLStore) Get(ctx context.Context, owner, kind, id string) (Record, error) {
-	r := Record{Owner: owner, Kind: kind, ID: id}
-	err := s.db.QueryRowContext(ctx, s.q(`SELECT version, body FROM %s WHERE owner = ? AND kind = ? AND id = ?`), owner, kind, id).Scan(&r.Version, &r.Body)
-	if errors.Is(err, sql.ErrNoRows) {
+	list, err := s.list(ctx, kind, `SELECT owner, id, version, body FROM %s WHERE owner = ? AND kind = ? AND id = ?`, owner, kind, id)
+	if err == nil && len(list) == 0 {
 		err = ErrNotFound
 	}
-	return r, err
+	if err != nil {
+		return Record{Owner: owner, Kind: kind, ID: id}, err
+	}
+	return list[0], nil
 }
 
 func (s *SQLStore) Put(ctx context.Context, r Record) error {
