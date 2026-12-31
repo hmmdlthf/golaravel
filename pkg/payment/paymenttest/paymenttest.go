@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -26,6 +27,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -276,6 +278,9 @@ func Run(t *testing.T, p Provider) {
 // Checkouts that post a form (PayHere) are submitted as a browser on
 // PAYMENT_SANDBOX_<DRIVER>_ORIGIN would (default http://localhost), because
 // such providers only accept the domains registered with them.
+//
+// A sandbox that is down (see Unreachable) skips the test, with a warning on
+// the GitHub Actions run: it says nothing about the driver or the keys.
 func Sandbox(t *testing.T, d *payment.Driver, currency string) {
 	t.Helper()
 	settings := map[string]string{}
@@ -299,6 +304,7 @@ func Sandbox(t *testing.T, d *payment.Driver, currency string) {
 		t.Fatalf("%s sandbox settings: %v", d.Label, err)
 	}
 	if err := m.TestGateway(ctx, "sandbox"); err != nil && !errors.Is(err, payment.ErrNotSupported) {
+		skipOutage(t, d, err)
 		t.Fatalf("%s sandbox refused the credentials: %v", d.Label, err)
 	}
 	amount := int64(1000)
@@ -312,6 +318,7 @@ func Sandbox(t *testing.T, d *payment.Driver, currency string) {
 		Items:      []payment.Item{{SKU: "T", Name: "Test", Quantity: 1, UnitAmount: amount}},
 		SuccessURL: base + "/done", CancelURL: base + "/cart"})
 	if err != nil {
+		skipOutage(t, d, err)
 		t.Fatalf("%s sandbox checkout: %v", d.Label, err)
 	}
 	if p.Action == nil || p.Action.Type == "" {
@@ -323,9 +330,40 @@ func Sandbox(t *testing.T, d *payment.Driver, currency string) {
 			origin = "http://localhost"
 		}
 		if err := SubmitForm(ctx, p.Action, origin); err != nil {
+			skipOutage(t, d, err)
 			t.Fatalf("%s sandbox refused the checkout form from %s: %v", d.Label, origin, err)
 		}
 	}
+}
+
+// Unreachable reports whether err means the provider is down rather than
+// that it refused the request: a timeout, a refused or dropped connection,
+// or a gateway status (502 to 504, and Cloudflare's 520 to 524). A plain 500
+// and a host name that doesn't exist are not outages: those can be the
+// driver's fault.
+func Unreachable(err error) bool {
+	var api *payment.APIError
+	if errors.As(err, &api) {
+		return api.Status >= 502 && api.Status <= 504 || api.Status >= 520 && api.Status <= 524
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) && dns.IsNotFound {
+		return false
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout() || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET)
+}
+
+func skipOutage(t *testing.T, d *payment.Driver, err error) {
+	t.Helper()
+	if !Unreachable(err) {
+		return
+	}
+	msg := fmt.Sprintf("%s's sandbox is down, so %s was not tested: %v", d.Label, d.Name, err)
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		fmt.Printf("\n::warning title=Payment sandbox down::%s\n", strings.Join(strings.Fields(msg), " "))
+	}
+	t.Skip(msg)
 }
 
 // refusals are what hosted checkouts show, often with status 200, instead
@@ -366,6 +404,10 @@ func SubmitForm(ctx context.Context, a *payment.Action, origin string) error {
 	if err != nil {
 		return err
 	}
+	refused := &payment.APIError{Gateway: "checkout page", Status: resp.StatusCode}
+	if Unreachable(refused) {
+		return refused // before the refusals: an outage page may use the same words
+	}
 	page := pageText(string(body))
 	for _, r := range refusals {
 		if i := strings.Index(strings.ToLower(page), r); i >= 0 {
@@ -374,7 +416,7 @@ func SubmitForm(ctx context.Context, a *payment.Action, origin string) error {
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("status %d", resp.StatusCode)
+		return refused
 	}
 	return nil
 }

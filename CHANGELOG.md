@@ -249,6 +249,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A payment sandbox that is down no longer looks like refused keys.** `paymenttest.Sandbox` skips the test on a timeout
+  or a gateway error such as 522, with a warning on the workflow run. Refused keys and checkouts still fail.
+  `paymenttest.Unreachable` tells the two apart.
 - **Bold words in the support chat.** The assistant's answers showed `**bold**` with the stars; the widget now shows the
   words in bold. The rest of an answer is still plain text.
 - **Stripe: refunding a period of a subscription that Stripe runs** failed, because the driver looked for a checkout

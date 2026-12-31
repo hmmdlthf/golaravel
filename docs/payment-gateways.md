@@ -427,7 +427,7 @@ Charges to saved cards ending in `.13` are declined and ending in `.51` fail wit
 
 `paymenttest.Sandbox(t, driver, currency)` runs a driver against the provider's **real** sandbox when its settings are in `PAYMENT_SANDBOX_<DRIVER>_<FIELD>` (for example `PAYMENT_SANDBOX_STRIPE_SECRET_KEY`), and skips otherwise. golaravel's nightly *Payment sandboxes* workflow runs it for every built-in driver whose secrets are set.
 
-Drivers that post a form (PayHere) are also submitted to the provider the way a page on `PAYMENT_SANDBOX_<DRIVER>_ORIGIN` (default `http://localhost`) would, and the test fails if the provider shows an error page. No payment is made. PayHere needs these repository secrets:
+Drivers that post a form (PayHere) are also submitted to the provider the way a page on `PAYMENT_SANDBOX_<DRIVER>_ORIGIN` (default `http://localhost`) would, and the test fails if the provider shows an error page. No payment is made. If a provider's sandbox is down (a timeout, or a gateway error such as 522), its test is skipped and the workflow run shows a warning; refused keys still fail. PayHere needs these repository secrets:
 
 | Secret | Where in sandbox.payhere.lk |
 |---|---|
