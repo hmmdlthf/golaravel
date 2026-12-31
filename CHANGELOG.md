@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pkg/customdomain` says what each domain opens**: the website, the admin panel or both (`Serves`), with `Areas` naming
   the paths of each. A customer can keep the website on one domain and the admin on another. See
   [docs/custom-domains.md](docs/custom-domains.md).
+- **Contracts, included hours and licences: `pkg/contracts`.** Support plans and hosting that are invoiced every few months,
+  projects paid in stages, hours that are included with more at a price, and the licences, domain names and certificates
+  customers have until a day. The app makes the invoices (`Biller`). See [docs/contracts.md](docs/contracts.md).
+- **Quotation requests: `pkg/quotes`.** For things without a price for everyone: a customer asks, people write the quotation,
+  the ones who must approve it do, and the customer accepts it, says no or asks for a change. The app makes the order. See
+  [docs/quotes.md](docs/quotes.md).
+- **Approval stages: `pkg/approval`.** The owner chooses the stages, the roles that approve each one, and from which amount
+  or discount it is needed. See [docs/approval.md](docs/approval.md).
+- **`records.DB`**: a `records.SQLStore` can run in the app's own transaction, not only on a `*sql.DB`.
 - **People sign documents: `pkg/signing`.** A page to read, print and sign an agreement or any other document: drawn on the
   screen, typed, or printed, signed by hand and sent back as photos or a scan. A rule per document says which ways are
   allowed. See [docs/signing.md](docs/signing.md).
