@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Customers send from their own email account: `pkg/mailboxes`.** Each owner types its mailbox once (Gmail, Microsoft 365,
+  Zoho or any SMTP server) and messages with `mail.Message.Owner` go out from it. Without one, or when it stops working, the
+  app's account sends them in the owner's name. See [docs/mailboxes.md](docs/mailboxes.md).
+- `mail.SMTPDriver` signs in to servers that only take `AUTH LOGIN`, such as Microsoft 365. Its errors are `*mail.SMTPError`
+  with the `Stage` that failed, `mail.NotAccepted` says whether sending again is safe, and `SMTPConfig.PublicOnly` refuses
+  servers in private networks.
 - **`pkg/customdomain` says what each domain opens**: the website, the admin panel or both (`Serves`), with `Areas` naming
   the paths of each. A customer can keep the website on one domain and the admin on another. See
   [docs/custom-domains.md](docs/custom-domains.md).
@@ -270,6 +276,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mail.SMTPDriver.Send` no longer reports a failure when the server took the message and then closed the connection early.
 - **Pages with `flutter.Options.Offline` reloaded by themselves from the second visit on**, without end with two tabs open on a
   slow connection. `ServeWeb` renamed `serviceWorkerSettings` in Flutter's loader as well as in the page's call to it, so
   Flutter's own service worker still replaced the offline worker and reloaded the open pages.

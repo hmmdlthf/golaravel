@@ -95,6 +95,10 @@ type SMTPConfig struct {
 	// Timeout bounds connecting and the SMTP conversation (default 30s,
 	// plus a second per 64 KiB of message).
 	Timeout time.Duration
+	// PublicOnly refuses servers on this machine or in a private network.
+	// Set it when people outside your company type the host, or they could
+	// reach what only your servers may.
+	PublicOnly bool
 }
 
 // SMTPDriver sends emails via an external SMTP server with MIME support.
@@ -124,24 +128,26 @@ func (d *SMTPDriver) Send(msg *Message) error {
 	}
 	defer c.Close()
 	if err := c.Mail(msg.FromAddress); err != nil {
-		return err
+		return &SMTPError{StageSender, err}
 	}
 	for _, rcpt := range recipients {
 		if err := c.Rcpt(rcpt); err != nil {
-			return err
+			return &SMTPError{StageRecipient, err}
 		}
 	}
 	w, err := c.Data()
 	if err != nil {
-		return err
+		return &SMTPError{StageMessage, err}
 	}
 	if _, err := w.Write(mimeBytes); err != nil {
-		return err
+		return &SMTPError{StageMessage, err}
 	}
 	if err := w.Close(); err != nil {
-		return err
+		return &SMTPError{StageMessage, err}
 	}
-	return c.Quit()
+	// The server has the message: a goodbye that fails changes nothing.
+	_ = c.Quit()
+	return nil
 }
 
 // Check connects and signs in the way Send does, and sends nothing. It finds a
@@ -153,7 +159,8 @@ func (d *SMTPDriver) Check() error {
 		return err
 	}
 	defer c.Close()
-	return c.Quit()
+	_ = c.Quit() // signed in, which is all that was asked
+	return nil
 }
 
 // connect opens an SMTP conversation: encrypted as configured, and signed in
@@ -170,14 +177,12 @@ func (d *SMTPDriver) connect(extra time.Duration) (_ *smtp.Client, err error) {
 	implicitTLS := mode == "tls" || d.cfg.Port == 465
 
 	dialer := &net.Dialer{Timeout: timeout}
-	var conn net.Conn
-	if implicitTLS {
-		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsConfig)
-	} else {
-		conn, err = dialer.Dial("tcp", addr)
+	if d.cfg.PublicOnly {
+		dialer.Control = publicOnly
 	}
+	conn, err := dialer.Dial("tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("mail: connection to %s failed: %w", addr, err)
+		return nil, &SMTPError{StageConnect, fmt.Errorf("mail: connection to %s failed: %w", addr, err)}
 	}
 	defer func() {
 		if err != nil {
@@ -187,10 +192,17 @@ func (d *SMTPDriver) connect(extra time.Duration) (_ *smtp.Client, err error) {
 	// One deadline for the whole conversation, so a stuck server cannot
 	// block the sender forever.
 	_ = conn.SetDeadline(time.Now().Add(timeout + extra))
+	if implicitTLS {
+		secure := tls.Client(conn, tlsConfig)
+		if err := secure.Handshake(); err != nil {
+			return nil, &SMTPError{StageEncrypt, fmt.Errorf("mail: secure connection to %s failed: %w", addr, err)}
+		}
+		conn = secure
+	}
 
 	c, err := smtp.NewClient(conn, d.cfg.Host)
 	if err != nil {
-		return nil, fmt.Errorf("mail: SMTP client initialization failed: %w", err)
+		return nil, &SMTPError{StageConnect, fmt.Errorf("mail: SMTP client initialization failed: %w", err)}
 	}
 
 	if !implicitTLS {
@@ -198,20 +210,24 @@ func (d *SMTPDriver) connect(extra time.Duration) (_ *smtp.Client, err error) {
 		switch {
 		case ok:
 			if err := c.StartTLS(tlsConfig); err != nil {
-				return nil, fmt.Errorf("mail: STARTTLS failed: %w", err)
+				return nil, &SMTPError{StageEncrypt, fmt.Errorf("mail: STARTTLS failed: %w", err)}
 			}
 		case mode == "starttls":
 			// Required: never fall back to plain text when TLS was asked
 			// for (an attacker can strip the STARTTLS offer).
-			return nil, fmt.Errorf("mail: server %s does not offer STARTTLS", addr)
+			return nil, &SMTPError{StageEncrypt, fmt.Errorf("mail: server %s does not offer STARTTLS", addr)}
 		}
 	}
 
 	if d.cfg.Username != "" {
-		// smtp.PlainAuth refuses to send credentials over an unencrypted
-		// connection to anything but localhost.
-		if err := c.Auth(smtp.PlainAuth("", d.cfg.Username, d.cfg.Password, d.cfg.Host)); err != nil {
-			return nil, fmt.Errorf("mail: SMTP authentication failed: %w", err)
+		// Neither way sends credentials over an unencrypted connection to
+		// anything but localhost.
+		auth := smtp.PlainAuth("", d.cfg.Username, d.cfg.Password, d.cfg.Host)
+		if _, ways := c.Extension("AUTH"); loginOnly(ways) {
+			auth = &loginAuth{d.cfg.Username, d.cfg.Password, d.cfg.Host}
+		}
+		if err := c.Auth(auth); err != nil {
+			return nil, &SMTPError{StageSignIn, fmt.Errorf("mail: SMTP authentication failed: %w", err)}
 		}
 	}
 	return c, nil
