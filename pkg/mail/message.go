@@ -40,6 +40,10 @@ type Message struct {
 	TextBody        string            `json:"text_body,omitempty"`
 	Attachments     []*Attachment     `json:"attachments,omitempty"`
 	CustomHeaders   map[string]string `json:"custom_headers,omitempty"`
+	// Owner is the customer of your app that the message is from ("": the
+	// app itself). It is not part of the email: pkg/mailboxes sends the
+	// message from the owner's own mailbox.
+	Owner string `json:"owner,omitempty"`
 }
 
 // NewMessage creates a new fluent email message builder.
@@ -60,6 +64,12 @@ func (m *Message) From(from string, name ...string) *Message {
 	if len(name) > 0 && name[0] != "" {
 		m.FromName = name[0]
 	}
+	return m
+}
+
+// For sets the customer of your app that the message is from (see Owner).
+func (m *Message) For(owner string) *Message {
+	m.Owner = owner
 	return m
 }
 

@@ -28,6 +28,18 @@ func TestUnreachable(t *testing.T) {
 		}
 	}
 
+	paused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("<!doctype html><title>Sandbox temporarily unavailable | PayHere</title>"))
+	}))
+	defer paused.Close()
+	if err := (payment.Call{Gateway: "x", URL: paused.URL}).Do(context.Background(), nil); !Unreachable(err) {
+		t.Errorf("paused API: %v", err)
+	}
+	if err := SubmitForm(context.Background(), &payment.Action{URL: paused.URL}, "http://localhost"); !Unreachable(err) {
+		t.Errorf("paused checkout page: %v", err)
+	}
+
 	hang := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-hang }))
 	defer srv.Close()

@@ -30,3 +30,14 @@ A user's choice is a `Design`, which the app stores as JSON.
 preview.
 
 `money.Words(1250.5, "LKR")` writes an amount in words, for invoices and cheques.
+
+## Paper sizes
+
+`PaperOptions` lets users choose the paper: ready sizes, or a width and height of their own, which are only asked for then
+(`Option.When`). `Document.Paper` gives the choice back as a `printing.Paper`.
+
+```go
+Options: printdesign.PaperOptions("a4", "", nil),        // every sheet size
+...
+if p, ok := invoice.Paper(design); ok { css = p.CSS() }
+```

@@ -338,13 +338,15 @@ func Sandbox(t *testing.T, d *payment.Driver, currency string) {
 
 // Unreachable reports whether err means the provider is down rather than
 // that it refused the request: a timeout, a refused or dropped connection,
-// or a gateway status (502 to 504, and Cloudflare's 520 to 524). A plain 500
+// a gateway status (502 to 504, and Cloudflare's 520 to 524), or a page saying
+// the sandbox is paused, which PayHere sends with status 403. A plain 500
 // and a host name that doesn't exist are not outages: those can be the
 // driver's fault.
 func Unreachable(err error) bool {
 	var api *payment.APIError
 	if errors.As(err, &api) {
-		return api.Status >= 502 && api.Status <= 504 || api.Status >= 520 && api.Status <= 524
+		return api.Status >= 502 && api.Status <= 504 || api.Status >= 520 && api.Status <= 524 ||
+			strings.Contains(strings.ToLower(api.Body), "sandbox temporarily unavailable")
 	}
 	var dns *net.DNSError
 	if errors.As(err, &dns) && dns.IsNotFound {
@@ -359,7 +361,7 @@ func skipOutage(t *testing.T, d *payment.Driver, err error) {
 	if !Unreachable(err) {
 		return
 	}
-	msg := fmt.Sprintf("%s's sandbox is down, so %s was not tested: %v", d.Label, d.Name, err)
+	msg := fmt.Sprintf("%s's sandbox is down, so %s was not tested: %v", d.Label, d.Name, pageText(err.Error()))
 	if os.Getenv("GITHUB_ACTIONS") == "true" {
 		fmt.Printf("\n::warning title=Payment sandbox down::%s\n", strings.Join(strings.Fields(msg), " "))
 	}
@@ -404,7 +406,7 @@ func SubmitForm(ctx context.Context, a *payment.Action, origin string) error {
 	if err != nil {
 		return err
 	}
-	refused := &payment.APIError{Gateway: "checkout page", Status: resp.StatusCode}
+	refused := &payment.APIError{Gateway: "checkout page", Status: resp.StatusCode, Body: string(body)}
 	if Unreachable(refused) {
 		return refused // before the refusals: an outage page may use the same words
 	}

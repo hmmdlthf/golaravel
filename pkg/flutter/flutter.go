@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/hmmdlthf/golaravel/pkg/context"
@@ -84,6 +85,13 @@ func findDistDir(configured string) string {
 	}
 	return configured
 }
+
+// flutterWorker is where flutter_bootstrap.js asks for Flutter's service
+// worker: the setting with its values. The loader above it in the same file
+// reads the setting under that name (serviceWorkerSettings:e) and must keep
+// it. With both renamed they still match, and on a browser that has the
+// offline worker, Flutter's worker replaces it and reloads every open page.
+var flutterWorker = regexp.MustCompile(`serviceWorkerSettings:\s*\{`)
 
 // ServeWeb registers routes to serve a Flutter Web build from GoLaravel.
 //
@@ -215,7 +223,7 @@ func ServeWeb(r *router.Router, opts ...Options) {
 				if hash := assets.hash("main.dart.js"); hash != "" {
 					content = bytes.ReplaceAll(content, []byte(`"mainJsPath":"main.dart.js"`), []byte(`"mainJsPath":"main.dart.js?v=`+hash+`"`))
 				}
-				content = bytes.ReplaceAll(content, []byte(`serviceWorkerSettings:`), []byte(`/* disabled */ _swSettings:`))
+				content = flutterWorker.ReplaceAll(content, []byte(`/* disabled */ _swSettings: {`))
 				noStore(c)
 				return c.Bytes(http.StatusOK, "application/javascript; charset=utf-8", content)
 			}

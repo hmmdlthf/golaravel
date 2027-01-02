@@ -11,6 +11,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Customers send from their own email account: `pkg/mailboxes`.** Each owner types its mailbox once (Gmail, Microsoft 365,
+  Zoho or any SMTP server) and messages with `mail.Message.Owner` go out from it. Without one, or when it stops working, the
+  app's account sends them in the owner's name. See [docs/mailboxes.md](docs/mailboxes.md).
+- `mail.SMTPDriver` signs in to servers that only take `AUTH LOGIN`, such as Microsoft 365. Its errors are `*mail.SMTPError`
+  with the `Stage` that failed, `mail.NotAccepted` says whether sending again is safe, and `SMTPConfig.PublicOnly` refuses
+  servers in private networks.
+- **`pkg/customdomain` says what each domain opens**: the website, the admin panel or both (`Serves`), with `Areas` naming
+  the paths of each. A customer can keep the website on one domain and the admin on another. See
+  [docs/custom-domains.md](docs/custom-domains.md).
+- **Contracts, included hours and licences: `pkg/contracts`.** Support plans and hosting that are invoiced every few months,
+  projects paid in stages, hours that are included with more at a price, and the licences, domain names and certificates
+  customers have until a day. The app makes the invoices (`Biller`). See [docs/contracts.md](docs/contracts.md).
+- **Quotation requests: `pkg/quotes`.** For things without a price for everyone: a customer asks, people write the quotation,
+  the ones who must approve it do, and the customer accepts it, says no or asks for a change. The app makes the order. See
+  [docs/quotes.md](docs/quotes.md).
+- **Approval stages: `pkg/approval`.** The owner chooses the stages, the roles that approve each one, and from which amount
+  or discount it is needed. See [docs/approval.md](docs/approval.md).
+- **`records.DB`**: a `records.SQLStore` can run in the app's own transaction, not only on a `*sql.DB`.
+- **People sign documents: `pkg/signing`.** A page to read, print and sign an agreement or any other document: drawn on the
+  screen, typed, or printed, signed by hand and sent back as photos or a scan. A rule per document says which ways are
+  allowed. See [docs/signing.md](docs/signing.md).
+- **AI changes a long text on request: `pkg/ai/revise`.** The owner says what to change; everything else stays as it is.
+  See "Changing a long text on request" in [docs/ai.md](docs/ai.md).
+- **Paper sizes for ordinary printers in `pkg/printing`.** `Papers` and `Sheet` are A4, A5, Letter and other sheets, with
+  their page rule, margins and scale. `Roll.On` prints a receipt on a sheet. `printdesign.PaperOptions` lets users choose
+  the paper of a document, and `Option.When` asks an option only when another one has a value. See
+  [docs/printing.md](docs/printing.md).
 - **Looks, languages and pages of one's own for `pkg/landing`.** `Page.Theme` picks one of six looks (`landing.Themes`),
   `Page.Parts` which parts are on the page and in which order, and `Page.Lang` its own words in English, Sinhala, Tamil or
   Arabic. `Page.About` and `Page.Photos` are new parts.
@@ -249,9 +276,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A payment sandbox that is down no longer looks like refused keys.** `paymenttest.Sandbox` skips the test on a timeout
-  or a gateway error such as 522, with a warning on the workflow run. Refused keys and checkouts still fail.
+- **A payment sandbox that is down no longer looks like refused keys.** `paymenttest.Sandbox` skips the test on a timeout,
+  a gateway error such as 522 or the provider's own "temporarily unavailable" page, with a warning on the workflow run. Refused keys and checkouts still fail.
   `paymenttest.Unreachable` tells the two apart.
+- `pkg/signing`: a document keeps its own writing direction. An English one on an Arabic page had its full stops and numbers at
+  the wrong end.
+- `mail.SMTPDriver.Send` no longer reports a failure when the server took the message and then closed the connection early.
+- **Pages with `flutter.Options.Offline` reloaded by themselves from the second visit on**, without end with two tabs open on a
+  slow connection. `ServeWeb` renamed `serviceWorkerSettings` in Flutter's loader as well as in the page's call to it, so
+  Flutter's own service worker still replaced the offline worker and reloaded the open pages.
 - **Bold words in the support chat.** The assistant's answers showed `**bold**` with the stars; the widget now shows the
   words in bold. The rest of an answer is still plain text.
 - **Stripe: refunding a period of a subscription that Stripe runs** failed, because the driver looked for a checkout

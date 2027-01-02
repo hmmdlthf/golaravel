@@ -31,3 +31,25 @@ for the domain itself. Endings such as `.com.lk` and `.co.uk` are known.
 one half each. Problems are worded for the customer, and `Invalid` errors answer HTTP 422.
 
 In GoFilament, `infolists.DomainSetup` shows the records with copy buttons.
+
+## What each domain opens
+
+A customer with several domains may want the website on `example.com` and the admin panel on `erp.example.com` only. Store a
+`Serves` with each domain (`ServesAll`, `ServesSite` or `ServesAdmin`; "" is everything), and name your app's paths once:
+
+```go
+var areas = customdomain.Areas{
+	Site:  []string{"/", "/shop", "/account"},
+	Admin: []string{"/app", "/billing"},
+	Both:  []string{"/app/print/invoice"}, // links customers open
+}
+
+serves, err := customdomain.ParseServes(input) // an Invalid error for anything else
+if !serves.Opens(areas.Of(r.URL.Path)) {
+	// not on this domain: answer 404, or send them to the domain that has it
+}
+```
+
+An entry covers everything below it, `"/"` is the home page alone, the longest entry wins, and a path in no list opens
+everywhere. Keep one address that always opens everything, such as the one your app gives each customer, so that nobody can
+lock themselves out of the admin panel.
