@@ -243,7 +243,8 @@ func (b *Book) Kind(id string) (Kind, bool) {
 	return Kind{}, false
 }
 
-func (b *Book) zone(ctx context.Context, owner string) *time.Location {
+// Zone is the time zone of an owner.
+func (b *Book) Zone(ctx context.Context, owner string) *time.Location {
 	if b.o.Zone != nil {
 		if z := b.o.Zone(ctx, owner); z != nil {
 			return z

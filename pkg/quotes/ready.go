@@ -139,6 +139,15 @@ type From struct {
 // Start writes a new quotation from another one. It has its own number and
 // no last day, needs its own approvals, and keeps the private note out.
 func (s *Quotes) Start(ctx context.Context, owner string, f From, by approval.Person) (*Quote, error) {
+	n, err := s.Draft(ctx, owner, f)
+	if err != nil {
+		return nil, err
+	}
+	return s.Save(ctx, owner, *n, by)
+}
+
+// Draft is what Start would save, for a form to start with.
+func (s *Quotes) Draft(ctx context.Context, owner string, f From) (*Quote, error) {
 	n := Quote{Customer: f.Customer, Data: f.Data}
 	switch {
 	case f.Quote != "":
@@ -165,5 +174,9 @@ func (s *Quotes) Start(ctx context.Context, owner string, f From, by approval.Pe
 			return nil, err
 		}
 	}
-	return s.Save(ctx, owner, n, by)
+	n.Lines = slices.Clone(n.Lines)
+	for i := range n.Lines {
+		n.Lines[i].Picked = false
+	}
+	return &n, nil
 }

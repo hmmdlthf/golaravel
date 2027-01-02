@@ -432,7 +432,7 @@ func (b *Book) Finish(ctx context.Context, owner, id, by string) (*Document, err
 		return nil, err
 	}
 	now := b.o.Now()
-	today := now.In(b.zone(ctx, owner))
+	today := now.In(b.Zone(ctx, owner))
 	if d.Date == "" {
 		d.Date = today.Format(time.DateOnly)
 	}
@@ -797,7 +797,7 @@ var aboveTemplate = template.Must(template.New("").Parse(`<style>
 // or "".
 func (b *Book) Page(ctx context.Context, owner string, d *Document, from, check string) (*signing.Document, error) {
 	out := &signing.Document{Title: strings.TrimSpace(d.Number + " " + d.Title), Body: d.Body, From: from, Plain: true, State: signing.Reading,
-		Zone: b.zone(ctx, owner), AskRole: true}
+		Zone: b.Zone(ctx, owner), AskRole: true}
 	v := struct{ Number, Date, To, Title, Void string }{d.Number, LongDay(d.Date), d.To, d.Title, ""}
 	switch d.State {
 	case Draft, Waiting:

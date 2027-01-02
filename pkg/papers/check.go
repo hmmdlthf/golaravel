@@ -124,7 +124,7 @@ func (b *Book) Check(code func(*http.Request) string, name func(ctx context.Cont
 				v.Head, v.About = "This document is no longer valid", "It was cancelled by who issued it."
 			case d.State != Issued:
 				v.Head, v.About = "This document is being changed", "The copy you have may be out of date. Ask for the new one."
-			case d.Until != "" && b.o.Now().In(b.zone(r.Context(), owner)).Format(time.DateOnly) > d.Until:
+			case d.Until != "" && b.o.Now().In(b.Zone(r.Context(), owner)).Format(time.DateOnly) > d.Until:
 				v.Head, v.About = "This document has run out", "It was issued here, but its last day is over."
 			default:
 				v.Good, v.Head, v.About = true, "This document is real", "Compare what is here with your copy."
