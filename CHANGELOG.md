@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Users make their own reports: `pkg/reporting`.** They choose columns, up to three levels of groups, totals and filters,
+  save that as a template and run it for a period. Reports are made in a queue in the database, one at a time per customer,
+  with limits on how many, how long and how many rows. Results are kept and can be opened again. See
+  [docs/reporting.md](docs/reporting.md).
 - **Customers send from their own email account: `pkg/mailboxes`.** Each owner types its mailbox once (Gmail, Microsoft 365,
   Zoho or any SMTP server) and messages with `mail.Message.Owner` go out from it. Without one, or when it stops working, the
   app's account sends them in the owner's name. See [docs/mailboxes.md](docs/mailboxes.md).

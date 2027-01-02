@@ -328,3 +328,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 
 54. **[Customers' Own Email Accounts (pkg/mailboxes)](./mailboxes.md)**
    - Each shop or partner sends from its own mailbox; the app's account helps out when there is none or it fails
+
+55. **[Reports People Make Themselves (pkg/reporting)](./reporting.md)**
+   - Templates with columns, groups, totals and filters, over the sources you declare
+   - Made in a queue that is fair between customers; results are kept and can be opened again
