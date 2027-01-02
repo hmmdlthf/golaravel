@@ -39,6 +39,13 @@ func TestEverySealStartsReady(t *testing.T) {
 		for _, logo := range []bool{false, true} {
 			s := brandkit.NewSeal(k.Value, b)
 			s.Logo = logo
+			if k.Value == brandkit.PictureSeal {
+				s.Size = 40
+				var err error
+				if s.Picture, err = brandkit.SealPicture(b.Logo); err != nil {
+					t.Fatal(err)
+				}
+			}
 			p, err := s.Draw(b)
 			if err != nil {
 				t.Errorf("%s: %v", k.Value, err)

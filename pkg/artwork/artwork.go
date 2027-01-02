@@ -73,6 +73,30 @@ func (p *Page) Fill(path Path, color string) {
 	}
 }
 
+// Blend fills a rectangle with a colour that turns into another from left to
+// right.
+func (p *Page) Blend(x, y, w, h float64, from, to string) {
+	const steps = 96
+	for i := range steps {
+		// each one reaches under the next, so there are no seams
+		at := w * float64(i) / steps
+		p.Fill(Rect(x+at, y, min(w-at, w*2/steps), h), Mix(from, to, float64(i)/(steps-1)))
+	}
+}
+
+// Turn rotates what is drawn so far clockwise around cx, cy, in degrees.
+// Pictures only move: they stay upright.
+func (p *Page) Turn(degrees, cx, cy float64) {
+	for i, it := range p.items {
+		if it.pic != nil {
+			c := Path{{op: moveTo, p: [3]pt{{it.box.x + it.box.w/2, it.box.y + it.box.h/2}}}}.Turn(degrees, cx, cy)[0].p[0]
+			p.items[i].box.x, p.items[i].box.y = c.x-it.box.w/2, c.y-it.box.h/2
+			continue
+		}
+		p.items[i].path = it.path.Turn(degrees, cx, cy)
+	}
+}
+
 // Place copies the drawing of another page, with its top left corner at x, y.
 func (p *Page) Place(other *Page, x, y float64) { p.place(other, x, y, false) }
 
@@ -267,6 +291,22 @@ func parseColor(s string) (rgb, error) {
 
 // ValidColor reports whether s is a colour a page can be drawn in.
 func ValidColor(s string) bool { _, err := parseColor(s); return err == nil }
+
+// Mix is the colour between two others: share 0 is a, 1 is b. A colour that
+// can't be read gives the other one.
+func Mix(a, b string, share float64) string {
+	x, errA := parseColor(a)
+	y, errB := parseColor(b)
+	if errA != nil {
+		return b
+	}
+	if errB != nil {
+		return a
+	}
+	share = max(0, min(1, share))
+	mix := func(p, q uint8) uint8 { return uint8(math.Round(float64(p) + (float64(q)-float64(p))*share)) }
+	return rgb{mix(x.r, y.r), mix(x.g, y.g), mix(x.b, y.b)}.String()
+}
 
 // ReadableOn is black or white, whichever is easier to read on color.
 func ReadableOn(color string) string {

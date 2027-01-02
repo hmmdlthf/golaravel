@@ -11,10 +11,12 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/hmmdlthf/golaravel/pkg/brandkit"
 	"github.com/hmmdlthf/golaravel/pkg/storage"
 )
 
@@ -243,5 +245,48 @@ func TestPaper(t *testing.T) {
 	}
 	if rec := e.get(strings.Replace(link, "application%2Fpdf", "text%2Fhtml", 1)); rec.Code != http.StatusForbidden {
 		t.Errorf("a changed file link: %d", rec.Code)
+	}
+}
+
+func TestPageOnLetterhead(t *testing.T) {
+	e := newEnv(t, Choice)
+	b := brandkit.Business{Name: "Acme", CompanyNo: "PV 1", Phone: "011 234", Address: "1 Lake Road, Colombo"}
+	sheet, err := brandkit.NewHeader(b).Sheet(b, "Agreement")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ink, err := Ink(scribble(t, color.White))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seal, err := brandkit.NewSeal(brandkit.CompanySeal, b).Draw(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	png, err := seal.PNG(200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	e.doc.Body += strings.Repeat("\n\n1.2 A clause that says what both sides promise each other, long enough for two lines of the paper.", 40)
+	e.doc.Sheet = sheet
+	e.doc.Parties[0] = Party{Label: "For Acme", Signatures: []*Signature{{Way: Saved, Name: "Dana Perera", Role: "Director", Image: ink, At: at, IP: "9.9.9.9"}, {Name: "Sam Silva", Role: "Secretary"}},
+		Stamps: []Stamp{{Name: "Company seal", Image: png, Width: 38}}}
+	w := httptest.NewRecorder()
+	e.site.ServeHTTP(w, httptest.NewRequest(http.MethodGet, e.site.Link("", Ref{ID: "a1", Scope: "shop"}, time.Hour), nil))
+	page := w.Body.String()
+	for _, want := range []string{`class="lh-head"`, "@page:first", "Dana Perera", "Sam Silva", `alt="Company seal"`, `id="byhand"`, "Signed electronically"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q on the page", want)
+		}
+	}
+	if strings.Contains(page, `class="from"`) || strings.Contains(page, "9.9.9.9") || strings.Contains(page, "ZgotmplZ") {
+		t.Error("the plain name, or an address, is on the page")
+	}
+	if Choice.Allows(Saved) || Electronic.Allows(Saved) {
+		t.Error("a page must not take a saved signature")
+	}
+	if out := os.Getenv("SIGNING_OUT"); out != "" {
+		_ = os.WriteFile(out, w.Body.Bytes(), 0o600)
 	}
 }

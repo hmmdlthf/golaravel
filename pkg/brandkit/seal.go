@@ -21,6 +21,7 @@ const (
 	DirectorSeal  = "director"  // a director or manager signs over it
 	AddressStamp  = "address"   // name, address and phone
 	WordStamp     = "word"      // Paid, Received, Approved, with a date
+	PictureSeal   = "picture"   // one the business already has, as a picture
 )
 
 // SealKinds are the kinds with a label for forms.
@@ -31,6 +32,7 @@ var SealKinds = []Choice{
 	{DirectorSeal, "Director or manager seal"},
 	{AddressStamp, "Address stamp"},
 	{WordStamp, "Paid, Received or another word"},
+	{PictureSeal, "Upload a seal you already have"},
 }
 
 // The shapes of a seal.
@@ -72,6 +74,43 @@ type Seal struct {
 	Date string `json:"date,omitempty"`
 	// Logo puts the logo in the middle, in the colour of the seal.
 	Logo bool `json:"logo,omitempty"`
+	// Picture is a PictureSeal, a PNG from SealPicture.
+	Picture []byte `json:"picture,omitempty"`
+}
+
+// SealPicture prepares a photo or scan of a seal: a PNG of at most 900
+// pixels, cut to the ink, with its white background cleared, so that it can
+// go over a signature.
+func SealPicture(data []byte) ([]byte, error) {
+	bad := &FieldError{"picture", "This picture can't be read. Upload a PNG, JPEG or WebP"}
+	img, err := imaging.DecodeBytes(data, imaging.Limits{})
+	if err != nil {
+		return nil, bad
+	}
+	small := imaging.Resize(img, 900, 900, imaging.Fit)
+	at := small.Bounds()
+	out := image.NewNRGBA(image.Rect(0, 0, at.Dx(), at.Dy()))
+	ink := image.Rectangle{}
+	for y := range at.Dy() {
+		for x := range at.Dx() {
+			c := color.NRGBAModel.Convert(small.At(at.Min.X+x, at.Min.Y+y)).(color.NRGBA)
+			// the paper is light and has little colour: clear it, softly at the edges
+			light := int(min(c.R, c.G, c.B))
+			if light > 200 {
+				c.A = uint8(int(c.A) * max(0, 240-light) / 40)
+			}
+			out.SetNRGBA(x, y, c)
+			if c.A > 40 {
+				ink = ink.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	if ink.Empty() || ink.Dx() < 20 || ink.Dy() < 10 {
+		return nil, &FieldError{"picture", "There is no seal to see on this picture"}
+	}
+	var b bytes.Buffer
+	err = png.Encode(&b, out.SubImage(ink))
+	return b.Bytes(), err
 }
 
 // NewSeal is a design of the kind to start from.
@@ -104,6 +143,19 @@ func (s Seal) Clean(b Business) (Seal, error) {
 	if !has(SealKinds, s.Kind) {
 		return s, &FieldError{"kind", "Choose what kind of seal this is"}
 	}
+	if s.Kind == PictureSeal {
+		if s.Size == 0 {
+			s.Size = 40
+		}
+		if s.Size < MinSealSize || s.Size > MaxSealSize {
+			return s, &FieldError{"size", "A seal is between 20 and 80 millimetres wide"}
+		}
+		if _, err := imaging.DecodeBytes(s.Picture, imaging.Limits{}); err != nil {
+			return s, &FieldError{"picture", "Upload a picture of the seal"}
+		}
+		return Seal{Kind: s.Kind, Size: s.Size, Picture: s.Picture}, nil
+	}
+	s.Picture = nil
 	if s.Shape == "" {
 		s.Shape = NewSeal(s.Kind, b).Shape
 	}
@@ -155,6 +207,17 @@ func (s Seal) Draw(b Business) (*artwork.Page, error) {
 	s, err := s.Clean(b)
 	if err != nil {
 		return nil, err
+	}
+	if s.Kind == PictureSeal {
+		img, err := imaging.DecodeBytes(s.Picture, imaging.Limits{})
+		if err != nil {
+			return nil, err
+		}
+		w := float64(s.Size)
+		h := w * float64(img.Bounds().Dy()) / float64(img.Bounds().Dx())
+		p := artwork.New(w, h)
+		p.Image(s.Picture, 0, 0, w, h, artwork.Contain)
+		return p, p.Err()
 	}
 	if s.Shape == Rectangle {
 		return s.rectangle(b)

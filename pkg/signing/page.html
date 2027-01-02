@@ -34,6 +34,11 @@ main{max-width:820px;margin:0 auto;padding:16px 12px 64px}
 .line b{flex:none;font-weight:400;color:#4b5563}
 .line span{flex:1;min-height:1.5em;overflow-wrap:anywhere}
 .blank span{border-bottom:1px dotted #6b7280}
+.ink{position:relative}
+.sigs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:24px 32px}
+.stamps{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:12px}
+.stamps img{max-width:100%;height:auto}
+.end{margin-top:28px;break-inside:avoid}
 .trace{color:#4b5563;font-size:.82rem;margin:4px 0 0}
 .code{margin-top:32px;padding-top:10px;border-top:1px solid #d1d5db;color:#4b5563;font-size:.8rem;overflow-wrap:anywhere}
 .copies{margin-top:20px}
@@ -62,12 +67,14 @@ button,.button{display:inline-flex;align-items:center;justify-content:center;min
 button[disabled]{opacity:.6;cursor:progress}
 :focus-visible{outline:3px solid var(--brand);outline-offset:2px}
 [hidden]{display:none!important}
-@page{size:A4;margin:18mm 18mm 20mm;@bottom-left{content:"{{.Code}}";font:9pt sans-serif;color:#555}@bottom-right{content:counter(page) " / " counter(pages);font:9pt sans-serif;color:#555}}
+{{if .Paper}}{{.SheetCSS}}{{else}}@page{size:A4;margin:18mm 18mm 20mm;@bottom-left{content:"{{.Code}}";font:9pt sans-serif;color:#555}@bottom-right{content:counter(page) " / " counter(pages);font:9pt sans-serif;color:#555}}{{end}}
 @media print{
+.byhand .ink>*,.byhand .stamps,.byhand .when span,.byhand .trace{visibility:hidden}
+
 body{background:#fff;font-size:10.5pt;line-height:1.5}
 .bar,.note,.sign,.copies{display:none!important}
 main{max-width:none;padding:0}
-.paper{border:0;padding:0 1px}
+.paper{border:0{{if not .Paper}};padding:0 1px{{end}}}
 .paper h2,.paper h3{break-after:avoid}
 .paper tr,.paper li{break-inside:avoid}
 p{orphans:3;widows:3}
@@ -78,29 +85,34 @@ p{orphans:3;widows:3}
 {{with .Back}}<a class="button quiet" href="{{.}}">Back</a>{{end}}
 <strong translate="no">{{.Title}}</strong>
 <button type="button" id="print" hidden>Print or save as PDF</button>
+{{if .ByHand}}<button type="button" id="byhand" hidden>Print to sign by hand</button>{{end}}
 {{if .CanSign}}<a class="button main" href="#sign">Sign</a>{{end}}
 </header>
 <main>
 {{if eq .State "done"}}<p class="note good" role="status">This document is signed. Print it or save it as a PDF to keep a copy.</p>
 {{else if eq .State "checking"}}<p class="note wait" role="status">We have your signed copy. We check it and then let you know.</p>{{end}}
 {{with .Note}}<p class="note wait">{{.}}</p>{{end}}
-<article class="paper">
-<p class="from" translate="no">{{.From}}</p>
+<article class="paper{{if .Paper}} lh{{end}}">
+{{if .Paper}}{{.Paper.Behind}}{{.Paper.Head}}<div class="lh-in">{{else}}<p class="from" translate="no">{{.From}}</p>{{end}}
+{{.Start}}
 <div class="body" translate="no" dir="auto">{{.Body}}</div>
 {{with .Version}}<p class="version">{{.}}</p>{{end}}
 {{if .Parties}}<section class="sides" aria-label="Signatures">
 {{range .Parties}}<div class="side"><h3>{{.Label}}</h3>
-{{if .Signed}}<div class="ink">{{if .Image}}<img src="{{.Image}}" alt="Signature of {{.Name}}">{{else if .Typed}}<span class="typed" translate="no">{{.Name}}</span>{{else if .Paper}}<span>Signed on paper</span>{{end}}</div>
+<div class="sigs">{{range .Signatures}}<div>{{if .Signed}}<div class="ink">{{if .Image}}<img src="{{.Image}}" alt="Signature of {{.Name}}">{{else if .Typed}}<span class="typed" translate="no">{{.Name}}</span>{{else if .Paper}}<span>Signed on paper</span>{{end}}</div>
 <p class="line"><b>Name:</b><span translate="no">{{.Name}}</span></p>
 {{with .Role}}<p class="line"><b>Position:</b><span translate="no">{{.}}</span></p>{{end}}
-<p class="line"><b>Date:</b><span translate="no">{{.When}}</span></p>
-<p class="trace">{{.How}}{{with .Trace}}<span translate="no"> · IP {{.}}</span>{{end}}</p>
+<p class="line when"><b>Date:</b><span translate="no">{{.When}}</span></p>
+{{if .How}}<p class="trace">{{.How}}{{with .Trace}}<span translate="no"> · IP {{.}}</span>{{end}}</p>{{end}}
 {{else}}<div class="ink"></div>
-<p class="line blank"><b>Name:</b><span></span></p>
-<p class="line blank"><b>Position:</b><span></span></p>
-<p class="line blank"><b>Date:</b><span></span></p>{{end}}</div>
+<p class="line{{if not .Name}} blank{{end}}"><b>Name:</b><span translate="no">{{.Name}}</span></p>
+<p class="line{{if not .Role}} blank{{end}}"><b>Position:</b><span translate="no">{{.Role}}</span></p>
+<p class="line blank"><b>Date:</b><span></span></p>{{end}}</div>{{end}}</div>
+{{if .Stamps}}<div class="stamps">{{range .Stamps}}<img src="{{.Image}}" alt="{{.Name}}" style="width:{{.Width}}">{{end}}</div>{{end}}</div>
 {{end}}</section>{{end}}
-<p class="code"><span>Document code</span> <span translate="no">{{.Code}}</span></p>
+{{with .End}}<div class="end">{{.}}</div>{{end}}
+{{if not .Plain}}<p class="code"><span>Document code</span> <span translate="no">{{.Code}}</span></p>{{end}}
+{{if .Paper}}</div>{{.Paper.Foot}}{{end}}
 </article>
 {{if .Copies}}<section class="copies"><h2>The signed copy</h2>
 {{range .Copies}}{{if .Picture}}<a href="{{.URL}}" target="_blank" rel="noopener"><img src="{{.URL}}" alt="{{.Name}}" loading="lazy"></a>{{else}}<p><a class="button" href="{{.URL}}" target="_blank" rel="noopener" translate="no">{{.Name}}</a></p>{{end}}
@@ -137,6 +149,8 @@ p{orphans:3;widows:3}
 (function(){
 var $=function(id){return document.getElementById(id)}
 var print=$('print');print.hidden=false;print.onclick=function(){window.print()}
+var hand=$('byhand');if(hand){hand.hidden=false;hand.onclick=function(){document.body.classList.add('byhand');window.print()}
+window.addEventListener('afterprint',function(){document.body.classList.remove('byhand')})}
 var form=$('form');if(!form)return
 function way(){var r=form.querySelector('[name=way]:checked')||form.querySelector('[name=way]');return r.value}
 var pad=$('pad'),strokes=[],now=null

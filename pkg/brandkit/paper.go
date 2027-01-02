@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/hmmdlthf/golaravel/pkg/artwork"
@@ -495,26 +496,47 @@ func CardSheet(front, back *artwork.Page) []*artwork.Page {
 // LetterheadDOCX is a Word file to write letters in: the letterhead sits
 // behind the text of every page.
 func LetterheadDOCX(page *artwork.Page) ([]byte, error) {
-	picture, err := page.PNG(220)
-	if err != nil {
-		return nil, err
-	}
+	return docx([]*artwork.Page{page}, 48, 20, 28)
+}
+
+// docx is a Word file with pages[0] behind the text of every page, or of the
+// first one when there is a second for the rest.
+func docx(pages []*artwork.Page, top, side, bottom float64) ([]byte, error) {
+	page := pages[0]
 	const emu = 36000 // per mm
 	twip := func(mm float64) int { return int(mm*1440/25.4 + 0.5) }
 	w, h := int(page.W*emu), int(page.H*emu)
 	head := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n"
 	const ns = ` xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`
 	const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
-	files := []struct{ name, body string }{
-		{"[Content_Types].xml", head + `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>`},
-		{"_rels/.rels", head + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="` + rel + `officeDocument" Target="word/document.xml"/></Relationships>`},
-		{"word/_rels/document.xml.rels", head + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="` + rel + `header" Target="header1.xml"/></Relationships>`},
-		{"word/_rels/header1.xml.rels", head + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="` + rel + `image" Target="media/letterhead.png"/></Relationships>`},
-		{"word/header1.xml", head + fmt.Sprintf(`<w:hdr%s xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="%d" cy="%d"/><wp:wrapNone/><wp:docPr id="1" name="Letterhead"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Letterhead"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p></w:hdr>`, ns, w, h, w, h)},
-		{"word/document.xml", head + fmt.Sprintf(`<w:document%s><w:body><w:p/><w:sectPr><w:headerReference w:type="default" r:id="rId1"/><w:pgSz w:w="%d" w:h="%d"/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`,
-			ns, twip(page.W), twip(page.H), twip(48), twip(20), twip(28), twip(20))},
-		{"word/media/letterhead.png", string(picture)},
+	types, rels, refs, title := "", "", "", ""
+	var files []struct{ name, body string }
+	add := func(name, body string) { files = append(files, struct{ name, body string }{name, body}) }
+	for i, p := range pages {
+		picture, err := p.PNG(220)
+		if err != nil {
+			return nil, err
+		}
+		n, no, kind := i+1, "", "default"
+		if i > 0 {
+			no = strconv.Itoa(n)
+		}
+		if len(pages) > 1 && i == 0 {
+			kind, title = "first", "<w:titlePg/>"
+		}
+		types += fmt.Sprintf(`<Override PartName="/word/header%d.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>`, n)
+		rels += fmt.Sprintf(`<Relationship Id="rId%d" Type="%sheader" Target="header%d.xml"/>`, n, rel, n)
+		refs += fmt.Sprintf(`<w:headerReference w:type="%s" r:id="rId%d"/>`, kind, n)
+		add(fmt.Sprintf("word/_rels/header%d.xml.rels", n), head+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="`+rel+fmt.Sprintf(`image" Target="media/letterhead%s.png"/></Relationships>`, no))
+		add(fmt.Sprintf("word/header%d.xml", n), head+fmt.Sprintf(`<w:hdr%s xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="%d" cy="%d"/><wp:wrapNone/><wp:docPr id="1" name="Letterhead"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Letterhead"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p></w:hdr>`, ns, w, h, w, h))
+		add(fmt.Sprintf("word/media/letterhead%s.png", no), string(picture))
 	}
+	add("[Content_Types].xml", head+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>`+types+`</Types>`)
+	add("_rels/.rels", head+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="`+rel+`officeDocument" Target="word/document.xml"/></Relationships>`)
+	add("word/_rels/document.xml.rels", head+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+rels+`</Relationships>`)
+	add("word/document.xml", head+fmt.Sprintf(`<w:document%s><w:body><w:p/><w:sectPr>%s<w:pgSz w:w="%d" w:h="%d"/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="0" w:footer="0" w:gutter="0"/>%s</w:sectPr></w:body></w:document>`,
+		ns, refs, twip(page.W), twip(page.H), twip(top), twip(side), twip(bottom), twip(side), title))
+	files = append(files[len(pages)*3:], files[:len(pages)*3]...) // the types first, as Word writes them
 	var b bytes.Buffer
 	z := zip.NewWriter(&b)
 	for _, f := range files {
@@ -526,7 +548,7 @@ func LetterheadDOCX(page *artwork.Page) ([]byte, error) {
 			return nil, err
 		}
 	}
-	err = z.Close()
+	err := z.Close()
 	return b.Bytes(), err
 }
 

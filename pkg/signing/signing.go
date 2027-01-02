@@ -68,6 +68,9 @@ const (
 	Typed Way = "typed"
 	// Paper: on paper, and sent as photos or a scan.
 	Paper Way = "paper"
+	// Saved: with a signature the person keeps in the app, put there by the
+	// app with their permission. No Rule lets a page take it.
+	Saved Way = "saved"
 )
 
 // Label names the way.
@@ -79,6 +82,8 @@ func (w Way) Label() string {
 		return "Typed name"
 	case Paper:
 		return "Signed on paper"
+	case Saved:
+		return "Signed electronically"
 	}
 	return string(w)
 }
@@ -165,6 +170,16 @@ type Signature struct {
 	IP        string    `json:"ip,omitempty"`
 	UserAgent string    `json:"user_agent,omitempty"`
 	At        time.Time `json:"at"`
+}
+
+// Stamp is a seal or a rubber stamp printed on a document.
+type Stamp struct {
+	// Name says what it is, such as "Company seal".
+	Name string `json:"name"`
+	// Image is a PNG with a clear background, and Width its size on paper in
+	// millimetres.
+	Image []byte  `json:"image"`
+	Width float64 `json:"width,omitempty"`
 }
 
 const (

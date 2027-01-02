@@ -328,3 +328,5 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 
 54. **[Customers' Own Email Accounts (pkg/mailboxes)](./mailboxes.md)**
    - Each shop or partner sends from its own mailbox; the app's account helps out when there is none or it fails
+55. **[Letters, Resolutions and Agreements (pkg/papers)](./papers.md)**
+   - Saved signatures and seals, who signs what, numbers, ready-made texts and a page to check a document

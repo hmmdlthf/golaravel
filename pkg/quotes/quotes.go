@@ -94,9 +94,18 @@ type Line struct {
 	List int64 `json:"list,omitempty"`
 	// Note is what the customer said about it, or what is included.
 	Note string `json:"note,omitempty"`
+	// Every is how many months one payment covers: 0 is paid once, 1 each
+	// month, 12 each year.
+	Every int `json:"every,omitempty"`
+	// Optional is an extra that only counts when the customer picked it.
+	Optional bool `json:"optional,omitempty"`
+	Picked   bool `json:"picked,omitempty"`
 	// Data is the app's, such as the choices that were picked.
 	Data json.RawMessage `json:"data,omitempty"`
 }
+
+// Counts says the line is part of what the customer pays.
+func (l Line) Counts() bool { return !l.Optional || l.Picked }
 
 // Amount is what the line comes to.
 func (l Line) Amount() int64 { return times(l.Quantity, l.Price) }
@@ -111,6 +120,17 @@ type Extra struct {
 	Name     string `json:"name"`
 	Amount   int64  `json:"amount"`
 	Included bool   `json:"included,omitempty"`
+	// Every is for an amount on the lines paid every so many months.
+	Every int `json:"every,omitempty"`
+}
+
+// Section is a text of the quotation, such as what is included or the
+// terms. Body is Markdown.
+type Section struct {
+	Title string `json:"title,omitempty"`
+	Body  string `json:"body"`
+	// Below puts it under the prices.
+	Below bool `json:"below,omitempty"`
 }
 
 // State is where a quotation stands.
@@ -144,6 +164,9 @@ type Made struct {
 	Kind   string `json:"kind,omitempty"` // the app's
 	ID     string `json:"id"`
 	Number string `json:"number"`
+	// Also is what else it became, such as a contract for what is paid every
+	// month.
+	Also []Made `json:"also,omitempty"`
 }
 
 // Quote is a request for a quotation, and what was written for it.
@@ -156,6 +179,14 @@ type Quote struct {
 	Request *Request `json:"request,omitempty"`
 	// Data is the app's, such as the branch.
 	Data json.RawMessage `json:"data,omitempty"`
+
+	// Title says what it is for. Optional.
+	Title    string    `json:"title,omitempty"`
+	Sections []Section `json:"sections,omitempty"`
+	// Head is the app's id of the letterhead ("": the usual one), and Placed
+	// of the signatures and seals that are on it (Options.Sign).
+	Head   string `json:"head,omitempty"`
+	Placed string `json:"placed,omitempty"`
 
 	Lines  []Line  `json:"lines"`
 	Extras []Extra `json:"extras,omitempty"`
@@ -179,6 +210,11 @@ type Quote struct {
 	Answer     string     `json:"answer,omitempty"`
 	AnsweredBy string     `json:"answered_by,omitempty"`
 	AnsweredAt *time.Time `json:"answered_at,omitempty"`
+	// Ink is the signature they drew with a yes, a PNG. Paper is the app's
+	// path of a copy they signed by hand, and RecordedBy who kept it.
+	Ink        []byte `json:"ink,omitempty"`
+	Paper      string `json:"paper,omitempty"`
+	RecordedBy string `json:"recorded_by,omitempty"`
 	// Made is what it became, and Problem why that didn't work yet.
 	Made    *Made  `json:"made,omitempty"`
 	Problem string `json:"problem,omitempty"`
@@ -215,24 +251,70 @@ func (q *Quote) Open(today string) bool {
 	return !slices.Contains([]State{Accepted, Declined, Closed, Expired}, q.State(today))
 }
 
-// Total is what the customer pays.
-func (q *Quote) Total() int64 {
-	n := q.Net()
+// Total is what the customer pays once. See TotalEvery for the rest.
+func (q *Quote) Total() int64 { return q.TotalEvery(0) }
+
+// Net is what the lines that are paid once come to.
+func (q *Quote) Net() int64 { return q.NetEvery(0) }
+
+// TotalEvery is what the customer pays every so many months, 0 for once.
+func (q *Quote) TotalEvery(months int) int64 {
+	n := q.NetEvery(months)
 	for _, e := range q.Extras {
-		if !e.Included {
+		if !e.Included && e.Every == months {
 			n += e.Amount
 		}
 	}
 	return n
 }
 
-// Net is what the lines come to.
-func (q *Quote) Net() int64 {
+// NetEvery is TotalEvery without the extras on top.
+func (q *Quote) NetEvery(months int) int64 {
 	var n int64
 	for _, l := range q.Lines {
-		n += l.Amount()
+		if l.Counts() && l.Every == months {
+			n += l.Amount()
+		}
 	}
 	return n
+}
+
+// Periods are the Every of the lines that count, the shortest first. 0 is
+// among them when something is paid once.
+func (q *Quote) Periods() []int {
+	var out []int
+	for _, l := range q.Lines {
+		if l.Counts() && !slices.Contains(out, l.Every) {
+			out = append(out, l.Every)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Worth is what the quotation is about, for the limits of an approval: what
+// is paid once and the first year of the rest, with every extra picked.
+func (q *Quote) Worth() int64 {
+	x := *q
+	x.Lines = slices.Clone(q.Lines)
+	n := int64(0)
+	for i := range x.Lines {
+		l := &x.Lines[i]
+		if l.Optional && !l.Picked {
+			n += l.Amount() * perYear(l.Every)
+		}
+	}
+	for _, m := range x.Periods() {
+		n += x.TotalEvery(m) * perYear(m)
+	}
+	return n
+}
+
+func perYear(months int) int64 {
+	if months <= 0 {
+		return 1
+	}
+	return int64(max(1, 12/months))
 }
 
 // Discount is how many percent the lines with a usual price are below it.
@@ -286,8 +368,14 @@ type Options struct {
 	Tell func(ctx context.Context, owner string, what What, q *Quote)
 	// Location is the owner's time zone. Nil: UTC.
 	Location func(ctx context.Context, owner string) *time.Location
-	Now      func() time.Time
-	Prefix   string // of the numbers; empty: Q-
+	// Sign puts the owner's signatures and seals on a quotation that goes to
+	// the customer, and returns their id for Quote.Placed. Nil: nothing.
+	Sign func(ctx context.Context, owner string, q *Quote) (string, error)
+	// Prices gives the lines today's prices, for a copy of an old quotation.
+	// Nil: a copy keeps its prices.
+	Prices func(ctx context.Context, owner string, lines []Line) ([]Line, error)
+	Now    func() time.Time
+	Prefix string // of the numbers; empty: Q-
 }
 
 // Quotes are the quotations of every owner.
@@ -514,6 +602,8 @@ func checkLines(in []Line, priced bool) ([]Line, error) {
 			return nil, invalid("lines", fmt.Sprintf("check the quantity of line %d", i+1))
 		case l.Price < 0 || l.Price > maxAmount || l.Quantity*float64(l.Price) > maxAmount:
 			return nil, invalid("lines", fmt.Sprintf("check the price of line %d", i+1))
+		case l.Every < 0 || l.Every > 60:
+			return nil, invalid("lines", fmt.Sprintf("check how often line %d is paid", i+1))
 		case len([]rune(l.Note)) > 1000:
 			return nil, invalid("lines", fmt.Sprintf("the note of line %d is too long", i+1))
 		}
@@ -523,6 +613,29 @@ func checkLines(in []Line, priced bool) ([]Line, error) {
 	}
 	if priced && total <= 0 {
 		return nil, invalid("lines", "the quotation must come to more than zero")
+	}
+	return out, nil
+}
+
+const (
+	maxSections = 30
+	maxSection  = 20_000
+)
+
+func checkSections(in []Section) ([]Section, error) {
+	if len(in) > maxSections {
+		return nil, invalid("sections", fmt.Sprintf("use no more than %d texts", maxSections))
+	}
+	var out []Section
+	for _, x := range in {
+		x.Title, x.Body = strings.TrimSpace(x.Title), strings.TrimSpace(x.Body)
+		if x.Title == "" && x.Body == "" {
+			continue
+		}
+		if len([]rune(x.Title)) > 200 || len([]rune(x.Body)) > maxSection {
+			return nil, invalid("sections", "the text "+x.Title+" is too long")
+		}
+		out = append(out, x)
 	}
 	return out, nil
 }
@@ -567,7 +680,7 @@ func (s *Quotes) Ask(ctx context.Context, owner string, r Request) (*Quote, erro
 }
 
 // Save writes a quotation (without ID: one nobody asked for). Customer, Data,
-// Lines, Note, Private and Until are taken from q. One that waits for an
+// Title, Sections, Head, Lines, Note, Private and Until are taken from q. One that waits for an
 // approval, or that the customer has, is taken back: it needs its approvals
 // again and has to be sent again.
 func (s *Quotes) Save(ctx context.Context, owner string, q Quote, by approval.Person) (*Quote, error) {
@@ -608,6 +721,16 @@ func (s *Quotes) Save(ctx context.Context, owner string, q Quote, by approval.Pe
 	if x.Lines, err = checkLines(q.Lines, false); err != nil {
 		return nil, err
 	}
+	for i := range x.Lines {
+		x.Lines[i].Picked = false // that is up to the customer
+	}
+	if x.Title = strings.Join(strings.Fields(q.Title), " "); len([]rune(x.Title)) > 200 {
+		return nil, invalid("title", "use no more than 200 letters")
+	}
+	if x.Sections, err = checkSections(q.Sections); err != nil {
+		return nil, err
+	}
+	x.Head, x.Placed = q.Head, ""
 	if x.Extras, err = s.extras(ctx, owner, x); err != nil {
 		return nil, err
 	}
@@ -671,14 +794,13 @@ func (s *Quotes) Send(ctx context.Context, owner, id string, by approval.Person)
 			}
 			q.Until = ""
 		}
-		q.Approval = set.Approval.Start(by, approval.Subject{Amount: q.Total(), Discount: q.Discount()})
+		q.Approval = set.Approval.Start(by, approval.Subject{Amount: q.Worth(), Discount: q.Discount()})
 		if q.Approval.State() == approval.Waiting {
 			q.Step = Approval
 			s.note(q, by.Name, "Asked for approval: "+q.Approval.Next().Stage.Name)
 			return nil
 		}
-		s.sent(q, by.Name, today, set.Days)
-		return nil
+		return s.sent(ctx, owner, q, by.Name, today, set.Days)
 	})
 	if err != nil {
 		return nil, err
@@ -695,14 +817,21 @@ func (s *Quotes) sentOrNext(ctx context.Context, owner string, q *Quote) {
 	}
 }
 
-func (s *Quotes) sent(q *Quote, by, today string, days int) {
+func (s *Quotes) sent(ctx context.Context, owner string, q *Quote, by, today string, days int) error {
 	now := s.o.Now()
 	q.Step, q.SentAt, q.SentBy, q.SeenAt, q.Offers = Sent, &now, by, nil, q.Offers+1
 	q.Answer, q.AnsweredBy, q.AnsweredAt = "", "", nil
 	if q.Until == "" || q.Auto {
 		q.Until, q.Auto = addDays(today, days), true
 	}
+	if s.o.Sign != nil {
+		var err error
+		if q.Placed, err = s.o.Sign(ctx, owner, q); err != nil {
+			return err
+		}
+	}
 	s.note(q, by, "Sent to the customer: "+plain(q.Total()))
+	return nil
 }
 
 // Approve gives the approval that q waits for. After the last one it goes to
@@ -728,8 +857,7 @@ func (s *Quotes) Approve(ctx context.Context, owner, id string, by approval.Pers
 		if q.Until != "" && q.Until < today {
 			q.Until, q.Auto = "", true // the approval took longer than that
 		}
-		s.sent(q, q.Approval.AskedBy, today, set.Days)
-		return nil
+		return s.sent(ctx, owner, q, q.Approval.AskedBy, today, set.Days)
 	})
 	if err != nil {
 		return nil, err
@@ -815,30 +943,64 @@ func (s *Quotes) answer(ctx context.Context, owner, id string, fn func(q *Quote)
 	})
 }
 
+// Yes is how a customer accepts a quotation.
+type Yes struct {
+	Name string
+	// Ink is the signature they drew, a PNG. Optional.
+	Ink []byte
+	// Extras are the optional lines they picked, by their place in
+	// Quote.Lines.
+	Extras []int
+	// Paper is the app's path of a copy signed by hand, and By the person of
+	// the owner who kept it.
+	Paper, By string
+	// Problem is why the order could not be made: the yes is kept without
+	// it, and Make tries again.
+	Problem string
+}
+
 // Accept is the customer's yes, with the name they typed. It makes the order
 // (Options.Maker). When that fails nothing is changed: use AcceptWith to keep
 // the yes, and Make to try again.
 func (s *Quotes) Accept(ctx context.Context, owner, id, name string) (*Quote, error) {
-	return s.accept(ctx, owner, id, name, func(q *Quote) error { return s.make(ctx, owner, q) })
+	return s.AcceptAs(ctx, owner, id, Yes{Name: name})
 }
 
 // AcceptWith is the customer's yes when the order could not be made, with why.
 func (s *Quotes) AcceptWith(ctx context.Context, owner, id, name, problem string) (*Quote, error) {
-	return s.accept(ctx, owner, id, name, func(q *Quote) error {
-		q.Problem = problem
-		s.note(q, "", with("The order was not made", problem))
-		return nil
-	})
+	return s.AcceptAs(ctx, owner, id, Yes{Name: name, Problem: cmp.Or(problem, "unknown")})
 }
 
-func (s *Quotes) accept(ctx context.Context, owner, id, name string, fn func(q *Quote) error) (*Quote, error) {
+// AcceptAs is Accept with all a customer can say.
+func (s *Quotes) AcceptAs(ctx context.Context, owner, id string, y Yes) (*Quote, error) {
 	q, err := s.answer(ctx, owner, id, func(q *Quote) error {
-		if name = strings.TrimSpace(name); name == "" || len([]rune(name)) > 150 {
+		if y.Name = strings.TrimSpace(y.Name); y.Name == "" || len([]rune(y.Name)) > 150 {
 			return invalid("name", "type your name")
 		}
-		q.Step, q.AnsweredBy, q.Answer = Accepted, name, ""
-		s.note(q, name, "Accepted: "+plain(q.Total()))
-		return fn(q)
+		for _, i := range y.Extras {
+			if i < 0 || i >= len(q.Lines) || !q.Lines[i].Optional {
+				return invalid("extras", "choose from the list")
+			}
+			q.Lines[i].Picked = true
+		}
+		if len(y.Extras) > 0 {
+			var err error
+			if q.Extras, err = s.extras(ctx, owner, q); err != nil {
+				return err
+			}
+		}
+		q.Step, q.AnsweredBy, q.Answer, q.Ink, q.Paper, q.RecordedBy = Accepted, y.Name, "", y.Ink, y.Paper, y.By
+		text := "Accepted: " + plain(q.Total())
+		if y.By != "" {
+			text = "Accepted on paper by " + y.Name + ": " + plain(q.Total())
+		}
+		s.note(q, cmp.Or(y.By, y.Name), text)
+		if y.Problem != "" {
+			q.Problem = y.Problem
+			s.note(q, "", with("The order was not made", y.Problem))
+			return nil
+		}
+		return s.make(ctx, owner, q)
 	})
 	if err != nil {
 		return nil, err
@@ -857,7 +1019,9 @@ func (s *Quotes) make(ctx context.Context, owner string, q *Quote) error {
 	}
 	q.Made, q.Problem = made, ""
 	if made != nil {
-		s.note(q, "", "Became "+made.Number)
+		for _, m := range append([]Made{*made}, made.Also...) {
+			s.note(q, "", "Became "+m.Number)
+		}
 	}
 	return nil
 }
