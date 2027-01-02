@@ -92,7 +92,7 @@ p{orphans:3;widows:3}
 {{if eq .State "done"}}<p class="note good" role="status">This document is signed. Print it or save it as a PDF to keep a copy.</p>
 {{else if eq .State "checking"}}<p class="note wait" role="status">We have your signed copy. We check it and then let you know.</p>{{end}}
 {{with .Note}}<p class="note wait">{{.}}</p>{{end}}
-<article class="paper{{if .Paper}} lh{{end}}">
+<article class="paper{{if .Paper}} lh{{end}}"{{if .Plain}} translate="no"{{end}}>
 {{if .Paper}}{{.Paper.Behind}}{{.Paper.Head}}<div class="lh-in">{{else}}<p class="from" translate="no">{{.From}}</p>{{end}}
 {{.Start}}
 <div class="body" translate="no" dir="auto">{{.Body}}</div>
