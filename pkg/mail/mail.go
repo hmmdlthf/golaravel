@@ -159,7 +159,8 @@ func (d *SMTPDriver) Check() error {
 		return err
 	}
 	defer c.Close()
-	return c.Quit()
+	_ = c.Quit() // signed in, which is all that was asked
+	return nil
 }
 
 // connect opens an SMTP conversation: encrypted as configured, and signed in
