@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **One gate for every notification: `pkg/notification/center`.** A table of notification types says who each one goes to and
+  on which channels: the bell in the app, email, WhatsApp, SMS, push or your own. Owners and people choose for themselves,
+  everybody reads it in their language, and failed messages are tried again. See
+  [docs/notification-center.md](docs/notification-center.md).
+- **`notification.NewWhatsAppCloudDriver`** sends WhatsApp messages and templates through Meta's Cloud API.
 - **Customers send from their own email account: `pkg/mailboxes`.** Each owner types its mailbox once (Gmail, Microsoft 365,
   Zoho or any SMTP server) and messages with `mail.Message.Owner` go out from it. Without one, or when it stops working, the
   app's account sends them in the owner's name. See [docs/mailboxes.md](docs/mailboxes.md).

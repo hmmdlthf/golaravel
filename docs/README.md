@@ -328,3 +328,7 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 
 54. **[Customers' Own Email Accounts (pkg/mailboxes)](./mailboxes.md)**
    - Each shop or partner sends from its own mailbox; the app's account helps out when there is none or it fails
+
+55. **[One Gate for Every Notification (pkg/notification/center)](./notification-center.md)**
+   - A table of notification types: who each one goes to, and on which channels
+   - The bell with read and unread, people's own choices, and messages that are tried again

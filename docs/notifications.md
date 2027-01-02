@@ -2,6 +2,10 @@
 
 GoLaravel provides a unified, multi-channel notification engine inspired by Laravel's notification architecture. A single notification class can deliver across **Email**, **In-App Database Alerts**, **Realtime WebSockets/SSE Broadcasting**, **Slack Webhooks**, and **SMS (Twilio/Log)** either synchronously or asynchronously via background queue workers.
 
+
+> Want people to choose what they are told and where, with a bell, a table of types and retries? Use
+> [one gate for every notification](notification-center.md).
+
 ---
 
 ## 1. Generating Notifications with Artisan
