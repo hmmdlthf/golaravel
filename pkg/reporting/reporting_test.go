@@ -168,14 +168,11 @@ func TestGroupsInGroupsWithEveryRow(t *testing.T) {
 	tpl := a.save(Template{Groups: []Group{{"sold", Month}, {"customer", ""}}, Details: true, Period: Period{Preset: Always},
 		Columns: []Column{{Field: "kind"}, {Field: "amount", Total: Sum}}, Sort: []Sort{{Column: 1, Desc: true}}})
 	_, got := a.result(tpl.ID, Period{}, nil)
-	// two customers with the same name stay apart
-	nobody := []string{">>2026-12|-|-|40", "2026-12|-|CARD|40"}
-	perera := []string{">>2026-12|Perera|-|100", "2026-12|Perera|CASH|100", ">>2026-12|Perera|-|250.5", "2026-12|Perera|CASH|200", "2026-12|Perera|CARD|50.5"}
-	dec := append(append([]string{}, nobody...), perera...)
-	if a.o.Dialect == database.Postgres { // empty comes last there
-		dec = append(append([]string{}, perera...), nobody...)
-	}
-	a.want(got, append([]string{">2026-11|-|-|10", ">>2026-11|Silva_100%|-|10", "2026-11|Silva_100%|CASH|10", ">2026-12|-|-|390.5"}, dec...)...)
+	// two customers with the same name stay apart; the months keep their
+	// order, the customers in them come by their amount
+	a.want(got, ">2026-11|-|-|10", ">>2026-11|Silva_100%|-|10", "2026-11|Silva_100%|CASH|10", ">2026-12|-|-|390.5",
+		">>2026-12|Perera|-|250.5", "2026-12|Perera|CASH|200", "2026-12|Perera|CARD|50.5", ">>2026-12|Perera|-|100", "2026-12|Perera|CASH|100",
+		">>2026-12|-|-|40", "2026-12|-|CARD|40")
 }
 
 func TestDateParts(t *testing.T) {

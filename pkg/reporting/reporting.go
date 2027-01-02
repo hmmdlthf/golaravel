@@ -193,7 +193,8 @@ type Filter struct {
 	Ask bool `json:"ask,omitempty"`
 }
 
-// Sort orders the rows by a column, counted from 0.
+// Sort orders the rows by a column, counted from 0, and the groups around
+// them by their total of it. Groups of dates stay in the order of time.
 type Sort struct {
 	Column int  `json:"column"`
 	Desc   bool `json:"desc,omitempty"`

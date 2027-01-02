@@ -1,10 +1,12 @@
 package reporting
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -405,13 +407,7 @@ func (q *query) totals(n int) string {
 	out := "SELECT " + strings.Join(sel, ", ") + q.where()
 	if n > 0 {
 		out += " GROUP BY " + strings.Join(by, ", ")
-		var order []string
-		if n == len(q.groups) && !q.lists {
-			order = q.order(true, n)
-		} else {
-			order = by
-		}
-		out += " ORDER BY " + strings.Join(order, ", ") + " LIMIT " + strconv.Itoa(q.limit(n == len(q.groups) && !q.lists))
+		out += " ORDER BY " + strings.Join(q.order(true, n), ", ") + " LIMIT " + strconv.Itoa(q.limit(n == len(q.groups) && !q.lists))
 	}
 	return out
 }
@@ -423,8 +419,9 @@ func (q *query) limit(last bool) int {
 	return q.maxRows + 1
 }
 
-// order sorts the last level: the groups around it first, so that they stay
-// together, then what the template says.
+// order sorts one level: the groups around it first, so that they stay
+// together, then what the template says. Dates that have groups or rows in
+// them stay in their own order.
 func (q *query) order(totals bool, n int) []string {
 	var out []string
 	around := n
@@ -440,10 +437,16 @@ func (q *query) order(totals bool, n int) []string {
 	for i := range around {
 		add(i)
 	}
+	inner := n == len(q.groups) && !q.lists
 	for _, s := range q.t.Sort {
+		if totals && !inner && q.groups[n-1].Type.dated() {
+			break
+		}
 		x := q.columns[s.Column].SQL
 		if totals {
-			x = q.total(s.Column)
+			if x = q.total(s.Column); x == "" {
+				continue
+			}
 		} else if q.columns[s.Column].Measure {
 			continue
 		}
@@ -643,11 +646,12 @@ func (q *query) make(ctx context.Context, db Queryer, emit func(Row) error) (res
 	if !q.lists {
 		over = k - 1
 	}
-	heads := make([]map[string][]any, over)
+	heads, place := make([]map[string][]any, over), make([]map[string]int, over)
 	for i := range over {
-		heads[i] = map[string][]any{}
+		heads[i], place[i] = map[string][]any{}, map[string]int{}
 		if err := q.read(ctx, db, q.totals(i+1), i+1, 0, totalTypes, func(l line) error {
 			heads[i][l.keys[i]] = share(l.cells)
+			place[i][l.keys[i]] = len(place[i])
 			return nil
 		}); err != nil {
 			return res, err
@@ -659,12 +663,31 @@ func (q *query) make(ctx context.Context, db Queryer, emit func(Row) error) (res
 	} else {
 		sql = q.totals(k)
 	}
-	last, n := make([]string, over), 0
-	err := q.read(ctx, db, sql, k, 0, types, func(l line) error {
-		if n++; n > q.maxRows {
+	// the rows come by the names of the groups around them; the groups have an
+	// order of their own, which only their totals tell
+	var lines []line
+	if err := q.read(ctx, db, sql, k, 0, types, func(l line) error {
+		if len(lines) == q.maxRows {
 			res.cropped = true
 			return nil
 		}
+		lines = append(lines, l)
+		return nil
+	}); err != nil {
+		return res, err
+	}
+	if over > 0 {
+		slices.SortStableFunc(lines, func(a, b line) int {
+			for i := range over {
+				if c := cmp.Compare(rank(place[i], a.keys[i]), rank(place[i], b.keys[i])); c != 0 {
+					return c
+				}
+			}
+			return 0
+		})
+	}
+	last := make([]string, over)
+	for _, l := range lines {
 		for i := range over {
 			if l.keys[i] == last[i] {
 				continue
@@ -679,11 +702,21 @@ func (q *query) make(ctx context.Context, db Queryer, emit func(Row) error) (res
 			}
 			res.rows++
 			if err := emit(Row{Level: i + 1, Cells: cells}); err != nil {
-				return err
+				return res, err
 			}
 		}
 		res.rows++
-		return emit(Row{Cells: share(l.cells)})
-	})
-	return res, err
+		if err := emit(Row{Cells: share(l.cells)}); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
+}
+
+// rank is a group's place; those without one come last.
+func rank(place map[string]int, key string) int {
+	if n, ok := place[key]; ok {
+		return n
+	}
+	return math.MaxInt
 }
