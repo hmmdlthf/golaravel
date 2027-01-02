@@ -276,6 +276,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A payment sandbox that is down no longer looks like refused keys.** `paymenttest.Sandbox` skips the test on a timeout,
+  a gateway error such as 522 or the provider's own "temporarily unavailable" page, with a warning on the workflow run. Refused keys and checkouts still fail.
+  `paymenttest.Unreachable` tells the two apart.
 - `pkg/signing`: a document keeps its own writing direction. An English one on an Arabic page had its full stops and numbers at
   the wrong end.
 - `mail.SMTPDriver.Send` no longer reports a failure when the server took the message and then closed the connection early.
