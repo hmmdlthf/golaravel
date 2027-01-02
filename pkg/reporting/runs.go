@@ -489,16 +489,16 @@ func (r *Reports) Start(ctx context.Context, owner string, req Request) (Run, er
 		max    int
 		window time.Duration
 		name   string
-	}{{cmp.Or(lim.PerHour, 30), time.Hour, "hour"}, {cmp.Or(lim.PerDay, 150), 24 * time.Hour, "day"}} {
+	}{{cmp.Or(lim.PerHour, 30), time.Hour, "an hour"}, {cmp.Or(lim.PerDay, 150), 24 * time.Hour, "a day"}} {
 		if l.max < 0 {
 			continue
 		}
-		res, err := ratelimit.Hit("reporting:"+r.o.Prefix+l.name+":"+owner, l.max, l.window)
+		res, err := ratelimit.Hit("reporting:"+r.o.Prefix+l.window.String()+":"+owner, l.max, l.window)
 		if err != nil { // the report matters more than the count
 			slog.Warn("reporting: rate limit", "error", err)
 		} else if !res.Allowed {
 			return Run{}, &Busy{RetryAfter: res.RetryAfter,
-				Text: fmt.Sprintf("You can make %d reports in a %s. Try again in %s, or open one that is ready.", l.max, l.name, inWords(res.RetryAfter))}
+				Text: fmt.Sprintf("You can make %d reports in %s. Try again in %s, or open one that is ready.", l.max, l.name, inWords(res.RetryAfter))}
 		}
 	}
 	body, err := json.Marshal(run)
