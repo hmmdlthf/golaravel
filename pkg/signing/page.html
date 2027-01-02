@@ -86,7 +86,7 @@ p{orphans:3;widows:3}
 {{with .Note}}<p class="note wait">{{.}}</p>{{end}}
 <article class="paper">
 <p class="from" translate="no">{{.From}}</p>
-<div class="body" translate="no">{{.Body}}</div>
+<div class="body" translate="no" dir="auto">{{.Body}}</div>
 {{with .Version}}<p class="version">{{.}}</p>{{end}}
 {{if .Parties}}<section class="sides" aria-label="Signatures">
 {{range .Parties}}<div class="side"><h3>{{.Label}}</h3>
