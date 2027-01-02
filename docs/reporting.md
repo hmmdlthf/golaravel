@@ -3,7 +3,7 @@
 Users choose what a report is about, its columns, groups, totals and filters, and save it as a template. They run it for
 any period. It is made in the background and its result is kept, so opening it again costs nothing.
 
-gofilament's `pkg/reporting` has the screens.
+gofilament's `pkg/reportgallery` has the screens.
 
 ## What a report can be about
 
