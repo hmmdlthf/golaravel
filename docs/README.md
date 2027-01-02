@@ -332,3 +332,6 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 55. **[One Gate for Every Notification (pkg/notification/center)](./notification-center.md)**
    - A table of notification types: who each one goes to, and on which channels
    - The bell with read and unread, people's own choices, and messages that are tried again
+
+56. **[WhatsApp from Each Owner's Own Number (pkg/whatsapp)](./whatsapp.md)**
+   - Owners connect their number like a payment gateway; Meta's Cloud API, with room for other providers

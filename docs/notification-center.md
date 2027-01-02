@@ -26,7 +26,7 @@ c.Start(ctx)         // sends in the background
 err = c.Notify(ctx, center.Notice{
 	Type: "order.placed", Key: order.ID, // told once per order, however often this runs
 	Values: map[string]string{"number": "1042", "customer": "Kamal", "total": "Rs 500"},
-	Link:   "resources/orders/" + order.ID + "/view",
+	Link:   "orders/" + order.ID + "/view",
 }, center.To{Audience: "shop", Owner: shopID}, center.To{Audience: "platform"})
 ```
 
@@ -64,21 +64,12 @@ sending, another one sends that message after 5 minutes, so in that case it can 
 | Channel | Made with | Needs |
 |---|---|---|
 | Email | `center.Email(driver, from)` | a `mail.Driver`. With [pkg/mailboxes](mailboxes.md), `Sender.Mailbox` picks the account |
-| WhatsApp | `center.WhatsApp(driver, template)` | `notification.NewWhatsAppCloudDriver(phoneNumberID, token)` and a template |
+| WhatsApp | `center.WhatsApp(driver, template)`, or `whatsapp.Accounts.Channel` when owners connect their own numbers | a `notification.WhatsAppDriver`, see [whatsapp.md](whatsapp.md) |
 | SMS | `center.SMS(driver)` | a `notification.SMSDriver` |
 | Push | `center.Push(driver, devices)` | `notification.NewFCMDriver` and a `DeviceStore` whose subjects are `center.Subject` |
 | Your own | `center.Func{…}` | a function for the address and one that sends |
 
 Give the center only channels that really send: people see them in their settings.
 
-**WhatsApp templates.** A business may only write first with a template Meta approved. The center fills three variables: the
-title, the text and the link. Submit one under the name you pass to `center.WhatsApp`, in the category *Utility*, for example:
-
-```
-*{{1}}*
-{{2}}
-Open it here: {{3}}
-You get this because notifications are switched on in your account.
-```
-
-Add it in every language people read; where it is missing, the message goes out with the English one.
+A channel that not every owner has, such as WhatsApp from their own number, says so with `Func.Ready`. Who doesn't have it
+isn't offered it.

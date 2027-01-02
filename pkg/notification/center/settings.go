@@ -206,6 +206,11 @@ func (c *Center) Choices(ctx context.Context, b Box) ([]Choice, error) {
 			return nil, err
 		}
 	}
+	ready := map[string]bool{}
+	for _, ch := range c.channels {
+		key := ch.Info().Key
+		ready[key] = c.Ready(ctx, b.Audience, b.Owner, key)
+	}
 	allowed := map[string]bool{}
 	var out []Choice
 	for _, t := range types {
@@ -233,7 +238,7 @@ func (c *Center) Choices(ctx context.Context, b Box) ([]Choice, error) {
 			switch {
 			case slices.Contains(r.Always, ch.Key):
 				x.Always = append(x.Always, ch.Key)
-			case !r.offers(ch.Key):
+			case !r.offers(ch.Key) || ch.Key != InApp && !ready[ch.Key]:
 				continue
 			case b.Person != "" && ch.Paid && !slices.Contains(ownerOn, ch.Key):
 				continue // only the owner switches it on

@@ -32,7 +32,7 @@ func (c *Center) save(ctx context.Context, t *Type, n Notice, at To, p Person, o
 	for _, key := range on {
 		if key == InApp {
 			inApp = true
-		} else if a := c.channel(key).Address(ctx, at, p); a != "" {
+		} else if a := c.channel(key).Address(ctx, at, p); a != "" && c.Ready(ctx, at.Audience, at.Owner, key) {
 			sends = append(sends, send{key, a})
 		}
 	}
@@ -117,7 +117,11 @@ func (c *Center) List(ctx context.Context, b Box, locale string, f Filter) ([]*I
 		if err := json.Unmarshal([]byte(body), &v); err != nil {
 			return nil, err
 		}
-		i.Title, i.Body, i.Action = c.words(locale, i.Title, v.Values, v.Words), c.words(locale, i.Body, v.Values, v.Words), c.words(locale, i.Action, nil, nil)
+		if i.Type == "" { // Add's: no wording with {values}
+			i.Title, i.Body, i.Action = c.o.Words(locale, i.Title), c.o.Words(locale, i.Body), c.o.Words(locale, i.Action)
+		} else {
+			i.Title, i.Body, i.Action = c.words(locale, i.Title, v.Values, v.Words), c.words(locale, i.Body, v.Values, v.Words), c.words(locale, i.Action, nil, nil)
+		}
 		i.CreatedAt = time.UnixMilli(created).UTC()
 		if read > 0 {
 			i.ReadAt = time.UnixMilli(read).UTC()
@@ -160,7 +164,8 @@ func (c *Center) Clear(ctx context.Context, b Box) error {
 }
 
 // Add puts something into one person's bell that is no Type, such as "your
-// export is ready". It goes nowhere else and its wording is used as it is.
+// export is ready". It goes nowhere else. Options.Words translates it when it
+// knows the sentence.
 func (c *Center) Add(ctx context.Context, b Box, i Item) error {
 	if i.ID == "" {
 		i.ID = newID()

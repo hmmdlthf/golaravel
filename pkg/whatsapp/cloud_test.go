@@ -1,4 +1,4 @@
-package notification
+package whatsapp
 
 import (
 	"context"
@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/hmmdlthf/golaravel/pkg/notification"
 )
 
-func TestWhatsAppCloud(t *testing.T) {
+func TestCloud(t *testing.T) {
 	var got []map[string]any
 	var answer func(w http.ResponseWriter, body map[string]any)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -25,11 +27,10 @@ func TestWhatsAppCloud(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	d := NewWhatsAppCloudDriver("123", "secret")
-	d.Endpoint = srv.URL
+	d := &Cloud{PhoneID: "123", Token: "secret", Endpoint: srv.URL}
 	ctx := context.Background()
 
-	if err := d.SendWhatsApp(ctx, &WhatsAppMessage{To: "+94 77-123 4567", Template: "update", Language: "en", Params: []string{"Hello", "World"}}); err != nil {
+	if err := d.SendWhatsApp(ctx, &notification.WhatsAppMessage{To: "+94 77-123 4567", Template: "update", Language: "en", Params: []string{"Hello", "World"}}); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(got[0])
@@ -46,7 +47,7 @@ func TestWhatsAppCloud(t *testing.T) {
 			_, _ = io.WriteString(w, `{"error":{"message":"Template does not exist","code":132001}}`)
 		}
 	}
-	if err := d.SendWhatsApp(ctx, &WhatsAppMessage{To: "94771234567", Template: "update", Language: "ar"}); err != nil || len(got) != 2 {
+	if err := d.SendWhatsApp(ctx, &notification.WhatsAppMessage{To: "94771234567", Template: "update", Language: "ar"}); err != nil || len(got) != 2 {
 		t.Errorf("fallback language: %v, %d requests", err, len(got))
 	}
 
@@ -62,8 +63,8 @@ func TestWhatsAppCloud(t *testing.T) {
 			w.WriteHeader(c.status)
 			_, _ = io.WriteString(w, c.body)
 		}
-		var e *WhatsAppError
-		if err := d.SendWhatsApp(ctx, &WhatsAppMessage{To: "1", Body: "x"}); !errors.As(err, &e) || e.Permanent() != c.permanent {
+		var e *Error
+		if err := d.SendWhatsApp(ctx, &notification.WhatsAppMessage{To: "1", Body: "x"}); !errors.As(err, &e) || e.Permanent() != c.permanent {
 			t.Errorf("status %d %s: %v", c.status, c.body, err)
 		}
 	}

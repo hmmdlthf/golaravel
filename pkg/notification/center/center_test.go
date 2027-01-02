@@ -83,8 +83,8 @@ func setup(t *testing.T, types ...Type) *world {
 			Sender: func(_ context.Context, to To) Sender { return Sender{Name: "Shop " + to.Owner, Mailbox: to.Owner} }},
 			{Key: "platform", Label: "Platform", People: find}},
 		Channels: []Channel{
-			Func{ChannelInfo{Key: "email", Label: "Email"}, func(_ context.Context, _ To, p Person) string { return p.Email }, record},
-			Func{ChannelInfo{Key: "whatsapp", Label: "WhatsApp", Paid: true}, byPhone, record}},
+			Func{ChannelInfo: ChannelInfo{Key: "email", Label: "Email"}, Reach: func(_ context.Context, _ To, p Person) string { return p.Email }, Deliver: record},
+			Func{ChannelInfo: ChannelInfo{Key: "whatsapp", Label: "WhatsApp", Paid: true}, Reach: byPhone, Deliver: record, Has: func(_ context.Context, _, owner string) bool { return owner != "s2" }}},
 		Words: func(locale, s string) string {
 			if locale == "ar" {
 				return map[string]string{"New order {number}": "طلب جديد {number}", "Paid": "مدفوع", "{customer} ordered for {total}. Status: {status}": "{status}: {customer} {total}"}[s]
@@ -157,7 +157,10 @@ func TestNotify(t *testing.T) {
 	if n, _ := w.Unread(ctx, box); n != 1 {
 		t.Errorf("%d unread after marking unread", n)
 	}
-	must(t, w.Add(ctx, box, Item{Title: "Your export is ready", Level: Success}))
+	must(t, w.Add(ctx, box, Item{Title: "Your {x} export is ready", Level: Success}))
+	if list, _ := w.List(ctx, box, "en", Filter{Limit: 2, Unread: true}); !slices.ContainsFunc(list, func(i *Item) bool { return i.Title == "Your {x} export is ready" }) {
+		t.Errorf("added: %+v", list)
+	}
 	must(t, w.MarkAll(ctx, box))
 	if list, _ := w.List(ctx, box, "", Filter{Unread: true}); len(list) != 0 {
 		t.Errorf("unread: %+v", list)
@@ -231,6 +234,9 @@ func TestChoices(t *testing.T) {
 	}
 	slices.Sort(to)
 	eq("sent to", to, []string{"94771", "sara@example.com"}) // Sara has no phone
+	// a shop without WhatsApp of its own isn't offered it
+	_, offered = channelsOf(t, w, Box{"shop", "s2", ""})
+	eq("without a number", offered, []string{"app", "email"})
 	// choosing what holds anyway keeps nothing
 	must(t, w.Choose(ctx, nimal, "order.placed", []string{"app", "email", "whatsapp"}))
 	if list, _ := w.Choices(ctx, nimal); list[0].Own {

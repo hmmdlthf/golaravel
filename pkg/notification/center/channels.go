@@ -86,6 +86,8 @@ type Func struct {
 	ChannelInfo
 	Reach   func(ctx context.Context, to To, p Person) string
 	Deliver func(ctx context.Context, m Message) error
+	// Has reports whether an owner has the channel at all (nil: everybody).
+	Has func(ctx context.Context, audience, owner string) bool
 }
 
 func (f Func) Info() ChannelInfo { return f.ChannelInfo }
@@ -94,14 +96,35 @@ func (f Func) Address(ctx context.Context, to To, p Person) string {
 }
 func (f Func) Send(ctx context.Context, m Message) error { return f.Deliver(ctx, m) }
 
+// Ready implements Limited.
+func (f Func) Ready(ctx context.Context, audience, owner string) bool {
+	return f.Has == nil || f.Has(ctx, audience, owner)
+}
+
+// Limited is a Channel that not every owner has, such as WhatsApp from a
+// number of their own. Without it nothing is sent there, nor offered.
+type Limited interface {
+	Ready(ctx context.Context, audience, owner string) bool
+}
+
+// Ready reports whether an owner has a channel.
+func (c *Center) Ready(ctx context.Context, audience, owner, channel string) bool {
+	ch := c.channel(channel)
+	if ch == nil {
+		return channel == InApp
+	}
+	l, ok := ch.(Limited)
+	return !ok || l.Ready(ctx, audience, owner)
+}
+
 func byPhone(_ context.Context, _ To, p Person) string { return strings.TrimSpace(p.Phone) }
 
 // Email sends emails with d, from the address from. With pkg/mailboxes as the
 // driver they go out from Sender.Mailbox's own account.
 func Email(d mail.Driver, from string) Channel {
-	return Func{ChannelInfo{Key: EmailKey, Label: "Email"},
-		func(_ context.Context, _ To, p Person) string { return strings.TrimSpace(p.Email) },
-		func(_ context.Context, m Message) error {
+	return Func{ChannelInfo: ChannelInfo{Key: EmailKey, Label: "Email"},
+		Reach: func(_ context.Context, _ To, p Person) string { return strings.TrimSpace(p.Email) },
+		Deliver: func(_ context.Context, m Message) error {
 			msg := mail.NewMessage().For(m.Sender.Mailbox).From(from, m.Sender.Name).To(m.Address).
 				Subject(oneLine(m.Title)).Text(m.Text() + "\n").HTML(emailHTML(m))
 			err := d.Send(msg)
@@ -147,8 +170,8 @@ func emailHTML(m Message) string {
 // three variables, the title, the text and the link. Empty: free text, for
 // gateways that allow it.
 func WhatsApp(d notification.WhatsAppDriver, template string) Channel {
-	return Func{ChannelInfo{Key: WhatsAppKey, Label: "WhatsApp", Paid: true}, byPhone,
-		func(ctx context.Context, m Message) error {
+	return Func{ChannelInfo: ChannelInfo{Key: WhatsAppKey, Label: "WhatsApp", Paid: true}, Reach: byPhone,
+		Deliver: func(ctx context.Context, m Message) error {
 			out := &notification.WhatsAppMessage{To: m.Address, Language: cmp.Or(m.Person.Locale, "en"), Body: "*" + oneLine(m.Title) + "*\n\n" + m.Text()}
 			if template != "" {
 				out.Template = template
@@ -161,8 +184,8 @@ func WhatsApp(d notification.WhatsAppDriver, template string) Channel {
 
 // SMS sends text messages with d: the title and the link.
 func SMS(d notification.SMSDriver) Channel {
-	return Func{ChannelInfo{Key: SMSKey, Label: "SMS", Paid: true}, byPhone,
-		func(ctx context.Context, m Message) error {
+	return Func{ChannelInfo: ChannelInfo{Key: SMSKey, Label: "SMS", Paid: true}, Reach: byPhone,
+		Deliver: func(ctx context.Context, m Message) error {
 			return lasting(d.SendSMS(ctx, &notification.SMSMessage{To: m.Address, Body: strings.TrimSpace(oneLine(m.Title) + "\n" + m.URL)}))
 		}}
 }
@@ -173,15 +196,15 @@ func Subject(to To, person string) string { return to.Audience + "|" + to.Owner 
 
 // Push sends to the apps a person is signed in on (Subject).
 func Push(d notification.PushDriver, devices notification.DeviceStore) Channel {
-	return Func{ChannelInfo{Key: PushKey, Label: "Push"},
-		func(ctx context.Context, to To, p Person) string {
+	return Func{ChannelInfo: ChannelInfo{Key: PushKey, Label: "Push"},
+		Reach: func(ctx context.Context, to To, p Person) string {
 			s := Subject(to, p.ID)
 			if list, err := devices.Devices(ctx, s); err == nil && len(list) == 0 {
 				return ""
 			}
 			return s
 		},
-		func(ctx context.Context, m Message) error {
+		Deliver: func(ctx context.Context, m Message) error {
 			list, err := devices.Devices(ctx, m.Address)
 			if err != nil || len(list) == 0 {
 				return err

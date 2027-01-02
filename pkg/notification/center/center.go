@@ -7,7 +7,7 @@
 //
 //	c.Notify(ctx, center.Notice{Type: "order.placed", Key: orderID,
 //	    Values: map[string]string{"number": "1042", "customer": "Kamal"},
-//	    Link:   "resources/orders/" + orderID + "/view"},
+//	    Link:   "orders/" + orderID + "/view"},
 //	    center.To{Audience: "shop", Owner: shopID})
 //
 // See docs/notification-center.md.
@@ -51,7 +51,7 @@ type Type struct {
 	Level                    string // Info when empty
 	// Title and Body are what is told: "New order {number}".
 	Title, Body string
-	// Action is the button that opens the link ("Open" when empty).
+	// Action is the button that opens the link ("Open it" when empty).
 	Action string
 	// Routes are who it is for. An audience without a route is never told.
 	Routes []Route
@@ -128,7 +128,7 @@ type Notice struct {
 	Values, Words map[string]string
 	// Details is what somebody wrote. It is quoted and never translated.
 	Details string
-	// Link is a path of the audience's panel, "resources/orders/5/view".
+	// Link is a path of the audience's panel, "orders/5/view".
 	Link string
 	// Except is a person's id who isn't told, such as who did it.
 	Except string
@@ -223,7 +223,7 @@ func (c *Center) add(t Type) error {
 	if t.Key == "" || t.Name == "" || t.Title == "" || c.types[t.Key] != nil {
 		return fmt.Errorf("center: type %q needs a key of its own, a name and a title", t.Key)
 	}
-	t.Level, t.Action = cmp.Or(t.Level, Info), cmp.Or(t.Action, "Open")
+	t.Level, t.Action = cmp.Or(t.Level, Info), cmp.Or(t.Action, "Open it")
 	if !slices.Contains([]string{Info, Success, Warning, Danger}, t.Level) {
 		return fmt.Errorf("center: type %q has an unknown level %q", t.Key, t.Level)
 	}
