@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pkg/quotes`**: copy a quotation or start from a ready-made one (`Start`, `Keep`, `SaveReady`), texts above and below
   the prices, prices per month or year, extras the customer ticks, a drawn signature with the yes (`AcceptAs`), and the
   owner's signatures (`Options.Sign`). `Total` is what is paid once; `TotalEvery` has the rest.
-- **Seals people already have**: `brandkit.PictureSeal` keeps an uploaded picture, with its white background cleared.
+- **Seals people already have**: `brandkit.PictureSeal` keeps an uploaded picture, with its white background cleared, and
+  signatures can be a photo of one on paper (`signing.Ink`). Both use `imaging.ClearPaper`, which copes with shadows.
 - **Customers send from their own email account: `pkg/mailboxes`.** Each owner types its mailbox once (Gmail, Microsoft 365,
   Zoho or any SMTP server) and messages with `mail.Message.Owner` go out from it. Without one, or when it stops working, the
   app's account sends them in the owner's name. See [docs/mailboxes.md](docs/mailboxes.md).

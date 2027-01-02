@@ -2,6 +2,7 @@ package brandkit
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"image"
 	"image/color"
@@ -78,29 +79,27 @@ type Seal struct {
 	Picture []byte `json:"picture,omitempty"`
 }
 
-// SealPicture prepares a photo or scan of a seal: a PNG of at most 900
+// SealPicture prepares a photo or scan of a seal (or a data: URL of one): a PNG of at most 900
 // pixels, cut to the ink, with its white background cleared, so that it can
 // go over a signature.
 func SealPicture(data []byte) ([]byte, error) {
 	bad := &FieldError{"picture", "This picture can't be read. Upload a PNG, JPEG or WebP"}
+	if i := bytes.Index(data[:min(len(data), 64)], []byte(";base64,")); i > 0 && bytes.HasPrefix(data, []byte("data:image/")) { // from a form
+		raw, err := base64.StdEncoding.DecodeString(string(data[i+8:]))
+		if err != nil {
+			return nil, bad
+		}
+		data = raw
+	}
 	img, err := imaging.DecodeBytes(data, imaging.Limits{})
 	if err != nil {
 		return nil, bad
 	}
-	small := imaging.Resize(img, 900, 900, imaging.Fit)
-	at := small.Bounds()
-	out := image.NewNRGBA(image.Rect(0, 0, at.Dx(), at.Dy()))
+	out := imaging.ClearPaper(imaging.Resize(img, 900, 900, imaging.Fit))
 	ink := image.Rectangle{}
-	for y := range at.Dy() {
-		for x := range at.Dx() {
-			c := color.NRGBAModel.Convert(small.At(at.Min.X+x, at.Min.Y+y)).(color.NRGBA)
-			// the paper is light and has little colour: clear it, softly at the edges
-			light := int(min(c.R, c.G, c.B))
-			if light > 200 {
-				c.A = uint8(int(c.A) * max(0, 240-light) / 40)
-			}
-			out.SetNRGBA(x, y, c)
-			if c.A > 40 {
+	for y := range out.Rect.Dy() {
+		for x := range out.Rect.Dx() {
+			if out.NRGBAAt(x, y).A > 40 {
 				ink = ink.Union(image.Rect(x, y, x+1, y+1))
 			}
 		}

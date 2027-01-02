@@ -290,3 +290,31 @@ func TestPageOnLetterhead(t *testing.T) {
 		_ = os.WriteFile(out, w.Body.Bytes(), 0o600)
 	}
 }
+
+func TestInkFromAPhoto(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 400, 200))
+	for y := range 200 {
+		for x := range 400 {
+			g := uint8(190 - x/8)
+			img.Set(x, y, color.RGBA{g, g, g, 255})
+			if x > 100 && x < 300 && y > 95 && y < 102 {
+				img.Set(x, y, color.RGBA{20, 20, 60, 255})
+			}
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Ink(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := png.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := got.Bounds(); r.Dy() > 30 || r.Dx() < 190 || r.Dx() > 230 {
+		t.Errorf("the paper is part of it: %v", r)
+	}
+}

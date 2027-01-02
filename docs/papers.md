@@ -29,7 +29,10 @@ Seals wait until everyone has signed.
 
 `Save` writes a draft, `Finish` gives it its number and day and signs it or asks, `Approve` and `Return` are for the people
 who sign, `Cancel` ends it. Any change takes the signatures off. `Sign` keeps the other side's signature, and `ConfirmPaper`
-accepts a copy they signed by hand. `Page` is the document for [`signing.Site`](signing.md).
+accepts a copy they signed by hand.
+
+`Book.Site` is the page where documents are read, printed and signed. `ReadLink` is for the owner's own people and shows
+drafts too; `SignLink` is for the other side. `Page` is the document for your own [`signing.Site`](signing.md).
 
 Texts have marks such as `{{employee.name}}`, which `Options.Vars` fills in, besides `{{number}}`, `{{date}}`, `{{until}}`
 and `{{other.name}}`. `Finish` refuses a document with marks left. `Texts` are ready-made ones; `Options.Starters` come

@@ -199,6 +199,10 @@ func (h Header) bottom() []string {
 	return []string{DetailLegalName, DetailCompanyNo, DetailTaxNo}
 }
 
+// Shown are the details in the head and the foot, with the usual ones where
+// nothing was chosen.
+func (h Header) Shown() (top, bottom []string) { return h.top(), h.bottom() }
+
 func (h Header) paper() Paper { return Paper{Style: h.Style, Color: h.Color, Serif: h.Serif} }
 
 func (h Header) name(b Business) string { return or(h.Title, b.Name, b.LegalName) }
