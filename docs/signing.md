@@ -63,6 +63,11 @@ link := site.Link("https://app.example.com", signing.Ref{ID: c.ID, UserID: user.
 - **`Ref.ReadOnly`** makes a link that only reads and prints.
 - **Files** may be JPG, PNG, WebP or PDF, 25 MB together (`MaxBytes`). Their content is checked, not their name.
 
+- **`Document.Sheet`** prints it on the business's letterhead (`brandkit.Header.Sheet`).
+- **Already signed**: `Party.Signatures` with the way `signing.Saved`, and `Party.Stamps` for seals, print what the app put
+  there. One without a way is a named place for ink. Then the page also has *Print to sign by hand*, which leaves the
+  places empty. [`pkg/papers`](papers.md) keeps the signatures and the rules.
+
 ## What to keep
 
 Store the `Signature` and the text it was given for. It holds the way, the name and position, the ink as a small PNG or

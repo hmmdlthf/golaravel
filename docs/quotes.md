@@ -43,6 +43,27 @@ For quotes that partners write for companies, without requests or approvals, see
 - `Tell` says what happened: a new request, whose approval is next, sent, answered. Send the messages after your transaction has been saved.
 - `Extras` are the taxes, worked out again with each `Save` and `Send`.
 
+## Texts, repeating prices and extras
+
+- `Sections` are Markdown texts above the prices, or below them with `Below`.
+- `Line.Every` is how many months one payment covers: 0 once, 1 a month, 12 a year. `Total` is what is paid once and
+  `TotalEvery(1)` each month. `Periods` lists which there are. Give an `Extra` the same `Every` when a tax is on them.
+- `Line.Optional` is an extra that counts once the customer picked it (`Yes.Extras`).
+- `AcceptAs` takes a drawn signature, or the copy that was signed by hand with who kept it.
+- `Options.Sign` puts the owner's signatures on what the customer gets ([`pkg/papers`](./papers.md)). A change takes
+  them off.
+- An approval looks at `Worth`: what is paid once, the first year of the rest, and every extra.
+
+## Starting from another one
+
+```go
+q, err := quotes.Start(ctx, owner, quotes.From{Quote: old.ID, Customer: kade, Today: true}, kamal) // today's prices
+ready, err := quotes.Keep(ctx, owner, q.ID, "Website for a shop")                                  // without the customer
+q, err = quotes.Start(ctx, owner, quotes.From{Ready: ready.ID, Customer: kade}, kamal)
+```
+
+The copy has its own number and needs its own approvals.
+
 ## Storage
 
 `quotes.NewSQLStore(db, dialect, prefix)` keeps everything as JSON in one table, `<prefix>quote_records`, and `Migrate` creates it. `quotes.MemoryStore` is for tests.

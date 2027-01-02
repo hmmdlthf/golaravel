@@ -24,6 +24,27 @@ a4, err := artwork.PDF(artwork.PDFOptions{}, brandkit.CardSheet(pages[0], pages[
 - A company seal must have a registration number, because company law commonly asks for the name and number on it. A
   business stamp doesn't. Drawing a seal proves nothing: let only trusted people make and download them.
 
+## Letterheads
+
+```go
+head := brandkit.Header{Style: brandkit.Band, Color: "#1E0554", Color2: "#7A1E8C", Accent: "#F97316", Tagline: "Software for shops",
+	Top: []string{brandkit.DetailPhone, brandkit.DetailEmail}, Mark: brandkit.MarkName, Corner: true}
+pages, err := head.Draw(shop, "Proposal") // the empty first page and the one after it
+docx, err := head.DOCX(shop, "Letter")    // to write in Word
+sheet, err := head.Sheet(shop, "Proposal")
+```
+
+A `Sheet` goes on a page that is printed from the browser: `sheet.CSS(code)` in its `<style>`, and
+`<article class="lh">{{.Sheet.Behind}}{{.Sheet.Head}}<div class="lh-in">…</div>{{.Sheet.Foot}}</article>` in the body.
+On paper the first page has the head, the ones after it a small one, and all have the foot with the page numbers. Chrome,
+Edge and Android print all of it; Firefox and Safari print the head and the foot once. `Preprinted` leaves room for paper
+that has its own head.
+
+## Seals that exist already
+
+`brandkit.Seal{Kind: brandkit.PictureSeal, Picture: png, Size: 40}` is an uploaded one. `SealPicture` prepares the file: it
+clears a white background, so the signature under it stays visible.
+
 ## Leaflets, posters and online posts
 
 ```go

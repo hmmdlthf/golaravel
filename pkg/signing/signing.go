@@ -68,6 +68,9 @@ const (
 	Typed Way = "typed"
 	// Paper: on paper, and sent as photos or a scan.
 	Paper Way = "paper"
+	// Saved: with a signature the person keeps in the app, put there by the
+	// app with their permission. No Rule lets a page take it.
+	Saved Way = "saved"
 )
 
 // Label names the way.
@@ -79,6 +82,8 @@ func (w Way) Label() string {
 		return "Typed name"
 	case Paper:
 		return "Signed on paper"
+	case Saved:
+		return "Signed electronically"
 	}
 	return string(w)
 }
@@ -167,6 +172,16 @@ type Signature struct {
 	At        time.Time `json:"at"`
 }
 
+// Stamp is a seal or a rubber stamp printed on a document.
+type Stamp struct {
+	// Name says what it is, such as "Company seal".
+	Name string `json:"name"`
+	// Image is a PNG with a clear background, and Width its size on paper in
+	// millimetres.
+	Image []byte  `json:"image"`
+	Width float64 `json:"width,omitempty"`
+}
+
 const (
 	maxName  = 120
 	maxFiles = 20
@@ -221,8 +236,14 @@ func Code(text string) string {
 	return h[:4] + "-" + h[4:8] + "-" + h[8:12]
 }
 
-// Ink reads a drawn signature, a PNG (or a data: URL of one) from a signature
-// pad, whatever its background, and returns it as a small PNG of only the
+// isPaper tells the grey of paper from a pad's white or clear ground.
+func isPaper(c color.Color) bool {
+	r, g, b, a := c.RGBA()
+	return a > 0xF000 && min(r, g, b) < 0xFA00
+}
+
+// Ink reads a signature, a PNG (or a data: URL of one) from a signature pad or
+// of a photo of one on paper, and returns it as a small PNG of only the
 // ink, cut to its size. A pad nobody drew on is a Problem.
 func Ink(data []byte) ([]byte, error) {
 	if s, ok := bytes.CutPrefix(data, []byte("data:image/png;base64,")); ok {
@@ -236,14 +257,19 @@ func Ink(data []byte) ([]byte, error) {
 	if len(data) == 0 {
 		return nil, Problem("Please draw your signature.")
 	}
-	img, err := imaging.DecodeBytes(data, imaging.Limits{MaxBytes: 2 << 20, MaxPixels: 8_000_000})
+	img, err := imaging.DecodeBytes(data, imaging.Limits{MaxBytes: 4 << 20, MaxPixels: 8_000_000})
 	if err != nil || img.Format != imaging.PNG {
 		return nil, Problem("Your signature could not be read. Please draw it again.")
 	}
 	b := img.Bounds()
+	src := image.Image(img.Image)
+	if corner := (image.Point{b.Min.X + b.Dx()/50, b.Min.Y + b.Dy()/50}); isPaper(src.At(corner.X, corner.Y)) { // a photo
+		src = imaging.ClearPaper(src)
+		b = src.Bounds()
+	}
 	// ink is how dark a pixel is, on white
 	ink := func(x, y int) uint8 {
-		r, g, bl, a := img.At(x, y).RGBA()
+		r, g, bl, a := src.At(x, y).RGBA()
 		light := (299*r + 587*g + 114*bl) / 1000 // alpha-premultiplied
 		return uint8((a - min(light, a)) >> 8)
 	}

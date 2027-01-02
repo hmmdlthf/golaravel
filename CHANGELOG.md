@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Letterheads for every document: `brandkit.Header`.** Logo, name, details, a label such as Proposal, a colour or a blend
+  of two, a pale mark behind the text, page numbers and a small head from page 2. `Header.Sheet` puts it on a page that a
+  browser prints, `DOCX` makes a Word file, and `signing.Document.Sheet` prints documents to sign on it. `artwork` has
+  `Blend`, `Turn` and `Mix`. See [docs/brand-kit.md](docs/brand-kit.md).
+- **Letters, resolutions and agreements with saved signatures and seals: `pkg/papers`.** People add their own signature
+  and say what it may be put on; a rule for each kind of document says who signs, with which seals and when. Numbers,
+  ready-made texts, a log of everything signed, and a check page behind a QR code. See [docs/papers.md](docs/papers.md).
+- **`pkg/signing`**: more than one person signs for a side, seals are printed with them, and a document that is already
+  signed can be printed to sign by hand.
+- **`pkg/quotes`**: copy a quotation or start from a ready-made one (`Start`, `Keep`, `SaveReady`), texts above and below
+  the prices, prices per month or year, extras the customer ticks, a drawn signature with the yes (`AcceptAs`), and the
+  owner's signatures (`Options.Sign`). `Total` is what is paid once; `TotalEvery` has the rest.
+- **Seals people already have**: `brandkit.PictureSeal` keeps an uploaded picture, with its white background cleared, and
+  signatures can be a photo of one on paper (`signing.Ink`). Both use `imaging.ClearPaper`, which copes with shadows.
 - **Customers send from their own email account: `pkg/mailboxes`.** Each owner types its mailbox once (Gmail, Microsoft 365,
   Zoho or any SMTP server) and messages with `mail.Message.Owner` go out from it. Without one, or when it stops working, the
   app's account sends them in the owner's name. See [docs/mailboxes.md](docs/mailboxes.md).

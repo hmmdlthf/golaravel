@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	_ "embed"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/hmmdlthf/golaravel/pkg/artwork"
 	"github.com/hmmdlthf/golaravel/pkg/auth/signed"
+	"github.com/hmmdlthf/golaravel/pkg/brandkit"
 	"github.com/hmmdlthf/golaravel/pkg/imaging"
 	"github.com/hmmdlthf/golaravel/pkg/storage"
 )
@@ -51,6 +53,11 @@ type Party struct {
 	Label string
 	// Signature is nil until they sign.
 	Signature *Signature
+	// Signatures are for a side that more than one person signs for. One
+	// without a Way is a named place to sign by hand.
+	Signatures []*Signature
+	// Stamps are the seals of this side, printed under the signatures.
+	Stamps []Stamp
 	// Signer is set on the party the page asks to sign.
 	Signer bool
 }
@@ -76,6 +83,9 @@ type Document struct {
 	Body string
 	// From is who the document is from, and Color their brand color.
 	From, Color string
+	// Sheet is the business's own head, foot and page numbers (brandkit's
+	// Header.Sheet). nil prints From as a line of text.
+	Sheet *brandkit.Sheet
 	// Version is a line under the title, such as "Version 3, 2 January 2027".
 	Version string
 	Rule    Rule
@@ -92,6 +102,15 @@ type Document struct {
 	// Copies are the photos or scans of a signed paper, shown under the
 	// document for who checks or keeps them. Whoever has the link sees them.
 	Copies []File
+	// Plain leaves out the document code, and prints no note about how it was
+	// signed, for a letter.
+	Plain bool
+	// Start is put above the Body, such as an address and a reference. It must
+	// be safe HTML of the app's own.
+	Start template.HTML
+	// End is put under the signatures. It must be safe HTML of the app's own,
+	// such as a QR code to check the document with.
+	End template.HTML
 	// Back is where "Back" goes. Optional.
 	Back string
 	// Zone is the time zone signing times are shown in (default as recorded).
@@ -436,10 +455,22 @@ func (d *Document) consent(w Way) string {
 	return ConsentScreen
 }
 
+type signatureView struct {
+	Name, Role, When, How, Trace string
+	Image                        template.URL
+	Typed, Signed, Paper         bool
+}
+
+type stampView struct {
+	Name  string
+	Image template.URL
+	Width string
+}
+
 type partyView struct {
-	Label, Name, Role, When, How, Trace string
-	Image                               template.URL
-	Typed, Signed, Paper                bool
+	Label      string
+	Signatures []signatureView
+	Stamps     []stampView
 }
 
 type copyView struct {
@@ -457,6 +488,10 @@ type view struct {
 	Way                                                   Way
 	Draw, Type, Upload, AskRole                           bool
 	MaxMB                                                 int64
+	Paper                                                 *brandkit.Sheet
+	SheetCSS                                              template.CSS
+	Start, End                                            template.HTML
+	Plain, ByHand                                         bool
 }
 
 // CanSign says the page shows the ways to sign.
@@ -496,22 +531,61 @@ func (s *Site) view(d *Document, ref Ref, problem, nonce string) view {
 	for _, f := range d.Copies {
 		v.Copies = append(v.Copies, copyView{s.FileLink("", f, time.Hour), f.Name, strings.HasPrefix(f.Type, "image/")})
 	}
+	v.Paper, v.Start, v.End, v.Plain = d.Sheet, d.Start, d.End, d.Plain
+	if d.Sheet != nil {
+		code := ""
+		if !d.Plain {
+			code = v.Code
+		}
+		v.SheetCSS = d.Sheet.CSS(code)
+	}
 	for _, p := range d.Parties {
 		x := partyView{Label: p.Label}
-		if g := p.Signature; g != nil {
-			x.Signed, x.Name, x.Role, x.Image, x.Typed, x.Paper = true, g.Name, g.Role, g.ImageURL(), g.Way == Typed, g.Way == Paper
-			at := g.At
-			if d.Zone != nil {
-				at = at.In(d.Zone)
+		all := p.Signatures
+		if p.Signature != nil || len(all) == 0 {
+			all = append([]*Signature{p.Signature}, all...)
+		}
+		for _, g := range all {
+			x.Signatures = append(x.Signatures, d.signature(g))
+			v.ByHand = v.ByHand || g != nil && g.Way == Saved
+		}
+		for _, st := range p.Stamps {
+			if len(st.Image) == 0 {
+				continue
 			}
-			x.When, x.How = at.Format("2 January 2006, 15:04 MST"), g.Way.Label()
-			if g.IP != "" && g.Way.Electronic() {
-				x.Trace = g.IP
+			w := st.Width
+			if w <= 0 || w > 80 {
+				w = 38
 			}
+			x.Stamps = append(x.Stamps, stampView{st.Name, template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(st.Image)), // #nosec G203 -- a picture in base64
+				strconv.FormatFloat(w, 'f', 1, 64) + "mm"})
+			v.ByHand = true
 		}
 		v.Parties = append(v.Parties, x)
 	}
 	return v
+}
+
+func (d *Document) signature(g *Signature) signatureView {
+	if g == nil {
+		return signatureView{}
+	}
+	if g.Way == "" {
+		return signatureView{Name: g.Name, Role: g.Role}
+	}
+	x := signatureView{Signed: true, Name: g.Name, Role: g.Role, Image: g.ImageURL(), Typed: g.Way == Typed, Paper: g.Way == Paper}
+	at := g.At
+	if d.Zone != nil {
+		at = at.In(d.Zone)
+	}
+	x.When, x.How = at.Format("2 January 2006, 15:04 MST"), g.Way.Label()
+	if d.Plain {
+		x.When, x.How = at.Format("2 January 2006"), ""
+	}
+	if g.IP != "" && g.Way.Electronic() && !d.Plain {
+		x.Trace = g.IP
+	}
+	return x
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
