@@ -325,3 +325,6 @@ Welcome to the official documentation for **GoLaravel** — the ultra-high-perfo
 53. **[Signing Documents (pkg/signing)](./signing.md)**
    - One page to read, print and sign: drawn, typed, or on paper with photos or a scan sent back
    - Rules per document, and what to keep as proof
+
+54. **[Customers' Own Email Accounts (pkg/mailboxes)](./mailboxes.md)**
+   - Each shop or partner sends from its own mailbox; the app's account helps out when there is none or it fails
