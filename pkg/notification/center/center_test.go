@@ -377,12 +377,15 @@ func (g *gateway) SendPush(_ context.Context, m *notification.PushMessage) error
 func TestChannels(t *testing.T) {
 	ctx := context.Background()
 	m := Message{Title: "New\norder", Body: "Body <b>", Details: "Hi\nthere", URL: "https://x.test/?a=1&b=2", Action: "Open", Address: "a@b.test",
-		Person: Person{ID: "1", Locale: "ar"}, Sender: Sender{Name: "Shop", Mailbox: "s1"}}
+		Person: Person{ID: "1", Locale: "ar"}, Sender: Sender{Name: "Shop", Mailbox: "s1"}, Greeting: "Hello <Ann>,"}
 	d := &mailer{}
 	e := Email(d, "app@x.test")
 	must(t, e.Send(ctx, m))
 	if d.got.Owner != "s1" || !strings.Contains(d.got.HTMLBody, `dir="rtl"`) || !strings.Contains(d.got.HTMLBody, "Body &lt;b&gt;") || strings.Contains(d.got.HTMLBody, "a=1&b") {
 		t.Errorf("email: %+v", d.got)
+	}
+	if !strings.HasPrefix(d.got.TextBody, "Hello <Ann>,\n\nBody") || !strings.Contains(d.got.HTMLBody, "Hello &lt;Ann&gt;,") {
+		t.Errorf("the greeting: %q %s", d.got.TextBody, d.got.HTMLBody)
 	}
 	var p permanent
 	d.err = &mail.SMTPError{Stage: mail.StageRecipient, Err: &textproto.Error{Code: 550, Msg: "no such user"}}

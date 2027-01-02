@@ -18,6 +18,7 @@ c, err := center.New(center.Options{
 	Audiences: []center.Audience{{Key: "shop", Label: "Shop staff", People: shopPeople, URL: shopURL}, …},
 	Channels:  []center.Channel{center.Email(mailer, "app@example.com"), center.WhatsApp(whatsapp, "update")},
 	Words:     phrases.Translate,
+	Greeting:  "Hello {name},", // an email's first line, for people with a name
 })
 err = c.Migrate(ctx) // or a migration of your own
 err = c.Sync(ctx)    // writes the types into their table

@@ -190,6 +190,9 @@ func (c *Center) message(ctx context.Context, d due) (Message, error) {
 	}
 	m.Person.Name, m.Person.Locale = d.name, d.locale
 	m.Title, m.Body = c.words(d.locale, title, v.Values, v.Words), c.words(d.locale, body, v.Values, v.Words)
+	if name := strings.TrimSpace(d.name); name != "" {
+		m.Greeting = c.words(d.locale, c.o.Greeting, map[string]string{"name": name}, nil)
+	}
 	a := c.audiences[m.To.Audience]
 	if a == nil {
 		return m, Permanent(fmt.Errorf("center: unknown audience %q", m.To.Audience))

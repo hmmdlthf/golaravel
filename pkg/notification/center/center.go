@@ -147,6 +147,9 @@ type Options struct {
 	Channels []Channel
 	// Words translates English wording (translation.Phrases.Translate).
 	Words func(locale, english string) string
+	// Greeting is an email's first line, such as "Hello {name},". It is
+	// left out for someone without a name (empty: no greeting).
+	Greeting string
 	// Keep is how long notifications are kept (default 180 days).
 	Keep time.Duration
 	// Tries is how often a message is tried (default 5).

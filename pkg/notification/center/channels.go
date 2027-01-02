@@ -47,6 +47,8 @@ type Message struct {
 	Person          Person
 	Address         string
 	Title, Body     string
+	// Greeting is an email's first line (Options.Greeting).
+	Greeting string
 	// Details is what somebody wrote, as they wrote it.
 	Details string
 	// Action is the button's text, URL the full address it opens ("": none).
@@ -126,7 +128,7 @@ func Email(d mail.Driver, from string) Channel {
 		Reach: func(_ context.Context, _ To, p Person) string { return strings.TrimSpace(p.Email) },
 		Deliver: func(_ context.Context, m Message) error {
 			msg := mail.NewMessage().For(m.Sender.Mailbox).From(from, m.Sender.Name).To(m.Address).
-				Subject(oneLine(m.Title)).Text(m.Text() + "\n").HTML(emailHTML(m))
+				Subject(oneLine(m.Title)).Text(greeted(m) + m.Text() + "\n").HTML(emailHTML(m))
 			err := d.Send(msg)
 			var smtp *mail.SMTPError
 			if errors.As(err, &smtp) && !mail.NotAccepted(err) {
@@ -141,6 +143,13 @@ func Email(d mail.Driver, from string) Channel {
 		}}
 }
 
+func greeted(m Message) string {
+	if m.Greeting == "" {
+		return ""
+	}
+	return m.Greeting + "\n\n"
+}
+
 func emailHTML(m Message) string {
 	lines := func(s string) string { return strings.ReplaceAll(html.EscapeString(s), "\n", "<br>") }
 	dir := "ltr"
@@ -151,6 +160,9 @@ func emailHTML(m Message) string {
 	fmt.Fprintf(&b, `<div dir="%s" lang="%s" style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#111827;max-width:560px">`,
 		dir, html.EscapeString(cmp.Or(m.Person.Locale, "en")))
 	fmt.Fprintf(&b, `<h2 style="font-size:18px;margin:0 0 12px">%s</h2>`, html.EscapeString(m.Title))
+	if m.Greeting != "" {
+		fmt.Fprintf(&b, `<p style="margin:0 0 12px">%s</p>`, html.EscapeString(m.Greeting))
+	}
 	if m.Body != "" {
 		fmt.Fprintf(&b, `<p style="margin:0 0 12px">%s</p>`, lines(m.Body))
 	}
