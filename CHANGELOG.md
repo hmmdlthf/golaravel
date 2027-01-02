@@ -276,6 +276,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `pkg/signing`: a document keeps its own writing direction. An English one on an Arabic page had its full stops and numbers at
+  the wrong end.
 - `mail.SMTPDriver.Send` no longer reports a failure when the server took the message and then closed the connection early.
 - **Pages with `flutter.Options.Offline` reloaded by themselves from the second visit on**, without end with two tabs open on a
   slow connection. `ServeWeb` renamed `serviceWorkerSettings` in Flutter's loader as well as in the page's call to it, so

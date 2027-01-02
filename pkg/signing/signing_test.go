@@ -156,7 +156,7 @@ func (e *env) get(link string) *httptest.ResponseRecorder {
 func TestPageAndLinks(t *testing.T) {
 	e := newEnv(t, Choice)
 	body := e.get(e.link()).Body.String()
-	for _, want := range []string{"<h1>Agreement</h1>", "1.1 Be kind.", `value="drawn"`, `value="typed"`, `value="paper"`, Code(e.doc.Body), "For Lanka", `value="Nimal"`} {
+	for _, want := range []string{"<h1>Agreement</h1>", "1.1 Be kind.", `dir="auto"`, `value="drawn"`, `value="typed"`, `value="paper"`, Code(e.doc.Body), "For Lanka", `value="Nimal"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page has no %q", want)
 		}
